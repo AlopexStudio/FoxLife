@@ -38,6 +38,12 @@ namespace FoxLife
                     a.netHost = args[i] == "-foxnethost";
                     a.netJoin = !a.netHost;
                 }
+                else if (args[i] == "-foxcatalog")
+                {
+                    var a = new GameObject("AutoShots").AddComponent<AutoShots>();
+                    a.dir = args[i + 1];
+                    a.catalogOnly = true;
+                }
                 else if (args[i] == "-foxwardrobe")
                 {
                     var a = new GameObject("AutoShots").AddComponent<AutoShots>();
@@ -61,6 +67,7 @@ namespace FoxLife
                 else log.WriteLine($"[{t}] {c}");
             };
             if (wardrobeOnly) { StartCoroutine(WardrobeShots()); return; }
+            if (catalogOnly) { StartCoroutine(CatalogShots()); return; }
             if (keysOnly) { StartCoroutine(KeysOnly()); return; }
             if (netHost) { StartCoroutine(NetHostTest()); return; }
             if (netJoin) { StartCoroutine(NetJoinTest()); return; }
