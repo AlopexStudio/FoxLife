@@ -1,0 +1,131 @@
+﻿using System.Collections.Generic;
+using UnityEngine;
+
+namespace FoxLife
+{
+    /// <summary>
+    /// Реки и ручьи острова. Каждый начинается у родника и течёт вниз по склонам: русло ищется по карте высот
+    /// (подъёмы очень дороги — вода выбирает лощины), до озера, моря или другой воды. Уровень воды вдоль русла
+    /// только опускается: на крутых местах — перекаты и водопады. Выше уровня моря вода — лентой поверх русла
+    /// (VoxelTerrain.BuildBrooks), у моря — обычная вода. Русло врезано неглубоко, долина вокруг — пологая.
+    /// Нижнее течение реки Мистмир (из озера через Хартбрук в гавань) — на уровне моря, по своей линии River.
+    /// </summary>
+    public static partial class Island
+    {
+        public class Waterway
+        {
+            public string name, mouth;
+            public Vector2[] p;
+            public float[] surf;      // уровень воды в каждой точке
+            public float half0, half1, depth;
+            public bool spring;       // начинается у родника (а не из другой воды)
+            public float length;
+            public float HalfAt(float t) => Mathf.Lerp(half0, half1, Mathf.Clamp01(t / Mathf.Max(1f, length)));
+        }
+
+        // имя, исток, куда течёт (0 — в точку, 1 — в озеро, 2 — в море), ширина у истока и устья, глубина, родник, устье
+        static readonly (string name, Vector2 src, Vector2 dst, int goal, float h0, float h1, float depth, bool spring, string mouth)[] WayDefs =
+        {
+            ("Река Мистмир (верховье)", M(0.555f, 0.12f), LakeC, 1, 1.8f, 3.5f, 0.9f, true, "озеро Мистмир"),
+            ("Западный горный ручей", M(0.42f, 0.15f), LakeC, 1, 1.2f, 2f, 0.6f, true, "озеро Мистмир"),
+            ("Восточный горный ручей", M(0.645f, 0.155f), LakeC, 1, 1.2f, 2f, 0.6f, true, "озеро Мистмир"),
+            ("Ручей Старолесья", M(0.73f, 0.27f), M(0.965f, 0.255f), 2, 1.3f, 2.4f, 0.6f, true, "море у Старолесья"),
+            ("Лисий ручей (верховье)", new Vector2(-52f, 206f), new Vector2(-104f, 100f), 0, 1.1f, 1.5f, 0.6f, true, "Лисья Долина"),
+            ("Лисий ручей (низовье)", new Vector2(-58f, -98f), new Vector2(-410f, -186f), 2, 1.6f, 2.6f, 0.6f, false, "западное море"),
+        };
+
+        static List<Waterway> ways;
+        static SegGrid wgrid;
+        static bool waysBuilding;
+
+        public static List<Waterway> Waterways { get { EnsureWays(); return ways; } }
+
+        static void EnsureWays()
+        {
+            if (ways != null || waysBuilding) return;
+            waysBuilding = true;
+            var list = new List<Waterway>();
+            try
+            {
+                foreach (var d in WayDefs)
+                {
+                    var def = d;
+                    var dst = def.dst;
+                    Routes.CostFn cost = (i0, k0, i1, k1, len) =>
+                    {
+                        float x1 = Routes.X(i1), z1 = Routes.Z(k1);
+                        float h0 = MapHeight(Routes.X(i0), Routes.Z(k0)), h1 = MapHeight(x1, z1);
+                        if (def.goal != 2 && CoastDist(x1, z1) < 4f) return float.PositiveInfinity; // в море не уходим, если течём в озеро
+                        float rise = h1 - h0;
+                        return len + Mathf.Max(0f, rise) * 80f + Mathf.Max(0f, h1) * 0.05f * len;
+                    };
+                    System.Func<int, int, bool> goal = null;
+                    if (def.goal == 1) goal = (i, k) => LakeDist(Routes.X(i), Routes.Z(k)) < 1.0f;
+                    else if (def.goal == 2) goal = (i, k) => CoastDist(Routes.X(i), Routes.Z(k)) < -3f;
+                    var path = Routes.Find(def.src, dst, cost, 260f, goal);
+                    if (path == null) { Debug.LogWarning("FoxLife: русло не найдено: " + def.name); continue; }
+                    var pts = Routes.Resample(Routes.Smooth(path, 3), 2f);
+                    var w = new Waterway { name = def.name, mouth = def.mouth, p = pts, half0 = def.h0, half1 = def.h1, depth = def.depth, spring = def.spring };
+                    int n = pts.Length;
+                    w.surf = new float[n];
+                    var acc = new float[n];
+                    for (int i = 1; i < n; i++) acc[i] = acc[i - 1] + (pts[i] - pts[i - 1]).magnitude;
+                    w.length = acc[n - 1];
+                    bool seaLevel = !def.spring;
+                    for (int i = 0; i < n; i++)
+                    {
+                        float nat = MapHeight(pts[i].x, pts[i].y) - 0.35f;
+                        float s = seaLevel ? WaterLevel : Mathf.Max(WaterLevel, nat);
+                        if (i > 0) s = Mathf.Min(s, w.surf[i - 1]); // вода не течёт в гору
+                        w.surf[i] = s;
+                    }
+                    // к устью (озеро, море) — плавно опускаемся к уровню моря
+                    if (def.goal != 0)
+                        for (int i = 0; i < n; i++) w.surf[i] = Mathf.Min(w.surf[i], WaterLevel + (w.length - acc[i]) * 0.06f);
+                    list.Add(w);
+                }
+            }
+            catch (System.Exception e) { Debug.LogWarning("FoxLife: реки: " + e); }
+            ways = list;
+            wgrid = new SegGrid(112f);
+            for (int i = 0; i < ways.Count; i++) wgrid.AddLine(ways[i].p, ways[i].surf, i);
+            waysBuilding = false;
+        }
+
+        public const float WaterLevel = -0.25f;
+
+        /// <summary>Ближайшая река или ручей (кроме нижней реки и ручья долины): расстояние до оси, ширина, уровень воды, дно.</summary>
+        public static float WaterNear(float x, float z, out float half, out float surf, out float bed) => WaterNear(x, z, out half, out surf, out bed, out _);
+
+        /// <summary>То же и место на русле: t — метров от истока.</summary>
+        public static float WaterNear(float x, float z, out float half, out float surf, out float bed, out float t)
+        {
+            half = 0; surf = 0; bed = 0; t = 0;
+            EnsureWays();
+            if (wgrid == null) return 999f;
+            float d = wgrid.Nearest(x, z, out surf, out t, out int tag);
+            if (tag < 0) return 999f;
+            var w = ways[tag];
+            half = w.HalfAt(t); bed = surf - w.depth;
+            return d;
+        }
+
+        public static float WaterNear(float x, float z, out float half) => WaterNear(x, z, out half, out _, out _);
+
+        /// <summary>Ближайший ручей: расстояние и высота дна там.</summary>
+        public static float StreamBed(float x, float z, out float bed) => WaterNear(x, z, out _, out _, out bed);
+
+        public static float StreamDist(float x, float z) => WaterNear(x, z, out _, out _, out _);
+
+        /// <summary>Русло: дно на своём уровне, пологая долина по сторонам (только опускаем землю).</summary>
+        static float CarveWater(float x, float z, float h)
+        {
+            float d = WaterNear(x, z, out float half, out float surf, out float bed);
+            if (d > 110f) return h;
+            float e = Mathf.Max(0f, d - half);
+            // склоны долины пологие (до ~17 % на краю): дороги и тропинки спускаются к воде без обрывов
+            float bank = bed + Smooth(0f, 2.5f, e) * 0.9f + e * 0.07f + e * e * 0.0008f;
+            return Mathf.Min(h, bank);
+        }
+    }
+}

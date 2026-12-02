@@ -19,7 +19,7 @@ namespace FoxLife
         Transform root;
         public static int BuiltCount, PlannedCount;
 
-        struct Site { public Vector2 p; public float r; public Action<Landmarks> build; }
+        struct Site { public Vector2 p; public float r; public Action<Landmarks> build; public bool way; }
         static List<Site> sites;
         static Dictionary<long, List<int>> cells;
 
@@ -46,7 +46,8 @@ namespace FoxLife
             catch (Exception e) { Debug.LogWarning("Landmarks ways: " + e); }
             WorldGraph.AddRivers();
             WorldGraph.BuildLaneGrid();
-            PlannedCount = sites.Count;
+            PlannedCount = 0;
+            foreach (var st in sites) if (st.build != null) PlannedCount++;
         }
 
         /// <summary>План построек и граф мира готовы (считаются один раз).</summary>
@@ -60,10 +61,61 @@ namespace FoxLife
             WorldGraph.Homes.Add(new WorldGraph.Home { p = p, yaw = yaw, kind = kind, door = p + face * (r * 0.75f + 1.2f) });
         }
 
+        static HashSet<long> hamletCells;
+
+        /// <summary>Рядом хутор или дом (~22 м): поля здесь — двор и лужайка.</summary>
+        public static bool NearHamlet(float x, float z)
+        {
+            Ensure();
+            if (hamletCells == null)
+            {
+                hamletCells = new HashSet<long>();
+                foreach (var h in WorldGraph.Homes)
+                    for (int i = Mathf.FloorToInt((h.p.x - 22f) / 8f); i <= Mathf.FloorToInt((h.p.x + 22f) / 8f); i++)
+                        for (int k = Mathf.FloorToInt((h.p.y - 22f) / 8f); k <= Mathf.FloorToInt((h.p.y + 22f) / 8f); k++)
+                            if (new Vector2(i * 8f + 4f - h.p.x, k * 8f + 4f - h.p.y).magnitude < 20f) hamletCells.Add(Key(i, k));
+            }
+            return hamletCells.Contains(Key(Mathf.FloorToInt(x / 8f), Mathf.FloorToInt(z / 8f)));
+        }
+
         /// <summary>Место на дороге или рельсах (с запасом r): постройки сюда не ставим.</summary>
         static bool OnWay(Vector2 p, float r) => Island.RoadDist(p.x, p.y) < r + 2.2f || WorldGraph.RailDist(p.x, p.y) < r + 2.6f;
 
         static long Key(int cx, int cz) => ((long)cx << 32) ^ (uint)cz;
+
+        /// <summary>Постройка, которая сама стоит на пути (мост, перрон, ступеньки): проверка «путь закрыт» её не считает.</summary>
+        static void AddWay(Vector2 p, float r, Action<Landmarks> build)
+        {
+            Add(p, r, build);
+            var s = sites[sites.Count - 1]; s.way = true; sites[sites.Count - 1] = s;
+        }
+
+        /// <summary>Насколько точка дальше края ближайшей постройки (метры; отрицательно — внутри).</summary>
+        public static float ClearanceAt(float x, float z) => Clearance(x, z);
+
+        /// <summary>Ближайшая постройка, которая закрывает путь (не мост и не перрон): насколько точка от её края.</summary>
+        public static float BlockClearance(float x, float z)
+        {
+            Ensure();
+            float best = 999f;
+            if (!cells.TryGetValue(Key(Mathf.FloorToInt(x / 32f), Mathf.FloorToInt(z / 32f)), out var l)) return best;
+            foreach (int i in l) { var s = sites[i]; if (s.way || s.r <= 0.01f) continue; best = Mathf.Min(best, new Vector2(x - s.p.x, z - s.p.y).magnitude - s.r); }
+            return best;
+        }
+
+        /// <summary>Что за постройка закрывает место (для журнала проверки).</summary>
+        public static string BlockName(float x, float z)
+        {
+            Ensure();
+            if (!cells.TryGetValue(Key(Mathf.FloorToInt(x / 32f), Mathf.FloorToInt(z / 32f)), out var l)) return "";
+            foreach (int i in l)
+            {
+                var s = sites[i];
+                if (s.way || s.r <= 0.01f || new Vector2(x - s.p.x, z - s.p.y).magnitude - s.r > -0.3f) continue;
+                return (s.build != null ? s.build.Method.Name : "?") + $" r={s.r:0.0} в {s.p.x:0},{s.p.y:0}";
+            }
+            return "";
+        }
 
         static void Add(Vector2 p, float r, Action<Landmarks> build)
         {
@@ -82,7 +134,7 @@ namespace FoxLife
         /// <summary>Место свободно от построек (для деревьев и кустов).</summary>
         public static bool Free(float x, float z)
         {
-            if (Clearance(x, z) <= 0) return false;
+            if (Clearance(x, z) <= 2.5f) return false; // с запасом: кроны и шляпки не залезают на дома
             if (WorldGraph.Blocked(x, z)) return false; // на дорогах, рельсах и тропинках деревья не растут
             // в деревнях (кроме лесных Корней) — поляна
             for (int i = 1; i < Island.Settlements.Length; i++)
@@ -172,7 +224,10 @@ namespace FoxLife
             return g.sqrMagnitude < 1e-6f ? Vector2.down : -g.normalized;
         }
 
-        static bool Overlaps(Vector2 p, float r)
+        /// <summary>Место занято постройкой — или там дорога или рельсы (на путях ничего не ставим).</summary>
+        static bool Overlaps(Vector2 p, float r) => OverlapsSites(p, r) || OnWay(p, r);
+
+        static bool OverlapsSites(Vector2 p, float r)
         {
             foreach (var s in sites) if ((s.p - p).sqrMagnitude < (s.r + r) * (s.r + r)) return true;
             return false;
@@ -180,7 +235,7 @@ namespace FoxLife
 
         static void MakePlan()
         {
-            ports.Clear();
+            ports.Clear(); pendingLanes.Clear();
             PlanCapital();
             PlanHarbor();
             PlanCape();

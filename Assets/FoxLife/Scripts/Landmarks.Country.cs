@@ -26,7 +26,7 @@ namespace FoxLife
                     var zone = Island.ZoneAt(c.x, c.y);
                     if (zone != Zone.Meadow && zone != Zone.Fields && zone != Zone.Blossom && zone != Zone.Coast && zone != Zone.Frostpeak && zone != Zone.Cape && zone != Zone.Crystal && zone != Zone.Highlands && zone != Zone.Birchwood) continue;
                     if (zone == Zone.Frostpeak && G(c) > 24f) continue;
-                    if (Island.ValleyWeight(c.x, c.y) > 0f || !Ok(c, 16f) || Hs(ix, iz, 3) < 0.25f) continue;
+                    if (Island.ValleyWeight(c.x, c.y) > 0.3f || !Ok(c, 16f) || Hs(ix, iz, 3) < 0.25f) continue;
                     // на крутом склоне хутор не ставим: ищем рядом площадку поровнее
                     c = Best(c, 30f, ix * 31 + iz, q => Ok(q, 14f) ? -Slope(q) : -9999f, 40);
                     if (Slope(c) > 3f) continue;
@@ -39,7 +39,6 @@ namespace FoxLife
                     hamlets.Add(c);
                     PlanHamlet(c, zone, seed); seed += 50;
                     WorldGraph.AddNode(WorldGraph.NodeKind.Hamlet, "хутор (" + Island.ZoneNames[zone] + ")", c);
-                    WorldGraph.AddLane("к хутору", c); // хутор — у тропинки к ближайшей дороге
                 }
             // особые места
             var circle = Best(Island.M(0.30f, 0.20f), 140f, 5101, q => (Island.ZoneAt(q.x, q.y) == Zone.Meadow || Island.ZoneAt(q.x, q.y) == Zone.Blossom || Island.ZoneAt(q.x, q.y) == Zone.Birchwood) && Ok(q, 9f) ? G(q) : -9999f);
@@ -72,7 +71,8 @@ namespace FoxLife
                 float ang = 40f + i * 115f;
                 var d = Dir(ang);
                 var p = Island.LakeC + new Vector2(d.x * 112f, d.y * 67f) * 1.12f;
-                p = Best(p, 25f, 5300 + i, q => Ok(q, 4.5f) && Island.LakeDist(q.x, q.y) < 1.3f ? -Island.LakeDist(q.x, q.y) : -9999f);
+                p = Best(p, 25f, 5300 + i, q => Ok(q, 4.5f) && Island.LakeDist(q.x, q.y) < 1.3f ? -Island.LakeDist(q.x, q.y) - Slope(q) * 0.25f : -9999f);
+                if (Slope(p) > 2.5f) continue; // на круче хижина встала бы на высокий постамент
                 if (Overlaps(p, 4.5f)) continue;
                 var toLake = (Island.LakeC - p).normalized; int sd = 5300 + i;
                 AddHome(p, 4.5f, FaceYaw(toLake), sd, HouseKind.Keeper);
@@ -110,7 +110,7 @@ namespace FoxLife
         static void Sight(string name, Vector2 p)
         {
             WorldGraph.AddNode(WorldGraph.NodeKind.Landmark, name, p);
-            WorldGraph.AddLane("к месту «" + name + "»", p);
+            pendingLanes.Add(("к месту «" + name + "»", p)); // тропинку проложим, когда все постройки встанут
         }
 
         static float Slope(Vector2 p)
@@ -143,7 +143,7 @@ namespace FoxLife
             if (homes.Count == 0) return;
             // огород за домом
             var gp = homes[0] - face * 10f + new Vector2(face.y, -face.x) * (Hs(seed, 5, 5) - 0.5f) * 8f;
-            if (Ok(gp, 4.5f)) { float gy = FaceYaw(face) + (Hs(seed, 6, 6) - 0.5f) * 20f; int sd = seed + 10; Add(gp, 4.5f, l => l.Garden(gp, gy, sd)); }
+            if (Ok(gp, 4.5f) && Slope(gp) < 1.2f) { float gy = FaceYaw(face) + (Hs(seed, 6, 6) - 0.5f) * 20f; int sd = seed + 10; Add(gp, 4.5f, l => l.Garden(gp, gy, sd)); }
             // ульи, дрова, колодец
             var xp = homes[0] + new Vector2(face.y, -face.x) * 8f + face * 2f;
             if (Ok(xp, 2.5f))
@@ -161,9 +161,10 @@ namespace FoxLife
         {
             float y0 = Ground(p, 8f, 6f, yaw, out float low);
             y0 = Mathf.Round((y0 + low) * 0.5f * 4f) / 4f;
-            var v = new Vox(V(-4.5f, -1.5f, -3.5f), V(4.5f, 1.5f, 3.5f), 0.25f, seed);
+            var v = new Vox(V(-4.5f, low - y0 - 0.5f, -3.5f), V(4.5f, 1.5f, 3.5f), 0.25f, seed);
+            v.Box(V(-4.3f, low - y0 - 0.5f, -3.3f), V(4.3f, -1.4f, 3.3f), H("#7A5A40"));
             var soil = H("#8E6A4E");
-            v.Box(V(-4f, -1.5f, -3f), V(4f, 0f, 3f), soil);
+            v.Box(V(-4f, -1.5f, -3f), V(4f, 0f, 3f), soil); // гряды на склоне не висят: земля под ними до низа
             var crops = new[] { H("#6FB04F"), H("#9ACB5A"), H("#E8873E"), H("#D9534F"), H("#B98BE0") };
             for (int row = 0; row < 5; row++)
             {
@@ -327,8 +328,18 @@ namespace FoxLife
         /// После плана: мосты там, где дороги и тропинки пересекают воду, тропинки к домам, до которых не доходит
         /// ни одна дорога, и места графа мира (поселения, ориентиры).
         /// </summary>
+        static readonly List<(string name, Vector2 p)> pendingLanes = new List<(string, Vector2)>();
+        public static float LanesMs;
+
         static void PlanWays()
         {
+            var lw = System.Diagnostics.Stopwatch.StartNew();
+            // занятые постройками клетки — тропинки их обходят
+            Routes.ClearBlocks();
+            foreach (var st in sites) if (!st.way && st.r > 0.5f) Routes.BlockCircle(st.p, st.r + 1.5f);
+            WorldGraph.BuildLaneGrid();
+            foreach (var (name, p) in pendingLanes) if (WorldGraph.AddLane(name, p) != null) WorldGraph.BuildLaneGrid();
+            pendingLanes.Clear();
             // дорога, которая никуда не ведёт, — ведёт к хутору: ставим его в конце
             foreach (var (ri, end) in WorldGraph.DeadEnds())
             {
@@ -338,7 +349,6 @@ namespace FoxLife
                 var zone = Island.ZoneAt(c.x, c.y);
                 PlanHamlet(c, zone, sd);
                 WorldGraph.AddNode(WorldGraph.NodeKind.Hamlet, "хутор в конце дороги «" + Island.RoadNames[ri] + "»", c);
-                WorldGraph.AddLane("к хутору", c);
             }
             WorldGraph.AddNode(WorldGraph.NodeKind.Village, "Лисья Долина", Island.ValleyC);
             for (int i = 0; i < Island.Settlements.Length; i++)
@@ -363,41 +373,47 @@ namespace FoxLife
             foreach (var h in order)
             {
                 if (WorldGraph.PathDist(h.door.x, h.door.y) < 14f) continue;
-                if (WorldGraph.AddLane("к дому", h.door) != null) WorldGraph.BuildLaneGrid();
+                var outDir = h.door - h.p;
+                if (WorldGraph.AddLane("к дому", h.door, outDir.sqrMagnitude > 0.01f ? outDir : Vector2.zero) != null) WorldGraph.BuildLaneGrid();
             }
-            // мосты
+            LanesMs = lw.ElapsedMilliseconds;
+            // мосты — только над настоящей водой (река, ручей, пруд), и не два рядом
             var bridges = new List<Vector2>();
             void Cross(Vector2[] line, float width)
             {
-                float run = -1f; Vector2 a = Vector2.zero, dirA = Vector2.zero;
-                for (int i = 0; i + 1 < line.Length; i++)
+                int start = -1;
+                for (int i = 0; i < line.Length; i++)
                 {
-                    float len = (line[i + 1] - line[i]).magnitude;
-                    var dir = (line[i + 1] - line[i]) / Mathf.Max(0.01f, len);
-                    for (float d = 0; d < len; d += 1f)
+                    var q = line[i];
+                    bool wet = i < line.Length - 1 && Island.ValleyWeight(q.x, q.y) < 0.3f && Island.CoastDist(q.x, q.y) > 0f
+                        && (G(q) < -0.15f || (Island.WaterNear(q.x, q.y, out float hw, out _, out _, out float wt) < hw + 0.4f && wt > 30f) || Island.RiverDist(q.x, q.y) < Island.RiverHalf(q.y) + 0.5f);
+                    if (wet && start < 0) start = i;
+                    if (!wet && start >= 0)
                     {
-                        var q = WorldGraph.RoadAxis(line[i] + dir * d);
-                        bool wet = G(q) < 0.05f || Island.StreamDist(q.x, q.y) < 2.2f || Island.RiverDist(q.x, q.y) < Island.RiverHalf(q.y) + 0.6f;
-                        if (wet && Island.ValleyWeight(q.x, q.y) > 0.3f) wet = false; // в долине свои мостики
-                        if (wet && run < 0) { run = 0; a = q; dirA = dir; }
-                        else if (wet) run += 1f;
-                        else if (run >= 0)
-                        {
-                            var c = (a + q) * 0.5f; float L = (q - a).magnitude;
-                            run = -1f;
-                            if (L > 45f) continue; // это уже не речка
-                            bool near = false;
-                            foreach (var b in bridges) if ((b - c).magnitude < 14f) near = true;
-                            if (near || StreetDist(c.x, c.y, 6f) < 5f) continue;
-                            bridges.Add(c);
-                            float yaw = Mathf.Atan2(dirA.x, dirA.y) * Mathf.Rad2Deg, bl = L + 7f, bw = width;
-                            Add(c, 2f, l => l.Bridge(c, yaw, bl, bw));
-                        }
+                        var a = line[Mathf.Max(0, start - 1)]; var b = line[i];
+                        start = -1;
+                        float L = (b - a).magnitude;
+                        if (L > 45f || L < 0.5f) continue;
+                        var c = (a + b) * 0.5f;
+                        bool near = false;
+                        foreach (var o in bridges) if ((o - c).magnitude < 15f) near = true;
+                        if (near || StreetDist(c.x, c.y, 6f) < 5f) continue;
+                        bridges.Add(c);
+                        BridgeSite(c, (b - a) / L, L + 7f, width);
                     }
                 }
             }
             foreach (var r in Island.Roads) Cross(r, 5f);
-            foreach (var l in WorldGraph.Lanes) Cross(l.p, 3f);
+            foreach (var l in WorldGraph.Lanes) Cross(l.p, 2.6f);
+            // ступеньки на крутых местах тропинок
+            foreach (var l in WorldGraph.Lanes)
+                for (int i = 0; i < l.stairs.Count; i++)
+                {
+                    int a = l.stairs[i], b = a + 1;
+                    while (i + 1 < l.stairs.Count && l.stairs[i + 1] == b) { b++; i++; }
+                    var p0 = l.p[a]; var p1 = l.p[Mathf.Min(b, l.p.Length - 1)];
+                    AddWay((p0 + p1) * 0.5f, 0.8f, lm => lm.Stairs(p0, p1));
+                }
         }
 
         // ================= трамвай =================
@@ -421,9 +437,12 @@ namespace FoxLife
                     var s = st;
                     var side = new Vector2(s.dir.y, -s.dir.x); // справа по ходу
                     var p0 = new Vector2(s.pos.x, s.pos.z);
-                    if (!Land(p0 + side * 3.6f, 1f) || Overlaps(p0 + side * 3.6f, 3f)) side = -side;
-                    var pc = p0 + side * 3.6f;
-                    Add(pc, 3.5f, l => l.TramStop(s, side, ln.color));
+                    bool valley = Island.ValleyWeight(p0.x, p0.y) > 0.5f;
+                    float off = valley ? 2.4f : 3.6f;
+                    if (valley ? Town.LotIdAt(p0.x + side.x * off, p0.y + side.y * off) >= 0 : (!Land(p0 + side * off, 1f) || OverlapsSites(p0 + side * off, 3f))) side = -side;
+                    var pc = p0 + side * off;
+                    if (valley) AddWay(pc, 1f, l => l.ValleyStop(s, side, ln.color)); // в долине — столбик с табличкой у мостовой
+                    else AddWay(pc, 3.5f, l => l.TramStop(s, side, ln.color));
                     WorldGraph.AddNode(WorldGraph.NodeKind.Station, s.name + " (" + ln.name + ")", pc);
                 }
                 var s0 = ln.stations[ln.stations.Count / 2];
@@ -468,7 +487,10 @@ namespace FoxLife
             Face(-hz, o - hz - hx - hy, o - hz - hx + hy, o - hz + hx + hy, o - hz + hx - hy, col);
         }
 
-        /// <summary>Кусок путей: щебёночная насыпь, шпалы и рельсы по уклону; над водой — каменный мост на опорах.</summary>
+        /// <summary>
+        /// Кусок путей: по земле — щебёночная насыпь, шпалы и рельсы вдоль уклона; на виадуке — каменный настил на опорах
+        /// с перилами; в тоннеле рельсов не видно, у входа — каменный портал; в долине — рельсы вровень с мостовой.
+        /// </summary>
         public void Rails(WorldGraph.TramLine line, int i0, int i1)
         {
             var v = new List<Vector3>(); var n = new List<Vector3>(); var c = new List<Color32>(); var t = new List<int>();
@@ -480,23 +502,27 @@ namespace FoxLife
                 if (len < 0.01f) continue;
                 var q = Quaternion.LookRotation(d / len, Vector3.up);
                 var mid = (a + b) * 0.5f;
+                int m0 = line.mode[i], m1 = line.mode[i + 1];
+                if (m0 != 2 && m1 == 2) { TunnelPortal(a, d / len); continue; }
+                if (m0 == 2 && m1 != 2) { TunnelPortal(b, -d / len); continue; }
+                if (m0 == 2) continue; // в тоннеле
+                bool valley = line.inValley[i] && line.inValley[i + 1];
                 float gh = G(mid.x, mid.z);
-                bool water = gh < 0.2f || mid.y - gh > 1.2f;
-                // насыпь из щебня (над водой — каменный настил)
-                OBox(v, n, c, t, mid + q * new Vector3(0, -0.12f, 0), new Vector3(water ? 3.2f : 2.8f, 0.3f, len + 0.08f), q, water ? Stone : ballast);
-                // шпала
-                OBox(v, n, c, t, a + q * new Vector3(0, 0.06f, 0), new Vector3(2.1f, 0.12f, 0.35f), Quaternion.LookRotation(d / len, Vector3.up), sleeper);
+                bool bridge = !valley && (m0 == 1 || m1 == 1 || gh < 0.2f || mid.y - gh > 1.2f);
+                if (!valley) OBox(v, n, c, t, mid + q * new Vector3(0, -0.12f, 0), new Vector3(bridge ? 3.2f : 2.8f, 0.3f, len + 0.08f), q, bridge ? Stone : ballast);
+                OBox(v, n, c, t, a + q * new Vector3(0, valley ? 0.0f : 0.06f, 0), new Vector3(2.1f, 0.12f, 0.35f), q, sleeper);
                 foreach (var sx in new[] { -0.72f, 0.72f })
-                    OBox(v, n, c, t, mid + q * new Vector3(sx, 0.18f, 0), new Vector3(0.14f, 0.14f, len + 0.04f), q, rail);
-                // опоры моста
-                if (water && i % 4 == 0)
+                    OBox(v, n, c, t, mid + q * new Vector3(sx, valley ? 0.1f : 0.18f, 0), new Vector3(0.14f, 0.14f, len + 0.04f), q, rail);
+                if (bridge)
                 {
-                    float foot = Mathf.Min(gh, -2.5f);
-                    IslandFoliage.Box(v, n, c, t, V(mid.x, foot, mid.z), V(2.2f, mid.y - 0.27f - foot, 0.9f), Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, post);
-                }
-                if (water)
+                    if (i % 4 == 0)
+                    {
+                        float foot = Mathf.Min(gh, -2.5f);
+                        IslandFoliage.Box(v, n, c, t, V(mid.x, foot, mid.z), V(2.2f, mid.y - 0.27f - foot, 0.9f), Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, post);
+                    }
                     foreach (var sx in new[] { -1.55f, 1.55f })
                         OBox(v, n, c, t, mid + q * new Vector3(sx, 0.35f, 0), new Vector3(0.12f, 0.6f, len + 0.04f), q, White);
+                }
             }
             if (v.Count == 0) return;
             var mesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32, name = "vox" };
@@ -506,6 +532,54 @@ namespace FoxLife
             go.transform.SetParent(root, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = mat; mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        /// <summary>Вход в тоннель: каменная арка с замковым камнем, внутри — темнота; dir смотрит в тоннель.</summary>
+        public void TunnelPortal(Vector3 p, Vector3 dir)
+        {
+            var flat = new Vector2(dir.x, dir.z).normalized;
+            float yaw = Mathf.Atan2(flat.x, flat.y) * Mathf.Rad2Deg;
+            var v = new Vox(V(-4f, -1f, -1f), V(4f, 7f, 5f), 0.25f, 71);
+            v.Shape(V(-3.6f, -0.5f, -0.6f), V(3.6f, 6.4f, 1.2f), q => q.y < 6.2f - Mathf.Abs(q.x) * 0.35f,
+                q => new Vector2(q.x, q.y - 2.3f).magnitude < 2.3f || (Mathf.Abs(q.x) < 2.3f && q.y < 2.3f) ? (Color?)null
+                    : ((Mathf.FloorToInt(q.y * 2f) + Mathf.FloorToInt(q.x * 1.3f)) & 1) == 0 ? Stone : StoneDark);
+            v.Box(V(-0.4f, 4.3f, -0.7f), V(0.4f, 5f, 1.2f), Cream); // замковый камень
+            v.Box(V(-2.4f, -0.5f, 3.5f), V(2.4f, 4.8f, 4f), H("#1E1C24")); // темнота внутри
+            v.Box(V(-2.6f, -0.5f, 1.2f), V(-2.3f, 4.6f, 4f), StoneDark); v.Box(V(2.3f, -0.5f, 1.2f), V(2.6f, 4.6f, 4f), StoneDark);
+            v.Box(V(-2.6f, 4.3f, 1.2f), V(2.6f, 4.8f, 4f), StoneDark);
+            Mesh(v, "Вход в тоннель", V(p.x, p.y - 0.1f, p.z), yaw);
+        }
+
+        /// <summary>Остановка в долине: столбик с табличкой цвета линии, фонарь и скамейка у мостовой.</summary>
+        public void ValleyStop(WorldGraph.Station s, Vector2 side, Color lineCol)
+        {
+            var pc = new Vector2(s.pos.x, s.pos.z) + side * 2.4f;
+            float yaw = FaceYaw(-side);
+            var v = new Vox(V(-1.6f, -0.5f, -0.8f), V(1.6f, 3.4f, 0.8f), 0.125f, 63);
+            v.Box(V(-0.1f, 0f, -0.1f), V(0.1f, 2.9f, 0.1f), H("#3E4A45"));
+            v.Box(V(-0.5f, 2.1f, -0.12f), V(0.5f, 2.7f, 0.12f), lineCol);
+            v.Box(V(-0.35f, 2.25f, -0.14f), V(0.35f, 2.55f, 0.14f), White);
+            v.Ball(V(0, 3.05f, 0), 0.18f, Lamp);
+            v.Box(V(0.5f, 0f, -0.25f), V(1.5f, 0.45f, 0.35f), WoodLight); v.Box(V(0.5f, 0.45f, 0.25f), V(1.5f, 0.85f, 0.35f), WoodLight);
+            Mesh(v, "Остановка «" + s.name + "»", V(pc.x, G(pc), pc.y), yaw);
+        }
+
+        /// <summary>Каменные ступеньки на крутом месте тропинки (по земле, шаг — по высоте подъёма).</summary>
+        public void Stairs(Vector2 a, Vector2 b)
+        {
+            float ya = G(a), yb = G(b);
+            if (yb < ya) { var tq = a; a = b; b = tq; var ty = ya; ya = yb; yb = ty; }
+            var flat = b - a; float len = flat.magnitude;
+            if (len < 0.5f) return;
+            float yaw = Mathf.Atan2(flat.x, flat.y) * Mathf.Rad2Deg, rise = yb - ya;
+            int steps = Mathf.Max(2, Mathf.RoundToInt(rise / 0.25f));
+            var v = new Vox(V(-1.2f, -1.5f, -0.5f), V(1.2f, rise + 1f, len + 0.5f), 0.25f, 64);
+            for (int k = 0; k < steps; k++)
+            {
+                float z0 = len * k / steps, z1 = len * (k + 1) / steps + 0.05f, top = rise * (k + 1) / steps;
+                v.Box(V(-0.9f, -1.5f, z0), V(0.9f, top, z1), q => q.y > top - 0.26f ? (Hs(k, 1, 7) < 0.5f ? Stone : Mortar) : StoneDark);
+            }
+            Mesh(v, "Ступеньки", V(a.x, Mathf.Round(ya * 4f) / 4f, a.y), yaw);
         }
 
         /// <summary>Остановка: перрон вдоль путей, навес со скамейкой, столб с табличкой цвета линии и фонарём.</summary>
@@ -628,7 +702,7 @@ namespace FoxLife
                 var pp = p;
                 Add(pp, 4.5f, l => l.BalloonTower(pp, false));
                 Port(Island.Settlements[si].name, pp);
-                WorldGraph.AddLane("к причалу шаров", pp);
+                pendingLanes.Add(("к причалу шаров", pp));
             }
             if (ports.Count < 2) return;
             var mid = Island.M(0.5f, 0.5f);
@@ -695,18 +769,15 @@ namespace FoxLife
         /// <summary>У каждой реки и ручья — родник: кольцо замшелых камней и чаша, из которой бежит вода.</summary>
         static void PlanSprings()
         {
-            var src = new List<(string, Vector2)> { ("Родник Морозных пиков", Island.River[0]) };
-            for (int i = 0; i < Island.Streams.Length; i++)
-                if (Island.StreamSource[i] > 0f) src.Add(("Родник: " + Island.StreamNames[i], Island.Streams[i][0]));
             int seed = 7900;
-            foreach (var (name, p0) in src)
+            foreach (var w in Island.Waterways)
             {
-                var p = p0; int sd = seed++;
+                if (!w.spring) continue;
+                var p = w.p[0]; int sd = seed++;
                 Add(p, 3f, l => l.Spring(p, sd));
-                WorldGraph.AddNode(WorldGraph.NodeKind.Spring, name, p);
-                if (sd == 7900 + 4) Spots["родник"] = p;
+                WorldGraph.AddNode(WorldGraph.NodeKind.Spring, "Родник: " + w.name, p);
+                if (w.name.StartsWith("Лисий")) Spots["родник"] = p;
             }
-            if (!Spots.ContainsKey("родник")) Spots["родник"] = Island.Streams[3][0];
         }
 
         public void Spring(Vector2 p, int seed)

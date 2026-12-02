@@ -43,13 +43,14 @@ namespace FoxLife
 
         // хребет Морозных пиков и русло реки
         static readonly Vector2[] Ridge = { M(0.34f, 0.15f), M(0.42f, 0.13f), M(0.50f, 0.10f), M(0.57f, 0.10f), M(0.64f, 0.13f), M(0.69f, 0.17f) };
-        public static readonly Vector2[] River = { M(0.555f, 0.12f), M(0.545f, 0.18f), M(0.53f, 0.235f), LakeC, M(0.52f, 0.37f), M(0.525f, 0.44f), M(0.515f, 0.51f),
+        // нижнее течение реки Мистмир: из озера через Хартбрук в гавань (на уровне моря); верховье — в Island.Water.cs
+        public static readonly Vector2[] River = { LakeC, M(0.52f, 0.37f), M(0.525f, 0.44f), M(0.515f, 0.51f),
             M(0.525f, 0.58f), M(0.55f, 0.66f), M(0.565f, 0.72f), M(0.575f, 0.79f) };
         // островки на озере (x, z, радиус)
         public static readonly Vector3[] Islets = { new Vector3(LakeC.x - 26f, LakeC.y + 8f, 10f), new Vector3(LakeC.x + 35f, LakeC.y - 12f, 15f), new Vector3(LakeC.x - 61f, LakeC.y - 16f, 6.5f) };
 
         // долина: прямоугольник, где рельеф — прежний (Town.Natural и всё, что на нём)
-        const float VX0 = -96f, VZ0 = -84f, VX1 = 136f, VZ1 = 76f, VBlend = 45f;
+        const float VX0 = -96f, VZ0 = -84f, VX1 = 136f, VZ1 = 76f, VBlend = 85f; // широкий переход: край долины без крутых склонов
 
         static float Smooth(float a, float b, float t) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a, b, t));
 
@@ -167,62 +168,14 @@ namespace FoxLife
             return LineDist(River, RiverP(x, z));
         }
 
-        public static readonly Vector2[] UpperRiver = { M(0.555f, 0.12f), M(0.545f, 0.18f), M(0.53f, 0.235f), LakeC };
-
         static Vector2 RiverP(float x, float z) => new Vector2(x + (Mathf.PerlinNoise(x * 0.018f, z * 0.018f) - 0.5f) * 24f, z);
 
-        /// <summary>Высота дна реки: ниже озера — под водой, выше — поднимается к истоку в горах (там течёт ручей поверх).</summary>
-        public static float RiverBed(float x, float z)
-        {
-            float du = LineDistT(UpperRiver, RiverP(x, z), out float t);
-            if (z < LakeC.y + LakeR.y * 0.9f) return -1f;
-            // доля пути от истока (0) до берега озера (1)
-            float k = Mathf.Clamp01(t / 0.62f);
-            return Mathf.Lerp(18f, -1f, Mathf.Pow(k, 0.8f));
-        }
+        /// <summary>Дно нижней реки — под водой.</summary>
+        public static float RiverBed(float x, float z) => -1f;
 
         /// <summary>Ширина реки (половина): в горах узкая, к гавани — шире, у устья — эстуарий.</summary>
         public static float RiverHalf(float z) => Mathf.Lerp(3f, 7f, Mathf.InverseLerp(M(0, 0.2f).y, M(0, 0.78f).y, z));
 
-        // ручьи: два с гор в озеро, ручей Старолесья к морю и Лисий ручей — с холмов через долину (там его русло
-        // ведёт Town.Creek, с прудом в парке) и дальше через Золотые поля к западному морю
-        public static readonly Vector2[][] Streams =
-        {
-            new[] { M(0.42f, 0.15f), M(0.44f, 0.20f), M(0.465f, 0.255f), M(0.49f, 0.29f) },
-            new[] { M(0.645f, 0.155f), M(0.62f, 0.21f), M(0.595f, 0.265f), M(0.565f, 0.295f) },
-            new[] { M(0.73f, 0.27f), M(0.79f, 0.30f), M(0.85f, 0.285f), M(0.905f, 0.265f), M(0.95f, 0.255f) },
-            new[] { new Vector2(-52f, 206f), new Vector2(-57f, 182f), new Vector2(-50f, 158f), new Vector2(-62f, 130f), new Vector2(-84f, 110f), new Vector2(-101f, 90f) },
-            new[] { new Vector2(-56f, -94f), new Vector2(-75f, -108f), new Vector2(-105f, -116f), new Vector2(-140f, -121f), new Vector2(-180f, -126f),
-                new Vector2(-225f, -136f), new Vector2(-270f, -150f), new Vector2(-320f, -163f), new Vector2(-370f, -176f), new Vector2(-404f, -185f) },
-        };
-        public static readonly string[] StreamNames = { "Западный горный ручей", "Восточный горный ручей", "Ручей Старолесья", "Лисий ручей (верховье)", "Лисий ручей (низовье)" };
-        public static readonly string[] StreamMouths = { "озеро Мистмир", "озеро Мистмир", "море у Старолесья", "Лисья Долина", "западное море" };
-
-        // высота истоков ручьёв (над морем); к устью дно опускается под воду. Низовье Лисьего ручья — на уровне моря
-        public static readonly float[] StreamSource = { 14f, 14f, 7f, 13f, -0.5f };
-
-        public static Vector2 StreamP(float x, float z) => new Vector2(x + (Mathf.PerlinNoise(x * 0.02f + 5f, z * 0.02f) - 0.5f) * 14f, z);
-
-        /// <summary>Ближайший ручей: расстояние и высота дна в этом месте.</summary>
-        public static float StreamBed(float x, float z, out float bed)
-        {
-            var p = StreamP(x, z);
-            float d = float.MaxValue; bed = -0.7f;
-            for (int i = 0; i < Streams.Length; i++)
-            {
-                float dd = LineDistT(Streams[i], p, out float t);
-                if (dd < d) { d = dd; bed = Mathf.Lerp(StreamSource[i], -0.7f, Mathf.Pow(Mathf.Clamp01(t / 0.92f), 0.75f)); }
-            }
-            return d;
-        }
-
-        public static float StreamDist(float x, float z)
-        {
-            var p = StreamP(x, z);
-            float d = float.MaxValue;
-            foreach (var s in Streams) d = Mathf.Min(d, LineDist(s, p));
-            return d;
-        }
 
         // ================= поселения и дороги =================
 
@@ -254,38 +207,11 @@ namespace FoxLife
                 float sum = 0; int n = 0;
                 for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) { sum += RawHeight(c.x + dx * 14f, c.y + dz * 14f); n++; }
                 settleH[i] = Mathf.Max(1.2f, Mathf.Round(sum / n * 4f) / 4f);
+                if (i == 0) settleH[i] = Mathf.Min(settleH[i], 2.75f); // столица у гавани — низко: набережные, а не каньон
             }
             return settleH[i];
         }
 
-        // дороги между поселениями (на них потом встанут рельсы трамвая)
-        public static readonly Vector2[][] Roads =
-        {
-            // из долины на восток — в столицу
-            new[] { new Vector2(137f, -8f), new Vector2(185f, -40f), M(0.40f, 0.565f), M(0.46f, 0.575f), M(0.495f, 0.57f) },
-            // столица — Солнечный берег
-            new[] { M(0.53f, 0.58f), M(0.60f, 0.64f), M(0.68f, 0.70f), M(0.75f, 0.78f), M(0.80f, 0.835f) },
-            // столица — Мшистый лес — Деревня на Сваях
-            new[] { M(0.53f, 0.555f), M(0.62f, 0.52f), M(0.70f, 0.49f), M(0.78f, 0.47f), M(0.85f, 0.51f), M(0.895f, 0.54f) },
-            // столица — вдоль реки к озеру — серпантином в горы
-            new[] { M(0.50f, 0.55f), M(0.495f, 0.48f), M(0.50f, 0.41f), M(0.47f, 0.36f), M(0.455f, 0.30f), M(0.47f, 0.25f), M(0.485f, 0.20f) },
-            // из долины на юг — Пшеничная Горка — Хрустальная лощина
-            new[] { new Vector2(12f, -85f), new Vector2(-20f, -140f), M(0.21f, 0.62f), M(0.17f, 0.625f) },
-            new[] { new Vector2(-20f, -140f), M(0.27f, 0.70f), M(0.30f, 0.745f) },
-            // из долины на запад и север — Вишнёвый Хутор
-            new[] { new Vector2(-97f, -12f), M(0.12f, 0.43f), M(0.15f, 0.36f), M(0.20f, 0.30f) },
-            // от горной дороги южнее озера, через реку по мосту — к Корням (Старолесье)
-            new[] { M(0.50f, 0.41f), M(0.545f, 0.39f), M(0.575f, 0.345f), M(0.64f, 0.29f), M(0.70f, 0.25f), M(0.76f, 0.22f) },
-        };
-        public static readonly string[] RoadNames = { "Восточный тракт", "Приморская дорога", "Лесная дорога", "Горная дорога", "Южный тракт", "Хрустальная тропа", "Вишнёвая дорога", "Корневая дорога" };
-
-        public static float RoadDist(float x, float z)
-        {
-            var p = new Vector2(x + (Mathf.PerlinNoise(x * 0.02f + 2f, z * 0.02f) - 0.5f) * 7f, z + (Mathf.PerlinNoise(x * 0.02f, z * 0.02f + 8f) - 0.5f) * 7f);
-            float d = float.MaxValue;
-            foreach (var r in Roads) d = Mathf.Min(d, LineDist(r, p));
-            return d;
-        }
 
         // ================= поля: лоскутное одеяло =================
 
@@ -335,15 +261,25 @@ namespace FoxLife
                 float d = new Vector2(x - c.x, z - c.y).magnitude;
                 if (d > r * 1.8f) continue;
                 if (RiverDist(x, z) < RiverHalf(z) + 2f) continue; // река течёт сквозь столицу
+                if (WaterNear(x, z, out float wh) < wh + 2.5f) continue; // и ручьи — тоже
                 float k = 1f - Smooth(r * 0.75f, r * 1.8f, d);
                 if (h > -0.2f) h = Mathf.Lerp(h, SettleH(i), k);
             }
-            // дороги: мягче, без ухабов
-            float rd = RoadDist(x, z);
-            if (rd < 8f && h > 0.3f) h = Mathf.Lerp(Mathf.Round(h * 2f) / 2f, h, Smooth(2f, 8f, rd));
-            // рельсы трамвая: под ними ровное полотно по плавному профилю — насыпь или выемка (над водой — мост)
-            float tr = WorldGraph.RailDist(x, z, out float ry);
-            if (tr < 7f && (h > 0.2f || ry - 0.15f < h)) h = Mathf.Lerp(ry - 0.15f, h, Smooth(2.4f, 7f, tr));
+            if (Routes.NoWays) return h; // природная высота для прокладки путей
+            // дорога идёт по земле: выравниваем только поперёк (высота дороги — сама земля, сглаженная вдоль)
+            float rd = RoadDist(x, z, out float ryd);
+            if (rd < 12f && h > 0.1f && Mathf.Abs(ryd - h) < 4.5f)
+            {
+                float reach = 2.2f + Mathf.Abs(ryd - h) * 1.4f + 1.2f; // откосы насыпи и выемки ~1 : 1,4
+                if (rd < reach) h = Mathf.Lerp(ryd, h, Smooth(1.7f, reach, rd));
+            }
+            // рельсы: невысокая насыпь или неглубокая выемка (глубже — тоннель, выше — виадук, землю там не трогаем)
+            float tr = WorldGraph.RailDist(x, z, out float ry, out int mode);
+            if (mode == 0 && tr < 12f && (h > 0.2f || ry - 0.15f < h))
+            {
+                float reach = 2.6f + Mathf.Abs(ry - h) * 1.4f + 1f;
+                if (tr < reach) h = Mathf.Lerp(ry - 0.15f, h, Smooth(2.2f, reach, tr));
+            }
             return h;
         }
 
@@ -369,17 +305,10 @@ namespace FoxLife
             if (rd < 170f)
             {
                 float half = RiverHalf(z), bed = RiverBed(x, z), e = Mathf.Max(0, rd - half);
-                float bank = bed + (bed < 0 ? Smooth(0, 3f, e) * 1.6f : 0) + e * 0.17f + e * e * 0.0038f;
+                float bank = bed + (bed < 0 ? Smooth(0, 3f, e) * 1.6f : 0) + e * 0.08f + e * e * 0.0012f; // пологая речная долина
                 h = Mathf.Min(h, bank);
             }
-            float sd = StreamBed(x, z, out float sbed);
-            if (sd < 110f)
-            {
-                float e = Mathf.Max(0, sd - 1.6f);
-                float bank = sbed + (sbed < 0 ? Smooth(0, 2f, e) * 1.2f : 0) + e * 0.22f + e * e * 0.0062f;
-                h = Mathf.Min(h, bank);
-            }
-            return h;
+            return CarveWater(x, z, h); // ручьи и верховье реки — по своим руслам (Island.Water.cs)
         }
 
         /// <summary>Высота земли мира: в долине — прежняя, вокруг — остров, между ними — плавный переход.</summary>

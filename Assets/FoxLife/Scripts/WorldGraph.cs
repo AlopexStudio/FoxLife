@@ -24,11 +24,13 @@ namespace FoxLife
         public enum NodeKind { Town, Village, Hamlet, Landmark, Station, BalloonPort, Spring, Mouth }
         public class Node { public NodeKind kind; public string name; public Vector2 p; }
         public class Home { public Vector2 p, door; public float yaw; public Landmarks.HouseKind kind; }
-        public class Lane { public string name; public Vector2[] p; }
+        public class Lane { public string name; public Vector2[] p; public List<int> stairs = new List<int>(); }
         public class Station { public string name; public float s; public Vector3 pos; public Vector2 dir; }
         public class TramLine
         {
             public string name; public Color color; public Vector3[] pts; public float[] acc; public List<Station> stations = new List<Station>();
+            public int[] mode;        // 0 — по земле, 1 — виадук, 2 — тоннель
+            public bool[] inValley;   // по улицам долины (рельсы вровень с мостовой)
             public float Length => acc[acc.Length - 1];
             /// <summary>Точка линии на расстоянии s от начала и направление движения.</summary>
             public Vector3 At(float s, out Vector3 dir)
@@ -62,18 +64,33 @@ namespace FoxLife
 
         static List<TramLine> trams;
         static bool railsBuilding;
+        static SegGrid railGrid;
         public static List<TramLine> Trams { get { EnsureRails(); return trams; } }
 
         static Vector2 M(float u, float v) => Island.M(u, v);
 
-        /// <summary>Ось дороги: точка мира, которую шум дороги (как в Island.RoadDist) переносит на ломаную.</summary>
-        public static Vector2 RoadAxis(Vector2 c)
+        /// <summary>Ось дороги (дороги теперь без шума — это сама точка).</summary>
+        public static Vector2 RoadAxis(Vector2 c) => c;
+
+        /// <summary>Цена шага для рельсов: уклон до 5 % почти бесплатно, круче — очень дорого; вода — мост; не по самой дороге.</summary>
+        static float RailCost(int i0, int k0, int i1, int k1, float len)
         {
-            var q = c;
-            for (int it = 0; it < 5; it++)
-                q = c - new Vector2((Mathf.PerlinNoise(q.x * 0.02f + 2f, q.y * 0.02f) - 0.5f) * 7f, (Mathf.PerlinNoise(q.x * 0.02f, q.y * 0.02f + 8f) - 0.5f) * 7f);
-            return q;
+            float x = Routes.X(i1), z = Routes.Z(k1);
+            if (Routes.Coast(i1, k1) < 3f) return float.PositiveInfinity;
+            float gr = Routes.Grade(i0, k0, i1, k1, len);
+            float c = len * (1f + 15f * gr + 1500f * Mathf.Max(0f, gr - 0.06f) * Mathf.Max(0f, gr - 0.06f)); // круче — выемка, насыпь или тоннель
+            if (Routes.Wet(i1, k1)) c += len * 10f;
+            if (Routes.Valley(i1, k1) > 0.5f) c += len * 30f;
+            if (Island.RoadDist(x, z) < 5f) c += len * 1.5f;
+            if ((new Vector2(x, z) - Island.Settlements[0].c).magnitude < 50f) c += len * 20f; // центр столицы с площадью — в обход
+            return c;
         }
+
+        /// <summary>Кусок линии: поиск по рельефу между точками (find = true) или готовая ломаная (по улицам долины, через реку).</summary>
+        struct Leg { public Vector2[] p; public bool find; }
+
+        static Leg Find(params Vector2[] p) => new Leg { p = p, find = true };
+        static Leg Fixed(params Vector2[] p) => new Leg { p = p, find = false };
 
         static void EnsureRails()
         {
@@ -82,71 +99,140 @@ namespace FoxLife
             var list = new List<TramLine>();
             try
             {
-                var R = Island.Roads;
-                // Красная: Лисья Долина — Хартбрук (через реку по мосту) — Ракушечный Причал
-                // в столице линия обходит рыночную площадь с юга и переходит реку по своему мосту
-                var red = new List<Vector2>();
-                for (int i = 0; i < R[0].Length - 2; i++) red.Add(R[0][i]);
-                red.Add(M(0.47f, 0.60f)); red.Add(M(0.495f, 0.625f)); red.Add(M(0.53f, 0.63f)); red.Add(M(0.565f, 0.615f));
-                for (int i = 1; i < R[1].Length; i++) red.Add(R[1][i]);
-                list.Add(MakeLine("Красная линия", new Color(0.79f, 0.29f, 0.25f), red.ToArray(),
-                    ("Лисья Долина", R[0][0]), ("Луговая", R[0][2]), ("Хартбрук", Island.Settlements[0].c), ("Вересковая", M(0.68f, 0.70f)), ("Ракушечный Причал", Island.Settlements[5].c)));
-                // Синяя: Хартбрук — Мшистый лес — Деревня на Сваях
-                var blue = new List<Vector2> { Vector2.Lerp(R[2][0], R[2][1], 0.4f) }; // начинается за восточными кварталами
-                for (int i = 1; i < R[2].Length; i++) blue.Add(R[2][i]);
-                list.Add(MakeLine("Синяя линия", new Color(0.24f, 0.5f, 0.65f), blue.ToArray(),
-                    ("Хартбрук-Восточная", Vector2.Lerp(R[2][0], R[2][1], 0.4f)), ("Мшистый лес", M(0.70f, 0.49f)), ("Деревня на Сваях", Island.Settlements[4].c)));
-                // Зелёная: Лисья Долина (южная) — Пшеничная Горка
-                list.Add(MakeLine("Зелёная линия", new Color(0.36f, 0.6f, 0.33f), R[4],
-                    ("Лисья Долина-Южная", R[4][0]), ("Развилка", R[4][1]), ("Пшеничная Горка", Island.Settlements[1].c)));
+                var S = Island.Settlements;
+                // долина: от южного выезда по улице к площади Часов, по главной улице — к восточному выезду
+                var valley = new List<Vector2>();
+                var south = Town.Streets[2].p;
+                for (int i = south.Length - 1; i >= 1; i--) valley.Add(south[i]);
+                // между площадью Часов и библиотекой (не задевая площадь) — на главную улицу
+                valley.Add(new Vector2(22f, -17f)); valley.Add(new Vector2(22.5f, -10f)); valley.Add(new Vector2(23f, -6.2f));
+                foreach (var q in Town.Streets[0].p) if (q.x > 24f) valley.Add(q);
+                list.Add(MakeLine("Красная линия", new Color(0.79f, 0.29f, 0.25f), new[]
+                    {
+                        Find(S[1].c, new Vector2(12f, -85f)),
+                        Fixed(valley.ToArray()),
+                        Find(new Vector2(137f, -8f), M(0.47f, 0.605f)),
+                        Fixed(M(0.47f, 0.605f), M(0.495f, 0.625f), M(0.53f, 0.63f), M(0.555f, 0.62f)), // южнее площади, через реку — виадуком
+                        Find(M(0.555f, 0.62f), S[5].c),
+                    },
+                    ("Пшеничная Горка", S[1].c), ("Лисья Долина", new Vector2(28f, -5f)), ("Луговая", M(0.40f, 0.565f)),
+                    ("Хартбрук", S[0].c), ("Вересковая", M(0.68f, 0.70f)), ("Ракушечный Причал", S[5].c)));
+                list.Add(MakeLine("Синяя линия", new Color(0.24f, 0.5f, 0.65f), new[] { Find(M(0.565f, 0.55f), M(0.70f, 0.49f)), Find(M(0.70f, 0.49f), S[4].c) },
+                    ("Хартбрук-Восточная", M(0.565f, 0.55f)), ("Мшистый лес", M(0.70f, 0.49f)), ("Деревня на Сваях", S[4].c)));
             }
             catch (System.Exception e) { Debug.LogWarning("WorldGraph rails: " + e); }
             trams = list;
+            railGrid = new SegGrid(14f);
+            foreach (var t in trams)
+                for (int i = 0; i + 1 < t.pts.Length; i++)
+                {
+                    var a = t.pts[i]; var b = t.pts[i + 1];
+                    railGrid.Add(new Vector2(a.x, a.z), new Vector2(b.x, b.z), a.y, b.y, 0, 0, Mathf.Max(t.mode[i], t.mode[i + 1]));
+                }
             railsBuilding = false;
-            BuildRailGrid();
         }
 
-        static TramLine MakeLine(string name, Color col, Vector2[] route, params (string name, Vector2 near)[] stops)
+        static TramLine MakeLine(string name, Color col, Leg[] legs, params (string name, Vector2 near)[] stops)
         {
-            var pts = new List<Vector3>();
-            for (int i = 0; i + 1 < route.Length; i++)
+            // путь
+            var route = new List<Vector2>(); var fixedPt = new List<bool>();
+            foreach (var leg in legs)
             {
-                float len = (route[i + 1] - route[i]).magnitude;
-                for (float d = 0; d < len; d += 1.5f)
+                List<Vector2> pts;
+                if (leg.find)
                 {
-                    var c = RoadAxis(Vector2.Lerp(route[i], route[i + 1], d / len));
-                    pts.Add(new Vector3(c.x, Town.Height(c.x, c.y), c.y));
+                    var f = Routes.Find(leg.p[0], leg.p[1], RailCost, 240f) ?? new List<Vector2> { leg.p[0], leg.p[1] };
+                    // рельсы — плавными дугами: убираем «лесенку» сетки и сглаживаем сильнее, чем дороги
+                    pts = new List<Vector2>(Routes.Resample(Routes.Smooth(Routes.Simplify(Routes.NoZigzag(f), 3f), 4), 1.5f));
+                }
+                else pts = new List<Vector2>(Routes.Resample(new List<Vector2>(leg.p), 1.5f));
+                while (route.Count > 0 && pts.Count > 1 && (route[route.Count - 1] - pts[0]).magnitude < 1.2f) pts.RemoveAt(0); // стык кусков без «ступеньки»
+                foreach (var q in pts) { route.Add(q); fixedPt.Add(!leg.find); }
+            }
+            {
+                // стыки кусков без разворотов
+                // стыки кусков без разворотов и изломов: всю трассу ещё раз сглаживаем (улицы долины почти не сдвигаются)
+                var clean = new List<Vector2>(Routes.Resample(Routes.Smooth(Routes.Simplify(Routes.NoZigzag(route, 0.2f), 0.6f), 3), 1.5f));
+                {
+                    var fx = new List<bool>();
+                    foreach (var q in clean) { int bi = 0; float bd = float.MaxValue; for (int i = 0; i < route.Count; i++) { float d = (route[i] - q).sqrMagnitude; if (d < bd) { bd = d; bi = i; } } fx.Add(fixedPt[bi]); }
+                    route = clean; fixedPt = fx;
                 }
             }
-            var last = RoadAxis(route[route.Length - 1]);
-            pts.Add(new Vector3(last.x, Town.Height(last.x, last.y), last.y));
-            int n = pts.Count;
-            var raw = new float[n];
-            for (int i = 0; i < n; i++) raw[i] = Mathf.Max(pts[i].y, 1.3f); // над водой — мост на опорах
-            // профиль: сглаживание окном ~20 м, затем уклон не круче 7 % (трамвай не лазает по ступенькам)
-            var y = new float[n];
+            int n = route.Count;
+            // высота: природная земля; в долине — сама улица (рельсы вровень с мостовой)
+            var nat = new float[n]; var y = new float[n]; var lockY = new bool[n];
             for (int i = 0; i < n; i++)
             {
+                var q = route[i];
+                bool inValley = fixedPt[i] && Island.ValleyWeight(q.x, q.y) > 0.995f; // по улице долины — вровень с мостовой (на краю долины — плавно)
+                nat[i] = inValley ? Town.Height(q.x, q.y) : Routes.Nat(q.x, q.y);
+                lockY[i] = inValley;
+            }
+            // сглаживание окном ~15 м и уклон не круче 6 %
+            for (int i = 0; i < n; i++)
+            {
+                if (lockY[i]) { y[i] = nat[i]; continue; }
                 float s = 0; int c = 0;
-                for (int k = Mathf.Max(0, i - 7); k <= Mathf.Min(n - 1, i + 7); k++) { s += raw[k]; c++; }
+                for (int k = Mathf.Max(0, i - 5); k <= Mathf.Min(n - 1, i + 5); k++) { s += Mathf.Max(nat[k], 1.3f); c++; }
                 y[i] = s / c;
             }
-            const float grade = 0.07f * 1.5f;
-            for (int pass = 0; pass < 3; pass++)
+            const float grade = 0.06f * 1.5f;
+            int lastLock = -1;
+            var nextLock = new int[n];
+            for (int i = n - 1, nl = -1; i >= 0; i--) { if (lockY[i]) nl = i; nextLock[i] = nl; }
+            for (int i = 0; i < n; i++)
             {
-                for (int i = 1; i < n; i++) y[i] = Mathf.Clamp(y[i], y[i - 1] - grade, y[i - 1] + grade);
-                for (int i = n - 2; i >= 0; i--) y[i] = Mathf.Clamp(y[i], y[i + 1] - grade, y[i + 1] + grade);
+                if (lockY[i]) { lastLock = i; continue; }
+                float lo = float.MinValue, hi = float.MaxValue;
+                if (lastLock >= 0) { lo = Mathf.Max(lo, y[lastLock] - grade * (i - lastLock)); hi = Mathf.Min(hi, y[lastLock] + grade * (i - lastLock)); }
+                int nl = nextLock[i];
+                if (nl >= 0) { lo = Mathf.Max(lo, y[nl] - grade * (nl - i)); hi = Mathf.Min(hi, y[nl] + grade * (nl - i)); }
+                y[i] = lo > hi ? (lo + hi) * 0.5f : Mathf.Clamp(y[i], lo, hi);
             }
-            var line = new TramLine { name = name, color = col, pts = new Vector3[n], acc = new float[n] };
-            for (int i = 0; i < n; i++) line.pts[i] = new Vector3(pts[i].x, Mathf.Max(y[i], 1.3f), pts[i].z);
+            for (int pass = 0; pass < 6; pass++)
+            {
+                for (int i = 1; i < n; i++) if (!lockY[i]) y[i] = Mathf.Clamp(y[i], y[i - 1] - grade, y[i - 1] + grade);
+                for (int i = n - 2; i >= 0; i--) if (!lockY[i]) y[i] = Mathf.Clamp(y[i], y[i + 1] - grade, y[i + 1] + grade);
+            }
+            // и снова — рядом с улицей долины (проходы выше могли сдвинуть соседей закреплённых точек)
+            lastLock = -1;
+            for (int i = 0; i < n; i++)
+            {
+                if (lockY[i]) { lastLock = i; continue; }
+                float lo = float.MinValue, hi = float.MaxValue;
+                if (lastLock >= 0) { lo = Mathf.Max(lo, y[lastLock] - grade * (i - lastLock)); hi = Mathf.Min(hi, y[lastLock] + grade * (i - lastLock)); }
+                int nl = nextLock[i];
+                if (nl >= 0) { lo = Mathf.Max(lo, y[nl] - grade * (nl - i)); hi = Mathf.Min(hi, y[nl] + grade * (nl - i)); }
+                y[i] = lo > hi ? (lo + hi) * 0.5f : Mathf.Clamp(y[i], lo, hi);
+            }
+            // способ: по земле (насыпь или выемка до ~4 м), тоннель (земля выше на 5 м и больше), виадук (над водой или оврагом)
+            var mode = new int[n];
+            for (int i = 0; i < n; i++)
+            {
+                if (lockY[i]) continue;
+                float d = y[i] - nat[i];
+                mode[i] = d < -5f ? 2 : (d > 3.5f || nat[i] < 0.2f) ? 1 : 0;
+            }
+            // короткие тоннели и виадуки — это просто выемка или насыпь
+            for (int pass = 0; pass < 2; pass++)
+                for (int i = 0; i < n;)
+                {
+                    int j = i; while (j < n && mode[j] == mode[i]) j++;
+                    if ((mode[i] == 2 && j - i < 10) || (mode[i] == 1 && j - i < 5)) for (int k = i; k < j; k++) mode[k] = 0;
+                    i = j;
+                }
+            var line = new TramLine { name = name, color = col, pts = new Vector3[n], acc = new float[n], mode = mode, inValley = lockY };
+            for (int i = 0; i < n; i++) line.pts[i] = new Vector3(route[i].x, y[i], route[i].y);
             for (int i = 1; i < n; i++) line.acc[i] = line.acc[i - 1] + (line.pts[i] - line.pts[i - 1]).magnitude;
             foreach (var st in stops)
             {
-                // станция — ближайшее к месту место линии
+                // станция — ближайшая к месту точка линии по земле (не в тоннеле и не на виадуке)
                 float best = float.MaxValue, bs = 0;
                 for (int i = 0; i < n; i++)
                 {
-                    float d = (new Vector2(line.pts[i].x, line.pts[i].z) - st.near).sqrMagnitude;
+                    if (mode[i] != 0) continue;
+                    float d = (route[i] - st.near).sqrMagnitude;
                     if (d < best) { best = d; bs = line.acc[i]; }
                 }
                 bs = Mathf.Clamp(bs, 6f, line.Length - 6f);
@@ -157,54 +243,23 @@ namespace FoxLife
             return line;
         }
 
-        // сетка отрезков рельсов: ячейки 16 м
-        static Dictionary<long, List<(int line, int seg)>> railGrid;
-        static long GKey(int x, int z) => ((long)x << 32) ^ (uint)z;
-
-        static void BuildRailGrid()
+        /// <summary>Расстояние до ближайших рельсов (до ~14 м; дальше — 999), высота полотна и способ: 0 — по земле, 1 — виадук, 2 — тоннель.</summary>
+        public static float RailDist(float x, float z, out float y, out int mode)
         {
-            railGrid = new Dictionary<long, List<(int, int)>>();
-            for (int li = 0; li < trams.Count; li++)
-            {
-                var p = trams[li].pts;
-                for (int i = 0; i + 1 < p.Length; i++)
-                {
-                    int x0 = Mathf.FloorToInt((Mathf.Min(p[i].x, p[i + 1].x) - 8f) / 16f), x1 = Mathf.FloorToInt((Mathf.Max(p[i].x, p[i + 1].x) + 8f) / 16f);
-                    int z0 = Mathf.FloorToInt((Mathf.Min(p[i].z, p[i + 1].z) - 8f) / 16f), z1 = Mathf.FloorToInt((Mathf.Max(p[i].z, p[i + 1].z) + 8f) / 16f);
-                    for (int x = x0; x <= x1; x++)
-                        for (int z = z0; z <= z1; z++)
-                        {
-                            if (!railGrid.TryGetValue(GKey(x, z), out var l)) railGrid[GKey(x, z)] = l = new List<(int, int)>();
-                            l.Add((li, i));
-                        }
-                }
-            }
+            y = 0; mode = -1;
+            if (trams == null) { if (railsBuilding || Routes.NoWays) return 999f; EnsureRails(); }
+            if (railGrid == null) return 999f;
+            return railGrid.Nearest(x, z, out y, out _, out mode);
         }
 
-        /// <summary>Расстояние до ближайших рельсов (до 8 м; дальше — 99) и высота рельсового полотна там.</summary>
-        public static float RailDist(float x, float z, out float y)
-        {
-            y = 0;
-            if (trams == null) { if (railsBuilding) return 99f; EnsureRails(); }
-            if (!railGrid.TryGetValue(GKey(Mathf.FloorToInt(x / 16f), Mathf.FloorToInt(z / 16f)), out var l)) return 99f;
-            float best = 99f;
-            var q = new Vector2(x, z);
-            foreach (var (li, si) in l)
-            {
-                var a3 = trams[li].pts[si]; var b3 = trams[li].pts[si + 1];
-                var a = new Vector2(a3.x, a3.z); var ab = new Vector2(b3.x, b3.z) - a;
-                float k = Mathf.Clamp01(Vector2.Dot(q - a, ab) / Mathf.Max(1e-4f, ab.sqrMagnitude));
-                float d = (a + ab * k - q).magnitude;
-                if (d < best) { best = d; y = Mathf.Lerp(a3.y, b3.y, k); }
-            }
-            return best;
-        }
+        public static float RailDist(float x, float z, out float y) => RailDist(x, z, out y, out _);
 
         public static float RailDist(float x, float z) => RailDist(x, z, out _);
 
         // ================= тропинки =================
 
         static Dictionary<long, List<(int lane, int seg)>> laneGrid;
+        static long GKey(int x, int z) => ((long)x << 32) ^ (uint)z;
 
         public static void BuildLaneGrid()
         {
@@ -253,11 +308,30 @@ namespace FoxLife
         }
 
         /// <summary>Здесь путь (дорога, рельсы, тропинка): деревья и постройки сюда не ставим.</summary>
-        public static bool Blocked(float x, float z) => Island.RoadDist(x, z) < 3.2f || RailDist(x, z) < 3.2f || LaneDist(x, z) < 1.6f;
+        public static bool Blocked(float x, float z) => Island.RoadDist(x, z) < 3.4f || RailDist(x, z, out _) < 3.4f || LaneDist(x, z) < 1.6f;
 
-        /// <summary>Тропинка от точки к ближайшему пути (дороге или уже проложенной тропинке), с лёгкими изгибами.</summary>
-        public static Lane AddLane(string name, Vector2 from, float maxLen = 400f)
+        /// <summary>Цена шага для тропинки: пологие склоны, в обход построек; круто — можно, но там будут ступеньки.</summary>
+        static float LaneCost(int i0, int k0, int i1, int k1, float len)
         {
+            float x = Routes.X(i1), z = Routes.Z(k1);
+            if (Routes.Coast(i1, k1) < 1f) return float.PositiveInfinity;
+            float gr = Routes.Grade(i0, k0, i1, k1, len);
+            float c = len * (1f + 4f * gr + 120f * Mathf.Max(0f, gr - 0.3f) * Mathf.Max(0f, gr - 0.3f));
+            if (Routes.Wet(i1, k1)) c += len * 8f;
+            bool blocked = Routes.Blocked(i1, k1) || Routes.Blocked((i0 + i1) / 2, (k0 + k1) / 2) || Routes.Blocked((i0 + i1 + 1) / 2, (k0 + k1 + 1) / 2);
+            if (blocked && (new Vector2(x, z) - laneFrom).sqrMagnitude > 36f) c += len * 60f; // в обход построек (и шагом через клетку — тоже)
+            if (Routes.Valley(i1, k1) > 0.6f) c += len * 15f;
+            return c;
+        }
+        static Vector2 laneFrom;
+
+        /// <summary>Тропинка от точки к ближайшему пути (дороге или уже проложенной тропинке) — по рельефу и в обход построек.</summary>
+        public static Lane AddLane(string name, Vector2 from, float maxLen = 400f) => AddLane(name, from, Vector2.zero, maxLen);
+
+        /// <summary>Тропинка от двери: сначала пару шагов прямо от двери (out), потом — к ближайшему пути.</summary>
+        public static Lane AddLane(string name, Vector2 door, Vector2 outDir, float maxLen = 400f)
+        {
+            Vector2 from = outDir == Vector2.zero ? door : door + outDir.normalized * 3.5f;
             Vector2 best = from; float bd = float.MaxValue;
             void Try(Vector2[] line)
             {
@@ -272,18 +346,32 @@ namespace FoxLife
             foreach (var r in Island.Roads) Try(r);
             foreach (var l in Lanes) Try(l.p);
             if (bd > maxLen || bd < 3f) return null;
-            var dir = (best - from) / bd; var side = new Vector2(dir.y, -dir.x);
-            int n = Mathf.Clamp(Mathf.RoundToInt(bd / 14f), 2, 30);
-            var pts = new Vector2[n + 1];
-            int seed = Mathf.RoundToInt(from.x * 7 + from.y * 13);
-            for (int i = 0; i <= n; i++)
+            Vector2 inside = Vector2.zero; bool started = false;
+            if (Landmarks.ClearanceAt(from.x, from.y) < 0f)
             {
-                float t = i / (float)n;
-                // плавный изгиб (шум вдоль тропинки), у концов — ровно в точку
-                float bend = (Mathf.PerlinNoise(seed * 0.01f + t * bd * 0.02f, 3.3f) - 0.5f) * Mathf.Min(14f, bd * 0.25f) * Mathf.Sin(t * Mathf.PI);
-                pts[i] = Vector2.Lerp(from, best, t) + side * bend;
+                inside = from; started = true;
+                var dir = (best - from).normalized;
+                for (int s = 0; s < 30 && Landmarks.ClearanceAt(from.x, from.y) < 0.8f; s++) from += dir * 0.75f;
             }
+            laneFrom = from;
+            var path = Routes.Find(from, best, LaneCost, Mathf.Min(160f, bd * 0.6f + 40f),
+                (i, k) => { float x = Routes.X(i), z = Routes.Z(k); return (new Vector2(x, z) - from).sqrMagnitude > 100f && (Island.RoadDist(x, z) < 2.5f || LaneDist(x, z) < 1.5f); });
+            if (path == null) path = new List<Vector2> { from, best };
+            // конец — точно на пути, к которому пришли
+            var end = path[path.Count - 1]; bd = float.MaxValue; var join = end; var from0 = from; from = end;
+            foreach (var r in Island.Roads) Try(r);
+            foreach (var l in Lanes) Try(l.p);
+            join = best; from = from0;
+            if ((join - end).magnitude < 6f) path.Add(join);
+            if (outDir != Vector2.zero) path.Insert(0, door);
+            if (started) path.Insert(0, inside);
+            var pts = Routes.Resample(Routes.Smooth(path, 2), 2f);
             var lane = new Lane { name = name, p = pts };
+            for (int i = 0; i + 1 < pts.Length; i++)
+            {
+                float gr = Mathf.Abs(Routes.Nat(pts[i + 1].x, pts[i + 1].y) - Routes.Nat(pts[i].x, pts[i].y)) / Mathf.Max(0.1f, (pts[i + 1] - pts[i]).magnitude);
+                if (gr > 0.3f) lane.stairs.Add(i); // круто — ступеньки
+            }
             Lanes.Add(lane);
             return lane;
         }
@@ -299,9 +387,9 @@ namespace FoxLife
         /// <summary>Реки и ручьи острова и долины — от родника до устья.</summary>
         public static void AddRivers()
         {
-            Rivers.Add(new River { name = "Река Мистмир", p = Island.River, source = "Родник Морозных пиков", mouth = "гавань Хартбрука" });
-            for (int i = 0; i < Island.Streams.Length; i++)
-                Rivers.Add(new River { name = Island.StreamNames[i], p = Island.Streams[i], source = Island.StreamSource[i] > 0f ? "родник" : "Лисий ручей", mouth = Island.StreamMouths[i] });
+            foreach (var w in Island.Waterways)
+                Rivers.Add(new River { name = w.name, p = w.p, source = w.spring ? "родник" : "пруд в Лисьей Долине", mouth = w.mouth });
+            Rivers.Add(new River { name = "Река Мистмир (нижнее течение)", p = Island.River, source = "озеро Мистмир", mouth = "гавань Хартбрука" });
             Rivers.Add(new River { name = "Лисий ручей (в долине)", p = Town.Creek.p, source = "Ручей с холмов", mouth = "Лисий ручей к морю" });
         }
 
@@ -335,6 +423,38 @@ namespace FoxLife
             EnsureRails(); Landmarks.EnsurePlan();
             var res = new List<string>();
             foreach (var (ri, end) in DeadEnds()) res.Add($"дорога «{Island.RoadNames[ri]}» обрывается в {end.x:0},{end.y:0}");
+            // дороги: не круче ~14 % и ничем не закрыты
+            for (int ri = 0; ri < Island.Roads.Length; ri++)
+            {
+                var r = Island.Roads[ri]; var ry = Island.RoadHeights[ri];
+                float worst = 0; int blocked = 0; Vector2 bp = Vector2.zero, wp = Vector2.zero;
+                for (int i = 0; i + 3 < r.Length; i++)
+                {
+                    float gr = Mathf.Abs(ry[i + 3] - ry[i]) / Mathf.Max(1f, (r[i + 3] - r[i]).magnitude);
+                    if (gr > worst) { worst = gr; wp = r[i]; }
+                }
+                string what = "";
+                foreach (var q in r) if (Landmarks.BlockClearance(q.x, q.y) < -0.3f) { blocked++; bp = q; what = Landmarks.BlockName(q.x, q.y); }
+                if (worst > 0.2f) res.Add($"дорога «{Island.RoadNames[ri]}» слишком крутая: {worst * 100f:0} % в {wp.x:0},{wp.y:0}");
+                if (blocked > 0) res.Add($"дорогу «{Island.RoadNames[ri]}» закрывает постройка ({blocked} точек, например {bp.x:0},{bp.y:0}: {what})");
+            }
+            int lanesBlocked = 0;
+            var lb = new System.Text.StringBuilder();
+            foreach (var l in Lanes)
+                for (int i = 2; i + 1 < l.p.Length; i++)
+                    if ((l.p[i] - l.p[0]).magnitude > 12f && Landmarks.BlockClearance(l.p[i].x, l.p[i].y) < -0.3f)
+                    {
+                        lanesBlocked++;
+                        if (lanesBlocked <= 5) lb.Append($" {l.name} {l.p[i].x:0},{l.p[i].y:0}: {Landmarks.BlockName(l.p[i].x, l.p[i].y)};");
+                        break;
+                    }
+            if (lanesBlocked > 0) res.Add($"тропинок через постройки: {lanesBlocked}:{lb}");
+            foreach (var t in Trams)
+            {
+                int blocked = 0;
+                for (int i = 0; i < t.pts.Length; i += 2) if (t.mode[i] != 2 && Landmarks.BlockClearance(t.pts[i].x, t.pts[i].z) < -0.3f) blocked++;
+                if (blocked > 0) res.Add($"{t.name}: пути закрыты постройками в {blocked} точках");
+            }
             // дома без пути к двери
             int lost = 0;
             foreach (var h in Homes) if (h.kind != Landmarks.HouseKind.Stilt && PathDist(h.door.x, h.door.y) > 30f) { lost++; if (lost <= 6) res.Add($"к дому {h.kind} в {h.p.x:0},{h.p.y:0} нет пути (до пути {PathDist(h.door.x, h.door.y):0} м)"); }
@@ -342,7 +462,8 @@ namespace FoxLife
             foreach (var rv in Rivers)
             {
                 var m = rv.p[rv.p.Length - 1];
-                bool ok = Island.CoastDist(m.x, m.y) < 8f || Island.LakeDist(m.x, m.y) < 1.15f || Island.ValleyWeight(m.x, m.y) > 0.5f || Town.PondDist(m.x, m.y) < Town.PondR + 2f;
+                bool ok = Island.CoastDist(m.x, m.y) < 8f || Island.LakeDist(m.x, m.y) < 1.15f || Island.ValleyWeight(m.x, m.y) > 0.5f || Town.PondDist(m.x, m.y) < Town.PondR + 2f
+                    || Town.CreekDist(m.x, m.y) < 6f;
                 if (!ok) res.Add($"река «{rv.name}» никуда не впадает ({m.x:0},{m.y:0})");
             }
             return res;
@@ -365,10 +486,31 @@ namespace FoxLife
             {
                 sb.Append($"{t.name} ({t.Length:0} м): ");
                 for (int i = 0; i < t.stations.Count; i++) sb.Append((i > 0 ? " — " : "") + t.stations[i].name);
-                sb.AppendLine();
+                int tun = 0, via = 0; float worst = 0; Vector3 wpt = Vector3.zero;
+                for (int i = 0; i + 1 < t.pts.Length; i++)
+                {
+                    if (t.mode[i] == 2) tun++; else if (t.mode[i] == 1) via++;
+                    int j = i + 1;
+                    while (j + 1 < t.pts.Length && new Vector2(t.pts[j].x - t.pts[i].x, t.pts[j].z - t.pts[i].z).magnitude < 1.2f) j++;
+                    float gr = Mathf.Abs(t.pts[j].y - t.pts[i].y) / Mathf.Max(1.2f, new Vector2(t.pts[j].x - t.pts[i].x, t.pts[j].z - t.pts[i].z).magnitude);
+                    if (gr > worst) { worst = gr; wpt = t.pts[i]; }
+                }
+                sb.AppendLine($"; тоннели {tun * 1.5f:0} м, виадуки {via * 1.5f:0} м, уклон до {worst * 100f:0} % (в {wpt.x:0},{wpt.z:0})");
+                for (int i = 0; i < t.pts.Length; i++)
+                    if (t.pts[i] == wpt)
+                        for (int k = Mathf.Max(0, i - 3); k <= Mathf.Min(t.pts.Length - 1, i + 4); k++)
+                            sb.AppendLine($"  точка {k}: {t.pts[k].x:0.0},{t.pts[k].z:0.0} высота {t.pts[k].y:0.00} {(t.inValley[k] ? "улица" : "")} способ {t.mode[k]}");
             }
             foreach (var b in Balloons) sb.AppendLine($"Шар: {b.from} ⇄ {b.to} ({(new Vector2(b.a.x, b.a.z) - new Vector2(b.b.x, b.b.z)).magnitude:0} м)");
             foreach (var r in Rivers) sb.AppendLine($"Река: {r.name}: {r.source} → {r.mouth}");
+            for (int ri = 0; ri < Island.Roads.Length; ri++)
+            {
+                var r = Island.Roads[ri]; var ry = Island.RoadHeights[ri]; float len = 0, worst = 0;
+                for (int i = 0; i + 1 < r.Length; i++) len += (r[i + 1] - r[i]).magnitude;
+                for (int i = 0; i + 3 < r.Length; i++) worst = Mathf.Max(worst, Mathf.Abs(ry[i + 3] - ry[i]) / Mathf.Max(1f, (r[i + 3] - r[i]).magnitude));
+                sb.AppendLine($"Дорога «{Island.RoadNames[ri]}»: {len:0} м, уклон до {worst * 100f:0} %");
+            }
+            sb.AppendLine($"Пути проложены за {Routes.BuildMs:0} мс (высоты {Routes.NatMs:0} мс), тропинки {Landmarks.LanesMs:0} мс");
             foreach (var g in new[] { NodeKind.Town, NodeKind.Village, NodeKind.Hamlet, NodeKind.Landmark, NodeKind.Station, NodeKind.BalloonPort, NodeKind.Spring })
             {
                 var names = new List<string>();

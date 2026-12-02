@@ -54,7 +54,7 @@ namespace FoxLife
                 if (h > Town.SnowPaint) return Surf.Snow;
                 if (slope > 2.4f && Town.MountainMask(x, z) > 0.2f) return Surf.Rock;
                 if (Town.ForestAmount(x, z) > 0.5f) return Surf.Forest;
-                return Surf.Grass;
+                return IslandSurf(Zone.Meadow, x, z, h, slope, Mathf.PerlinNoise(x * 0.07f, z * 0.07f), Mathf.RoundToInt(x), Mathf.RoundToInt(z));
             }
             var zn = Island.ZoneAt(x, z);
             var surf = IslandSurf(zn, x, z, h, slope, Mathf.PerlinNoise(x * 0.07f, z * 0.07f), Mathf.RoundToInt(x), Mathf.RoundToInt(z), roads);
@@ -69,53 +69,42 @@ namespace FoxLife
         }
 
         /// <summary>
-        /// Ручьи и горная часть реки выше уровня моря: лента воды по дну русла (вокселная вода есть только на уровне моря).
-        /// Лента спускается вместе с дном — на крутых местах получаются перекаты.
+        /// Реки и ручьи выше уровня моря: лента воды на своём уровне поверх русла (вокселная вода — только на уровне моря).
+        /// Уровень вдоль русла только опускается; где он резко падает — перекат с пеной.
         /// </summary>
         void BuildBrooks()
         {
             if (waterMat == null) waterMat = new Material(Shader.Find("FoxLife/Water"));
             var v = new List<Vector3>(); var c = new List<Color32>(); var t = new List<int>();
-            void Line(Vector2[] line, bool river)
+            void Ribbon(IList<Vector2> p, System.Func<int, float> surf, System.Func<int, float> half)
             {
-                float total = 0;
-                for (int i = 0; i + 1 < line.Length; i++) total += (line[i + 1] - line[i]).magnitude;
-                Vector3 prev = Vector3.zero; bool has = false; float lastY = float.MaxValue;
-                for (float d = 0; d <= total; d += 1.5f)
+                for (int i = 0; i + 1 < p.Count; i++)
                 {
-                    // точка на ломаной
-                    float run = d; int seg = 0;
-                    while (seg + 2 < line.Length && run > (line[seg + 1] - line[seg]).magnitude) { run -= (line[seg + 1] - line[seg]).magnitude; seg++; }
-                    var a = line[seg]; var ab = line[seg + 1] - a;
-                    var cp = a + ab.normalized * Mathf.Min(run, ab.magnitude);
-                    // русло сдвинуто шумом (как в Island.StreamP / RiverP): ищем точку мира, которая попадает на ось
-                    var q = cp;
-                    for (int it = 0; it < 4; it++)
-                        q.x = cp.x - (river ? (Mathf.PerlinNoise(q.x * 0.012f, q.y * 0.012f) - 0.5f) * 36f : (Mathf.PerlinNoise(q.x * 0.02f + 5f, q.y * 0.02f) - 0.5f) * 14f);
-                    float bed = river ? Island.RiverBed(q.x, q.y) : (Island.StreamBed(q.x, q.y, out float sb) < 99f ? sb : 0f);
-                    float h = Height(q.x, q.y);
-                    float y = Mathf.Min(MinY + Mathf.Round((bed - MinY) / S) * S, MinY + Mathf.Round((h - MinY) / S) * S) + 0.08f;
-                    y = Mathf.Min(y, lastY); // вода не течёт в гору
-                    lastY = y;
-                    var cur = new Vector3(q.x, y, q.y);
-                    if (y < WaterY + 0.1f || Island.LakeDist(q.x, q.y) < 1f) { has = false; continue; }
-                    if (has)
-                    {
-                        var dir = cur - prev; dir.y = 0; dir.Normalize();
-                        var side = new Vector3(-dir.z, 0, dir.x) * (river ? Island.RiverHalf(q.y) : 1.4f);
-                        int b = v.Count;
-                        v.Add(prev - side); v.Add(prev + side); v.Add(cur + side); v.Add(cur - side);
-                        float fall = Mathf.Clamp01((prev.y - cur.y) * 1.5f); // перекат — светлее (пена)
-                        var col = new Color32((byte)(fall * 200), 60, 0, 255);
-                        for (int k = 0; k < 4; k++) c.Add(col);
-                        t.Add(b); t.Add(b + 2); t.Add(b + 1); t.Add(b); t.Add(b + 3); t.Add(b + 2); // по часовой сверху
-                        // обратная сторона не нужна: смотрим сверху
-                    }
-                    prev = cur; has = true;
+                    float y0 = surf(i), y1 = surf(i + 1);
+                    if (y0 < WaterY + 0.08f && y1 < WaterY + 0.08f) continue;
+                    var a = p[i]; var b = p[i + 1];
+                    var dir = (b - a).normalized; var side = new Vector2(-dir.y, dir.x);
+                    float h0 = half(i), h1 = half(i + 1);
+                    int q = v.Count;
+                    v.Add(new Vector3(a.x - side.x * h0, y0, a.y - side.y * h0)); v.Add(new Vector3(a.x + side.x * h0, y0, a.y + side.y * h0));
+                    v.Add(new Vector3(b.x + side.x * h1, y1, b.y + side.y * h1)); v.Add(new Vector3(b.x - side.x * h1, y1, b.y - side.y * h1));
+                    float fall = Mathf.Clamp01((y0 - y1) * 1.2f); // перекат — светлее (пена)
+                    var col = new Color32((byte)(fall * 220), 70, 0, 255);
+                    for (int k2 = 0; k2 < 4; k2++) c.Add(col);
+                    t.Add(q); t.Add(q + 2); t.Add(q + 1); t.Add(q); t.Add(q + 3); t.Add(q + 2);
                 }
             }
-            foreach (var st in Island.Streams) Line(st, false);
-            Line(Island.UpperRiver, true);
+            foreach (var w in Island.Waterways)
+            {
+                var acc = new float[w.p.Length];
+                for (int i = 1; i < acc.Length; i++) acc[i] = acc[i - 1] + (w.p[i] - w.p[i - 1]).magnitude;
+                var ww = w;
+                Ribbon(w.p, i => ww.surf[i] - 0.05f, i => ww.HalfAt(acc[i]) + 0.4f);
+            }
+            // ручей долины в горах — тоже лентой (в низине он вокселной водой)
+            var cp = new List<Vector2>(); var cs = new List<float>();
+            for (float d = 0; d <= Town.Creek.Length; d += 1.5f) { cp.Add(Town.Creek.PointAt(d)); cs.Add(Town.CreekLevel(d) - 0.25f); }
+            Ribbon(cp, i => cs[i], i => Town.Creek.half + 0.3f);
             if (v.Count == 0) return;
             var mesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
             mesh.SetVertices(v); mesh.SetColors(c); mesh.SetTriangles(t, 0);

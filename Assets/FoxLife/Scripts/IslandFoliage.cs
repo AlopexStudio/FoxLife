@@ -98,7 +98,7 @@ namespace FoxLife
                         {
                             int hx = Mathf.RoundToInt((tx + gx) / step) + 5000, hz = Mathf.RoundToInt((tz + gz) / step) + 5000;
                             float x = tx + gx + Hs(hx, 21, hz) * step, z = tz + gz + Hs(hx, 22, hz) * step;
-                            if (Island.CoastDist(x, z) < 6f || Island.ValleyWeight(x, z) > 0.02f) continue;
+                            if (Island.CoastDist(x, z) < 6f || Island.ValleyWeight(x, z) > 0.7f) continue;
                             var zone = Island.ZoneAt(x, z);
                             float h = Town.Height(x, z);
                             if (h < 0.3f) continue;
@@ -463,7 +463,7 @@ namespace FoxLife
                 {
                     int hx = t.x * 16 + gx, hz = t.y * 16 + gz;
                     float x = x0 + gx * 4f + 0.4f + Hs(hx, 1, hz) * 3.2f, z = z0 + gz * 4f + 0.4f + Hs(hx, 2, hz) * 3.2f;
-                    if (Island.ValleyWeight(x, z) > 0.02f) continue;
+                    if (Island.ValleyWeight(x, z) > 0.7f) continue;
                     var zone = Island.ZoneAt(x, z);
                     float h = Town.Height(x, z);
                     if (h < 0.3f) continue;

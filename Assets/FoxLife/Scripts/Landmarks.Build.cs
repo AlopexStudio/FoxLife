@@ -657,9 +657,9 @@ namespace FoxLife
                 var c = a * V(0, 0, -1.9f) + V(0, 2.4f + i * 0.4f, 0);
                 v.Paint(c - V(0.6f, 0.6f, 0.6f), c + V(0.6f, 0.6f, 0.6f), q => (q - c).magnitude < 0.45f ? WarmWin : (Color?)H("#7A5236"), q => (q - c).magnitude < 0.6f);
             }
-            v.Ball(V(0, sh + 0.2f, 0), new Vector3(cr, cr * 0.62f, cr), q => q.y < sh - 0.3f ? null :
+            v.Ball(V(0, sh - 0.4f, 0), new Vector3(cr, cr * 0.72f, cr), q => q.y < sh - 0.6f ? null :
                 (Color?)(Hs(Mathf.FloorToInt(q.x * 1.3f), Mathf.FloorToInt(q.y * 1.3f), Mathf.FloorToInt(q.z * 1.3f) + seed) < 0.12f ? Vox.Glow(H("#FFF6FF"), 0.5f) : Vox.Glow(cap, 0.18f)));
-            v.Cyl(V(0, sh - 0.3f, 0), cr * 0.95f, 0.3f, H("#F4E6F0"));
+            v.Cyl(V(0, sh - 0.7f, 0), cr * 0.95f, 0.3f, H("#F4E6F0"));
             // фонарь у двери
             v.Box(V(1.3f, 0, -2.8f), V(1.5f, 2.2f, -2.6f), H("#3E4A45"));
             v.Ball(V(1.4f, 2.4f, -2.7f), 0.3f, Lamp);
@@ -672,11 +672,17 @@ namespace FoxLife
             var v = new Vox(V(-6f, -2f, -6.5f), V(6f, 4.5f, 6f), 0.25f, seed);
             v.Ball(V(0, -0.5f, 0.5f), new Vector3(5.2f, 3.8f, 4.8f), q => q.y < -2f ? null : (Color?)(Hs(Mathf.FloorToInt(q.x * 2), Mathf.FloorToInt(q.y * 2), Mathf.FloorToInt(q.z * 2)) < 0.12f ? H("#B98BE0") : Hs(Mathf.FloorToInt(q.x), 1, Mathf.FloorToInt(q.z)) < 0.5f ? H("#6F9C7E") : H("#5F8C78")));
             // каменный портал, круглая дверь, окошки
-            v.Shape(V(-1.7f, -0.5f, -5f), V(1.7f, 3f, -3.2f), q => new Vector2(q.x, q.y - 1f).magnitude < 1.7f, q => new Vector2(q.x, q.y - 1f).magnitude > 1.3f ? Stone : (Color?)(Mathf.Abs(q.x) < 0.12f ? H("#6E4A2E") : H("#5A8FC2")));
+            // круглая дверь в каменном кольце — прямо на склоне холма (перекрашиваем его переднюю сторону)
+            v.Paint(V(-1.8f, -0.4f, -5.2f), V(1.8f, 3f, -2.2f), q =>
+            {
+                float r = new Vector2(q.x, q.y - 1.1f).magnitude;
+                if (r > 1.75f) return null;
+                return r > 1.3f ? Stone : (Color?)(Mathf.Abs(q.x) < 0.12f ? H("#6E4A2E") : H("#5A8FC2"));
+            });
             v.Ball(V(0.9f, 1f, -4.6f), 0.15f, Gold);
             foreach (var sx in new[] { -2.8f, 2.8f }) v.Paint(V(sx - 0.6f, 0.5f, -5f), V(sx + 0.6f, 1.7f, -2.5f), q => new Vector2(q.x - sx, q.y - 1.1f).magnitude < 0.45f ? WarmWin : (Color?)H("#7A5236"), q => new Vector2(q.x - sx, q.y - 1.1f).magnitude < 0.6f);
             v.Box(V(1.5f, 2f, 1f), V(2.2f, 4.2f, 1.7f), StoneDark);
-            v.Box(V(-1f, -0.2f, -6.3f), V(1f, 0f, -4.6f), Stone);
+            v.Box(V(-1f, -0.2f, -6.3f), V(1f, 0f, -3.4f), Stone);
             Mesh(v, "Нора", V(p.x, y0, p.y), yaw);
         }
 
@@ -685,21 +691,22 @@ namespace FoxLife
         {
             float y0 = Ground(p, 8f, 6f, yaw, out float low);
             y0 = Mathf.Round((y0 + low) * 0.5f * 4f) / 4f;
-            var v = new Vox(V(-8f, -3f, -4f), V(8f, 9f, 8f), 0.25f, seed);
-            // холм над входом
-            v.Ball(V(0, -1f, 3.5f), new Vector3(7.5f, 7f, 5.5f), q =>
+            var v = new Vox(V(-9f, -3f, -6f), V(9f, 9f, 9.5f), 0.25f, seed);
+            // холм над входом: вход — в его склоне
+            v.Ball(V(0, -1.5f, 2f), new Vector3(8.5f, 7.5f, 7f), q =>
             {
                 if (q.y < -3f) return null;
-                var dd = new Vector3((q.x) / 7.5f, (q.y + 1f) / 7f, (q.z - 3.5f) / 5.5f);
+                var dd = new Vector3((q.x) / 8.5f, (q.y + 1.5f) / 7.5f, (q.z - 2f) / 7f);
                 bool skin = dd.sqrMagnitude > 0.8f && q.y > 1.2f - Mathf.PerlinNoise(q.x * 0.4f, q.z * 0.4f) * 1.5f;
                 if (skin) return market ? (Hs(Mathf.FloorToInt(q.x * 2), 5, Mathf.FloorToInt(q.z * 2)) < 0.15f ? H("#B98BE0") : H("#6F9C7E")) : (Color?)Grass;
                 return Hs(Mathf.FloorToInt(q.x * 2), Mathf.FloorToInt(q.y * 2), Mathf.FloorToInt(q.z * 2)) < 0.4f ? StoneDark : Stone;
             });
-            v.Erase(V(-2.6f, 0f, -4f), V(2.6f, 4.6f, 5f), q => q.y < 2f || new Vector2(q.x, q.y - 2f).magnitude < 2.6f);
-            v.Box(V(-2.6f, -0.5f, 4.6f), V(2.6f, 4.6f, 5f), H("#2E2A3A"));
-            v.Box(V(-2.6f, -0.5f, -4f), V(2.6f, 0f, 5f), H("#6B5E55"));
+            // проход в склон холма (арка — на самом склоне, а не отдельно перед ним), в глубине — тёплый свет
+            v.Erase(V(-2.6f, 0f, -6f), V(2.6f, 4.6f, 4.6f), q => q.y < 2f || new Vector2(q.x, q.y - 2f).magnitude < 2.6f);
+            v.Box(V(-2.6f, -0.5f, 4.2f), V(2.6f, 4.6f, 4.6f), q => q.y < 3.2f && Mathf.Abs(q.x) < 1.6f ? Vox.Glow(Color.Lerp(glow, H("#2E2A3A"), 0.35f), 0.75f) : H("#2E2A3A"));
+            v.Box(V(-2.6f, -0.5f, -5.5f), V(2.6f, 0f, 4.6f), H("#6B5E55"));
             // арка из камней
-            v.Shape(V(-3.4f, 0f, -4f), V(3.4f, 5.4f, -3f), q => { float r = new Vector2(q.x, q.y - 2f).magnitude; return (q.y >= 2f && r > 2.6f && r < 3.4f) || (q.y < 2f && Mathf.Abs(q.x) > 2.6f && Mathf.Abs(q.x) < 3.4f); },
+            v.Shape(V(-3.4f, 0f, -2.4f), V(3.4f, 5.4f, -1.3f), q => { float r = new Vector2(q.x, q.y - 2f).magnitude; return (q.y >= 2f && r > 2.6f && r < 3.4f) || (q.y < 2f && Mathf.Abs(q.x) > 2.6f && Mathf.Abs(q.x) < 3.4f); },
                 q => Hs(Mathf.FloorToInt(Mathf.Atan2(q.x, q.y - 2f) * 6f), 1, seed) < 0.5f ? StoneWarm : Stone);
             // свечение внутри
             for (int i = 0; i < 5; i++)
@@ -711,7 +718,7 @@ namespace FoxLife
             if (market)
             {
                 // гирлянда фонариков над входом и прилавки внутри
-                for (float x = -2.4f; x <= 2.4f; x += 0.8f) v.Ball(V(x, 4.4f - Mathf.Cos(x * 0.6f) * 0.5f, -3.6f), 0.18f, Vox.Glow(Pick(new[] { H("#FFD27A"), H("#F79AC0"), H("#9FE3D6") }, (int)(x * 10), 2), 1f));
+                for (float x = -2.4f; x <= 2.4f; x += 0.8f) v.Ball(V(x, 4.4f - Mathf.Cos(x * 0.6f) * 0.5f, -2.4f), 0.18f, Vox.Glow(Pick(new[] { H("#FFD27A"), H("#F79AC0"), H("#9FE3D6") }, (int)(x * 10), 2), 1f));
                 v.Box(V(-2.4f, 0f, 2f), V(-1f, 1f, 3.2f), Wood); v.Box(V(1f, 0f, 2.2f), V(2.4f, 1f, 3.4f), Wood);
                 v.Box(V(-2.4f, 1f, 2f), V(-1f, 1.2f, 3.2f), H("#D9534F")); v.Box(V(1f, 1f, 2.2f), V(2.4f, 1.2f, 3.4f), H("#5FAE77"));
             }

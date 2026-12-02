@@ -9,6 +9,15 @@ namespace FoxLife
         static Vector2 Nudge(Vector2 p, float r, int seed, float search = 30f)
             => Best(p, search, seed, q => Land(q, r) && DryOfRiver(q, r) && !Overlaps(q, r) && !OnWay(q, r) ? -(q - p).magnitude : -9999f, 120);
 
+        /// <summary>Мост: строится одним куском, а место под ним занято по всей длине — дома на мост не встанут.</summary>
+        static void BridgeSite(Vector2 c, Vector2 dir, float len, float width)
+        {
+            float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
+            AddWay(c, width * 0.5f + 0.5f, l => l.Bridge(c, yaw, len, width));
+            for (float t = -len * 0.5f; t <= len * 0.5f + 0.01f; t += 3f)
+                if (Mathf.Abs(t) > 1f) AddWay(c + dir * t, width * 0.5f + 0.5f, null);
+        }
+
         static bool Ok(Vector2 p, float r) => Land(p, r) && DryOfRiver(p, r) && !Overlaps(p, r) && !OnWay(p, r);
 
         /// <summary>Идём от точки в сторону dir, пока не дойдём до моря (возвращает последнюю точку на суше).</summary>
@@ -82,6 +91,7 @@ namespace FoxLife
             streets.Add(ring.ToArray());
 
             // мосты там, где улицы пересекают реку
+            var capBridges = new List<Vector2>();
             for (int si = 0; si < streets.Count; si++)
             {
                 var s = streets[si];
@@ -97,7 +107,11 @@ namespace FoxLife
                 {
                     float len = Island.RiverHalf(bp.y) * 2f + 10f, yaw = Mathf.Atan2(bd.x, bd.y) * Mathf.Rad2Deg;
                     var b = bp;
-                    Add(b, 3f, l => l.Bridge(b, yaw, len, 5f));
+                    bool near = false;
+                    foreach (var o in capBridges) if ((o - b).magnitude < 16f) near = true;
+                    if (near) continue; // две улицы сходятся у реки — хватит одного моста
+                    capBridges.Add(b);
+                    BridgeSite(b, Dir(yaw), len, 5f);
                 }
             }
 
@@ -359,12 +373,12 @@ namespace FoxLife
             for (int i = 0; i < 6 && decks.Count < 5; i++)
             {
                 var p = c + Dir(i * 72f + Hs(seed, i, 1) * 20f) * (19f + Hs(seed, i, 2) * 7f);
-                if (!Land(p, 8f) || Overlaps(p, 7f)) continue;
+                if (!Land(p, 8f) || Overlaps(p, 7f) || OnWay(p, 7f)) continue;
                 int sd = seed + i;
                 float y = Mathf.Round(G(p) * 4f) / 4f + 7.5f + Hs(sd, 1, 1) * 3f;
                 decks.Add(V(p.x, y, p.y));
                 Add(p, 7f, l => l.TreeHouse(p, sd, out _));
-                WorldGraph.Homes.Add(new WorldGraph.Home { p = p, door = p, kind = HouseKind.Cottage }); // домик на дереве — тоже жилой
+                WorldGraph.Homes.Add(new WorldGraph.Home { p = p, door = p + new Vector2(0f, -5f), kind = HouseKind.Cottage }); // домик на дереве — тоже жилой (лестница с юга)
             }
             for (int i = 0; i < decks.Count; i++)
             {
@@ -390,7 +404,8 @@ namespace FoxLife
                 if (!Ok(p, 5.5f) || Island.ZoneAt(p.x, p.y) != Zone.Mosslight) continue;
                 int sd = seed + i; placed++;
                 Add(p, 5.5f, l => l.MushroomHouse(p, sd));
-                WorldGraph.Homes.Add(new WorldGraph.Home { p = p, door = p, kind = HouseKind.Cottage });
+                float my = Hs(sd, 4, 4) * 360f;
+                WorldGraph.Homes.Add(new WorldGraph.Home { p = p, yaw = my, door = p + new Vector2(-Mathf.Sin(my * Mathf.Deg2Rad), -Mathf.Cos(my * Mathf.Deg2Rad)) * 4f, kind = HouseKind.Cottage });
             }
             for (int i = 0, placed = 0; i < 60 && placed < 4; i++)
             {
@@ -398,7 +413,7 @@ namespace FoxLife
                 if (!Ok(p, 6f) || Island.ZoneAt(p.x, p.y) != Zone.Mosslight) continue;
                 int sd = seed + 100 + i; placed++; float yaw = Hs(sd, 1, 1) * 360f;
                 Add(p, 6f, l => l.Burrow(p, yaw, sd));
-                WorldGraph.Homes.Add(new WorldGraph.Home { p = p, door = p, kind = HouseKind.Cottage });
+                WorldGraph.Homes.Add(new WorldGraph.Home { p = p, yaw = yaw, door = p + new Vector2(-Mathf.Sin(yaw * Mathf.Deg2Rad), -Mathf.Cos(yaw * Mathf.Deg2Rad)) * 6.8f, kind = HouseKind.Cottage });
             }
             var cave = Best(mc, 100f, 55, q =>
             {
@@ -408,7 +423,7 @@ namespace FoxLife
             var grad = new Vector2(G(cave.x + 4f, cave.y) - G(cave.x - 4f, cave.y), G(cave.x, cave.y + 4f) - G(cave.x, cave.y - 4f));
             float cy = FaceYaw(grad.sqrMagnitude > 1e-4f ? -grad.normalized : Vector2.down);
             Add(cave, 8f, l => l.CaveArch(cave, cy, H("#FFD27A"), true, 56));
-            Spots["рынок"] = cave;
+            Spots["рынок"] = cave + Dir(cy + 180f) * 9f; // у входа: сюда и ведёт тропинка
         }
 
         // ================= Хрустальная лощина =================

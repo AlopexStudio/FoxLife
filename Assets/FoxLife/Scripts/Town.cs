@@ -237,7 +237,9 @@ namespace FoxLife
             if (x < VMinX - 70 || x > VMinX + VW + 70 || z < VMinZ - 70 || z > VMinZ + VH + 70) return 0f;
             float a = Mathf.InverseLerp(-44f, -56f, x + (Mathf.PerlinNoise(z * 0.05f, 3f) - 0.5f) * 12f + (Mathf.PerlinNoise(x * 0.15f, z * 0.15f) - 0.5f) * 5f);
             float b = Mathf.InverseLerp(-44f, -56f, z + (Mathf.PerlinNoise(x * 0.06f, 7f) - 0.5f) * 10f) * Mathf.InverseLerp(-16f, -26f, x);
-            return Mathf.Clamp01(Mathf.Max(a, b));
+            // к краю долины лес редеет постепенно (без прямой границы), дальше — свой лес острова
+            float edge = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.35f, 0.9f, Island.ValleyWeight(x, z) + (Mathf.PerlinNoise(x * 0.025f, z * 0.025f) - 0.5f) * 0.7f + (Mathf.PerlinNoise(x * 0.09f + 3f, z * 0.09f) - 0.5f) * 0.25f));
+            return Mathf.Clamp01(Mathf.Max(a, b)) * edge;
         }
         public static float MountainMask(float x, float z) => x < VMinX - 70 || x > VMinX + VW + 70 || z < VMinZ - 70 || z > VMinZ + VH + 70 ? 0f : Mathf.SmoothStep(0, 1, Mathf.InverseLerp(36f, 58f, z + (Mathf.PerlinNoise(x * 0.02f + 7f, 1f) - 0.5f) * 14f));
 
@@ -269,6 +271,43 @@ namespace FoxLife
         }
 
         public static float CreekDist(float x, float z) => Creek.Dist(x, z);
+
+        /// <summary>Расстояние до ручья и место на нём (метры от истока).</summary>
+        public static float CreekDistT(float x, float z, out float t)
+        {
+            t = 0;
+            return Creek.box.Contains(new Vector2(x, z)) ? Creek.Nearest(x, z, out t, out _) : float.MaxValue;
+        }
+
+        static float[] creekLevel;
+        static bool creekBuilding;
+
+        /// <summary>
+        /// Уровень ложбины ручья (через каждый метр от истока): в горах — на метр ниже природной земли и только
+        /// вниз по течению; в низине долины (южнее z = 40) — у воды, как раньше (там ручей непроходим и с мостиками).
+        /// </summary>
+        public static float CreekLevel(float t)
+        {
+            if (creekLevel == null)
+            {
+                if (creekBuilding) return -0.05f;
+                creekBuilding = true;
+                int n = Mathf.CeilToInt(Creek.Length) + 2;
+                var lv = new float[n];
+                for (int i = 0; i < n; i++)
+                {
+                    var p = Creek.PointAt(i);
+                    float l = p.y < 40f ? -0.05f : Natural(p.x, p.y) - 0.9f;
+                    if (i > 0) l = Mathf.Min(l, lv[i - 1]);
+                    lv[i] = Mathf.Max(l, -0.05f);
+                }
+                creekLevel = lv;
+                creekBuilding = false;
+            }
+            float f = Mathf.Clamp(t, 0, creekLevel.Length - 1.001f);
+            int k = (int)f;
+            return Mathf.Lerp(creekLevel[k], creekLevel[k + 1], f - k);
+        }
         public static bool IsCreek(float x, float z) => CreekDist(x, z) < Creek.half || PondDist(x, z) < PondR;
 
         public static int LotIdAt(float x, float z)
@@ -387,9 +426,9 @@ namespace FoxLife
                 float ridge = 1f - Mathf.Abs(Mathf.PerlinNoise(x * 0.035f + 2f, z * 0.035f + 4f) * 2f - 1f);
                 h += m * (4.5f + ridge * 9f + Mathf.PerlinNoise(x * 0.09f, z * 0.09f) * 2.2f);
             }
-            // ложбина ручья
-            float cd = CreekDist(x, z);
-            if (cd < 16f) h = Mathf.Lerp(-0.05f, h, Mathf.SmoothStep(0, 1, (cd - 2f) / 14f));
+            // ложбина ручья: в горах севернее долины — по склону (ручей сбегает), в низине — у самой воды
+            float ct = 0, cd = creekBuilding ? 999f : CreekDistT(x, z, out ct);
+            if (cd < 16f) h = Mathf.Lerp(CreekLevel(ct), h, Mathf.SmoothStep(0, 1, (cd - 2f) / 14f));
             float dp = PondDist(x, z);
             if (dp < 14f) h = Mathf.Lerp(-0.05f, h, Mathf.SmoothStep(0, 1, (dp - 4f) / 10f));
             return h;
@@ -530,8 +569,8 @@ namespace FoxLife
                 h = Mathf.Lerp(ph, h, Mathf.SmoothStep(0, 1, Mathf.Max(0, dx) / 2.5f));
             }
             // ручей с пологими берегами и пруд
-            float cd = CreekDist(x, z);
-            if (cd < 3.2f) h = Mathf.Min(h, Mathf.Lerp(-0.75f, h, Mathf.SmoothStep(0, 1, (cd - Creek.half) / 2f)));
+            float cd = CreekDistT(x, z, out float ct);
+            if (cd < 3.2f) h = Mathf.Min(h, Mathf.Lerp(CreekLevel(ct) - 0.7f, h, Mathf.SmoothStep(0, 1, (cd - Creek.half) / 2f)));
             float dp = PondDist(x, z);
             if (dp < PondR + 2f) h = Mathf.Min(h, Mathf.Lerp(-0.75f, h, Mathf.SmoothStep(0, 1, (dp - PondR + 0.5f) / 2.5f)));
             return h;

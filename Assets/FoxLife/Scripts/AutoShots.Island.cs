@@ -102,6 +102,21 @@ namespace FoxLife
                     foreach (var l in desc.Split((char)10)) if (l.Trim().Length > 0) log.WriteLine("ГРАФ " + l.Trim());
                     foreach (var l in WorldGraph.Check()) log.WriteLine("ГРАФ проблема: " + l);
                     log.WriteLine($"ГРАФ картинка за {(Time.realtimeSinceStartup - t0g):0.0} с");
+                    // поперечный разрез у рельсов: высота земли по обе стороны и расстояние до рельсов
+                    foreach (var tl in WorldGraph.Trams)
+                        for (int si = 1; si < 6; si++)
+                        {
+                            int i = tl.pts.Length * si / 6;
+                            var pc = tl.pts[i]; var dd = tl.pts[Mathf.Min(i + 1, tl.pts.Length - 1)] - tl.pts[Mathf.Max(0, i - 1)];
+                            var nrm = new Vector2(dd.z, -dd.x).normalized;
+                            var sb = new System.Text.StringBuilder($"РАЗРЕЗ {tl.name} {pc.x:0},{pc.z:0} рельсы {pc.y:0.0}:");
+                            for (int o = -10; o <= 10; o += 2)
+                            {
+                                var q = new Vector2(pc.x, pc.z) + nrm * o;
+                                sb.Append($" {o}:{Town.Height(q.x, q.y):0.0}/{WorldGraph.RailDist(q.x, q.y):0.0}/{g.house.terrain.HeightAt(q.x, q.y):0.0}");
+                            }
+                            log.WriteLine(sb.ToString());
+                        }
                 }
                 catch (System.Exception e) { log.WriteLine("ГРАФ ошибка " + e); }
                 foreach (var st in stops)
