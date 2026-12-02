@@ -4,7 +4,7 @@ using UnityEngine;
 namespace FoxLife
 {
     /// <summary>Зоны острова (по карте «FoxLife Island»).</summary>
-    public enum Zone { Sea, Coast, Meadow, Valley, Capital, Blossom, Fields, Mosslight, Elderwood, Frostpeak, Lake, Cape, Sunshell, Crystal }
+    public enum Zone { Sea, Coast, Meadow, Valley, Capital, Blossom, Fields, Mosslight, Elderwood, Frostpeak, Lake, Cape, Sunshell, Crystal, Highlands, Birchwood }
 
     /// <summary>
     /// Остров FoxLife: открытый бесшовный мир 2,5 × 1,6 км. Берег — контур с карты с волнистым шумом, вокруг море.
@@ -14,7 +14,7 @@ namespace FoxLife
     /// Река течёт с гор через озеро в гавань столицы.
     /// Здесь только форма земли и вид поверхности — постройки, растения и транспорт добавляются поверх.
     /// </summary>
-    public static class Island
+    public static partial class Island
     {
         // границы мира (совпадают с Town.MinX/MinZ/W/H)
         public const int X0 = -416, Z0 = -568, W = 1600, H = 1024; // 1,6 × 1,0 км: долина на прежнем месте карты
@@ -280,13 +280,6 @@ namespace FoxLife
             return d;
         }
 
-        public static float MountainMask(float x, float z)
-        {
-            var w = Warp(x, z, 100f);
-            float d = LineDist(Ridge, w);
-            return 1f - Smooth(19f, 160f, d);
-        }
-
         // ================= поля: лоскутное одеяло =================
 
         /// <summary>Поле в точке: номер (по нему культура) и расстояние до межи. Ячейки Вороного в искривлённых координатах.</summary>
@@ -347,63 +340,7 @@ namespace FoxLife
         /// <summary>Природный рельеф: берег, холмы зон, горы, вода.</summary>
         static float RawHeight(float x, float z)
         {
-            float cd = CoastDist(x, z);
-            // островки и морские скалы
-            foreach (var it in SeaIslets)
-            {
-                float d = new Vector2(x - it.x, z - it.y).magnitude / it.z;
-                if (d < 1.3f) cd = Mathf.Max(cd, (1f - d) * it.z);
-            }
-            float stack = float.MinValue;
-            foreach (var st in Stacks)
-            {
-                float d = new Vector2(x - st.x, z - st.y).magnitude / st.z + (Mathf.PerlinNoise(x * 0.3f, z * 0.3f) - 0.5f) * 0.4f;
-                if (d < 1f) stack = Mathf.Max(stack, Mathf.Lerp(9f, 3f, d * d));
-            }
-            if (cd < -40f) return stack > 0 ? stack : SeaFloor;
-            var w = Warp(x, z);
-            // основа: мягкие увалы, повыше вглубь острова
-            float baseN = Fbm(w.x, w.y, 4, 0.009f);
-            float inland = Smooth(8f, 100f, cd);
-            float h = 1.2f + inland * (0.8f + baseN * 3.2f) + (Fbm(x, z, 3, 0.04f) - 0.5f) * 0.9f * inland;
-            // Цветущие холмы: округлые холмы
-            float bl = Blob(BlossomC, 166f, w.x, w.y);
-            if (bl > 0) h += bl * (2f + Mathf.Pow(Fbm(w.x + 80f, w.y, 3, 0.018f), 1.3f) * 12f);
-            // Старолесье: высокое плато с оврагами
-            float el = Blob(ElderC, 160f, w.x, w.y);
-            if (el > 0) h += el * (5f + Fbm(w.x, w.y + 40f, 3, 0.015f) * 5f - Ridged(x, z, 2, 0.03f) * 2.5f);
-            // Мшистый лес: кочки и бугры
-            float mo = Blob(MossC, 141f, w.x, w.y);
-            if (mo > 0) h += mo * (1f + Fbm(x, z, 3, 0.03f) * 4f);
-            // Хрустальная лощина: острые скалы-гребни
-            float cr = Blob(CrystalC, 102f, w.x, w.y);
-            if (cr > 0) h += cr * (4f + Ridged(w.x, w.y, 3, 0.03f) * 11f);
-            // мыс Маяка: плато над обрывами
-            float cp = Blob(CapeC, 102f, w.x, w.y, 0.12f);
-            if (cp > 0) h += cp * (6f + Fbm(x, z, 2, 0.03f) * 3f);
-            // Золотые поля и столица — почти ровно, лёгкие волны
-            float fl = Mathf.Max(Blob(FieldsC, 160f, w.x, w.y), Blob(CapitalC, 147f, w.x, w.y, 0.12f));
-            if (fl > 0) h = Mathf.Lerp(h, 1.4f + Fbm(x, z, 2, 0.012f) * 1.6f, fl * 0.85f);
-            // Морозные пики: хребты, ущелья, острые вершины
-            float m = MountainMask(x, z);
-            if (m > 0)
-            {
-                float ridge = Ridged(w.x, w.y, 5, 0.007f);
-                float mass = Fbm(w.x + 200f, w.y, 3, 0.0047f);
-                h += m * m * (10f + mass * 20f + ridge * 50f);
-            }
-            // берег: пляж, у мыса и Хрустальной лощины — обрывы
-            float cliff = Mathf.Max(cp, cr * 0.8f) * Smooth(0.4f, 0.6f, Mathf.PerlinNoise(x * 0.015f, z * 0.015f) + 0.3f);
-            float beachW = Mathf.Lerp(13f, 2.5f, cliff) + Blob(SunC, 166f, x, z) * 22f;
-            if (cd < beachW)
-            {
-                float shore = Mathf.Lerp(-0.45f, 1.0f, Mathf.Clamp01(cd / beachW));
-                float soft = Mathf.Min(h, Mathf.Lerp(shore, h, Smooth(beachW * 0.5f, beachW, cd)));   // пологий пляж
-                float hard = Mathf.Lerp(-0.7f, h, Smooth(0f, 2.5f, cd));                                // обрыв к морю
-                h = Mathf.Lerp(soft, hard, cliff);
-            }
-            if (cd < 0) h = Mathf.Lerp(-0.45f, SeaFloor, Smooth(0, 22f, -cd));
-            if (stack > h) h = stack;
+            float h = MapHeight(x, z); // зоны, горы, холмы, берег и эрозия — в карте (IslandGen.cs)
             // озеро Мистмир с островками
             float ld = LakeDist(x, z);
             if (ld < 1.35f)
@@ -452,13 +389,9 @@ namespace FoxLife
             float cd = CoastDist(x, z);
             if (cd < 0) return Zone.Sea;
             if (LakeDist(x, z) < 1.25f) return Zone.Lake;
-            if (MountainMask(x, z) > 0.45f) return Zone.Frostpeak;
-            float best = 0.35f; Zone zn = cd < 13f ? Zone.Coast : Zone.Meadow;
-            var w = Warp(x, z);
-            void Try(Zone k, Vector2 c, float r, float noise = 0.25f) { float b = Blob(c, r, w.x, w.y, noise); if (b > best) { best = b; zn = k; } }
-            Try(Zone.Capital, CapitalC, 147f, 0.12f); Try(Zone.Blossom, BlossomC, 166f); Try(Zone.Fields, FieldsC, 160f); Try(Zone.Mosslight, MossC, 141f);
-            Try(Zone.Elderwood, ElderC, 160f); Try(Zone.Cape, CapeC, 102f, 0.12f); Try(Zone.Crystal, CrystalC, 102f);
-            if (zn == Zone.Coast || zn == Zone.Meadow) Try(Zone.Sunshell, SunC, 166f);
+            var zn = MapZone(x, z);
+            if (zn == Zone.Lake || zn == Zone.Sea) zn = Zone.Birchwood; // берега озера — светлый лес
+            if (cd < 11f && Cliffy(zn) < 0.5f && zn != Zone.Sunshell && zn != Zone.Capital) return Zone.Coast;
             return zn;
         }
 
@@ -467,7 +400,7 @@ namespace FoxLife
             [Zone.Sea] = "Море", [Zone.Coast] = "Берег", [Zone.Meadow] = "Луга", [Zone.Valley] = "Лисья Долина", [Zone.Capital] = "Хартбрук",
             [Zone.Blossom] = "Цветущие холмы", [Zone.Fields] = "Золотые поля", [Zone.Mosslight] = "Мшистый лес", [Zone.Elderwood] = "Старолесье",
             [Zone.Frostpeak] = "Морозные пики", [Zone.Lake] = "Озеро Мистмир", [Zone.Cape] = "Мыс Маяка", [Zone.Sunshell] = "Солнечный берег",
-            [Zone.Crystal] = "Хрустальная лощина",
+            [Zone.Crystal] = "Хрустальная лощина", [Zone.Highlands] = "Вересковое нагорье", [Zone.Birchwood] = "Светлолесье",
         };
     }
 }

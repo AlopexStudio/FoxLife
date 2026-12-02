@@ -432,6 +432,11 @@ namespace FoxLife
                 case Zone.Meadow:
                     if (grove) { density = 0.55f; return r < 0.4f ? Kind.Tree : r < 0.62f ? Kind.Birch : r < 0.84f ? Kind.Pine : Kind.Bush; }
                     density = 0.11f; return r < 0.42f ? Kind.Flowers : r < 0.58f ? Kind.Tree : r < 0.78f ? Kind.Bush : r < 0.9f ? Kind.Rock : Kind.Birch;
+                case Zone.Highlands:
+                    if (grove) { density = 0.35f; return r < 0.6f ? Kind.Pine : r < 0.8f ? Kind.Birch : Kind.Rock; }
+                    density = 0.12f; return r < 0.3f ? Kind.Rock : r < 0.55f ? Kind.Bush : r < 0.75f ? Kind.Flowers : r < 0.9f ? Kind.Pine : Kind.Birch;
+                case Zone.Birchwood:
+                    density = grove ? 0.6f : 0.28f; return r < 0.55f ? Kind.Birch : r < 0.72f ? Kind.Tree : r < 0.82f ? Kind.Pine : r < 0.93f ? Kind.Flowers : Kind.Bush;
                 case Zone.Coast: density = 0.05f; return r < 0.4f ? Kind.Bush : r < 0.75f ? Kind.Rock : Kind.Flowers;
                 case Zone.Sunshell: density = 0.04f; return r < 0.55f ? Kind.Palm : r < 0.8f ? Kind.Bush : Kind.Rock;
                 default: return null;

@@ -176,6 +176,8 @@ namespace FoxLife
                 case Zone.Blossom: Spawn(Kind.Butterfly, 5, 6f); Spawn(Kind.Rabbit, 2, 12f); break;
                 case Zone.Meadow: case Zone.Capital: Spawn(Kind.Rabbit, 2, 12f); Spawn(Kind.Butterfly, 3, 6f); if (Hs(s, 2, 2) < 0.35f) Spawn(Kind.Deer, 2, 14f); break;
                 case Zone.Elderwood: Spawn(Kind.Deer, 2, 14f); Spawn(Kind.Rabbit, 1, 10f); break;
+                case Zone.Highlands: Spawn(Kind.Sheep, Hs(s, 1, 1) < 0.6f ? 6 : 0, 12f); Spawn(Kind.Rabbit, 2, 12f); break;
+                case Zone.Birchwood: Spawn(Kind.Deer, Hs(s, 2, 2) < 0.5f ? 2 : 0, 14f); Spawn(Kind.Butterfly, 3, 6f); Spawn(Kind.Rabbit, 1, 10f); break;
                 case Zone.Frostpeak: if (Hs(s, 3, 3) < 0.4f) Spawn(Kind.Deer, 2, 16f); break;
                 case Zone.Coast: case Zone.Sunshell: case Zone.Cape: Spawn(Kind.Gull, 1, 25f, -10f); Spawn(Kind.Butterfly, 1, 6f); break;
                 case Zone.Mosslight: Spawn(Kind.Butterfly, 2, 6f); Spawn(Kind.Firefly, night ? 10 : 3, 6f); break;

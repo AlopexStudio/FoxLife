@@ -24,9 +24,12 @@ namespace FoxLife
                     int ix = Mathf.RoundToInt(gx), iz = Mathf.RoundToInt(gz);
                     var c = new Vector2(gx + (Hs(ix, iz, 1) - 0.5f) * 50f, gz + (Hs(ix, iz, 2) - 0.5f) * 50f);
                     var zone = Island.ZoneAt(c.x, c.y);
-                    if (zone != Zone.Meadow && zone != Zone.Fields && zone != Zone.Blossom && zone != Zone.Coast && zone != Zone.Frostpeak && zone != Zone.Cape && zone != Zone.Crystal) continue;
+                    if (zone != Zone.Meadow && zone != Zone.Fields && zone != Zone.Blossom && zone != Zone.Coast && zone != Zone.Frostpeak && zone != Zone.Cape && zone != Zone.Crystal && zone != Zone.Highlands && zone != Zone.Birchwood) continue;
                     if (zone == Zone.Frostpeak && G(c) > 24f) continue;
                     if (Island.ValleyWeight(c.x, c.y) > 0f || !Ok(c, 16f) || Hs(ix, iz, 3) < 0.25f) continue;
+                    // на крутом склоне хутор не ставим: ищем рядом площадку поровнее
+                    c = Best(c, 30f, ix * 31 + iz, q => Ok(q, 14f) ? -Slope(q) : -9999f, 40);
+                    if (Slope(c) > 3f) continue;
                     bool nearSettle = false;
                     foreach (var st in Island.Settlements) if ((st.c - c).magnitude < st.r + 35f) nearSettle = true;
                     if (nearSettle) continue;
@@ -37,9 +40,9 @@ namespace FoxLife
                     PlanHamlet(c, zone, seed); seed += 50;
                 }
             // особые места
-            var circle = Best(Island.M(0.30f, 0.20f), 140f, 5101, q => Island.ZoneAt(q.x, q.y) == Zone.Meadow && Ok(q, 9f) ? G(q) : -9999f);
+            var circle = Best(Island.M(0.30f, 0.20f), 140f, 5101, q => (Island.ZoneAt(q.x, q.y) == Zone.Meadow || Island.ZoneAt(q.x, q.y) == Zone.Blossom || Island.ZoneAt(q.x, q.y) == Zone.Birchwood) && Ok(q, 9f) ? G(q) : -9999f);
             Add(circle, 10f, l => l.StoneCircle(circle, 5101));
-            var circle2 = Best(Island.M(0.70f, 0.62f), 120f, 5102, q => (Island.ZoneAt(q.x, q.y) == Zone.Meadow || Island.ZoneAt(q.x, q.y) == Zone.Coast) && Ok(q, 9f) ? G(q) : -9999f);
+            var circle2 = Best(Island.M(0.70f, 0.62f), 120f, 5102, q => Island.ZoneAt(q.x, q.y) == Zone.Highlands && Ok(q, 9f) ? G(q) : -9999f);
             Add(circle2, 10f, l => l.StoneCircle(circle2, 5102));
             Spots["круг"] = circle;
             var chapel = Best(Island.M(0.40f, 0.43f), 90f, 5103, q => Ok(q, 8f) && Island.RoadDist(q.x, q.y) > 8f ? -Island.RoadDist(q.x, q.y) : -9999f);
@@ -95,6 +98,12 @@ namespace FoxLife
             PlanTram();
         }
 
+        static float Slope(Vector2 p)
+        {
+            float a = G(p.x - 6f, p.y), b = G(p.x + 6f, p.y), c = G(p.x, p.y - 6f), d = G(p.x, p.y + 6f), e = G(p);
+            return Mathf.Max(Mathf.Max(Mathf.Abs(a - e), Mathf.Abs(b - e)), Mathf.Max(Mathf.Abs(c - e), Mathf.Abs(d - e)));
+        }
+
         static Vector2 RoadDir(Vector2 p)
         {
             const float e = 3f;
@@ -104,7 +113,7 @@ namespace FoxLife
 
         static void PlanHamlet(Vector2 c, Zone zone, int seed)
         {
-            var kind = zone == Zone.Blossom ? HouseKind.Cottage : zone == Zone.Frostpeak ? HouseKind.Chalet : zone == Zone.Coast || zone == Zone.Cape ? HouseKind.Keeper : HouseKind.Farm;
+            var kind = zone == Zone.Blossom ? HouseKind.Cottage : zone == Zone.Frostpeak || zone == Zone.Highlands ? HouseKind.Chalet : zone == Zone.Coast || zone == Zone.Cape ? HouseKind.Keeper : HouseKind.Farm;
             var face = RoadDir(c);
             int n = 1 + (int)(Hs(seed, 1, 1) * 3f);
             var homes = new List<Vector2>();

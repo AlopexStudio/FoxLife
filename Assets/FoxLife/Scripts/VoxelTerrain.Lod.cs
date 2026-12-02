@@ -32,6 +32,7 @@ namespace FoxLife
                 case Surf.Sunflower: return Color.Lerp(SunPetal, LavLeaf, 0.35f);
                 case Surf.Plowed: return Soil;
                 case Surf.Dirt: return DirtA;
+                case Surf.Heather: return Color.Lerp(Color.Lerp(HeatherA, HeatherLeaf, 0.45f), GrassB, 0.25f);
                 case Surf.Pebble: return Gravel;
                 case Surf.Lavender: return Color.Lerp(LavA, LavLeaf, 0.3f);
                 case Surf.Blossom: return Color.Lerp(GrassC, Pink, 0.28f);
@@ -161,7 +162,7 @@ namespace FoxLife
                             v.Add(new Vector3(x, y, z));
                             n.Add(water ? Vector3.up : new Vector3(hl - hr, 2f * LodStep, hd - hu).normalized);
                             Color col = water ? Color.Lerp(SeaShallow, SeaDeep, Mathf.Clamp01((WaterY - h) / 1.6f))
-                                : LodColor(LodSurf(x, z, h, (Mathf.Abs(hr - hl) + Mathf.Abs(hu - hd)) * 0.5f), h);
+                                : LodColor(LodSurf(x, z, h, (Mathf.Abs(hr - hl) + Mathf.Abs(hu - hd)) * 0.25f), h); // уклон — в тех же единицах, что вблизи (перепад на 2 м)
                             c.Add(col);
                         }
                     int hgtRows = k1 - tk + 1;

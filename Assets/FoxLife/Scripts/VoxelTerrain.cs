@@ -121,7 +121,7 @@ namespace FoxLife
         Surf SurfV(int i, int k) => (Surf)Filled(i, k).surf[PIdx(i, k)];
         Material mat;
 
-        enum Surf : byte { Grass, Road, Curb, Gravel, Path, Sand, Plaza, Forest, Rock, Snow, Wild, Meadow, PathX, Field, Lavender, Blossom, Glow, Elder, Beach, Sunflower, Plowed, Pebble, Dirt }
+        enum Surf : byte { Grass, Road, Curb, Gravel, Path, Sand, Plaza, Forest, Rock, Snow, Wild, Meadow, PathX, Field, Lavender, Blossom, Glow, Elder, Beach, Sunflower, Plowed, Pebble, Dirt, Heather }
 
         static Color H(string hex) { ColorUtility.TryParseHtmlString(hex, out var c); return c; }
         static readonly Color GrassA = H("#9ACB7C"), GrassB = H("#8BC071"), GrassC = H("#A9D488");
@@ -140,6 +140,7 @@ namespace FoxLife
         static readonly Color LavA = H("#A68BD8"), LavB = H("#9478C6"), LavLeaf = H("#8FA67A");
         static readonly Color GlowMossA = H("#74A884"), GlowMossB = H("#669A7C"), GlowViolet = H("#9C7BD8"), GlowSpark = H("#8FE3D2");
         static readonly Color ElderA = H("#5E8E4E"), ElderB = H("#4F7F45");
+        static readonly Color HeatherA = H("#B27BAE"), HeatherB = H("#9C6B9E"), HeatherLeaf = H("#7E9A62");
         static readonly Color SunPetal = H("#F4C430"), SunCore = H("#6B4A2A"), DirtA = H("#C9A97E"), RockWarm = H("#C7B09A");
 
         public static float Hash(int x, int y, int z)
@@ -365,6 +366,8 @@ namespace FoxLife
                 case Zone.Frostpeak: return tY > snow - 6f && hash < 0.35f ? Surf.Rock : hash < 0.55f ? Surf.Forest : Surf.Grass;
                 case Zone.Crystal: return hash < 0.22f ? Surf.Rock : hash < 0.3f ? Surf.Wild : Surf.Grass;
                 case Zone.Cape: return hash < 0.15f ? Surf.Rock : Surf.Grass;
+                case Zone.Highlands: return hash < 0.42f ? Surf.Heather : hash < 0.5f ? Surf.Wild : hash < 0.56f ? Surf.Rock : Surf.Grass;
+                case Zone.Birchwood: return hash < 0.28f ? Surf.Forest : hash < 0.38f ? Surf.Wild : Surf.Grass;
             }
             float meadow = Mathf.PerlinNoise(wx * 0.11f + 40f, wz * 0.11f + 9f);
             return meadow > 0.58f && Hash(x, 77, z) < (meadow - 0.58f) * 0.5f ? Surf.Wild : Surf.Grass;
@@ -579,6 +582,7 @@ namespace FoxLife
                     case Surf.Plowed: return Vary(((x + (z >> 2)) % 3) == 0 ? SoilDark : Soil, x, y, z, 0.03f);
                     case Surf.Pebble: return Vary(Pick(x, 18, z, RockC, Gravel, GravelB, Sand), x, y, z, 0.03f);
                     case Surf.Dirt: return Vary(Hash(x, 19, z) > 0.8f ? GravelB : DirtA, x, y, z, 0.03f);
+                    case Surf.Heather: { float hh = Hash(x, 20, z); return Vary(hh < 0.45f ? HeatherA : hh < 0.7f ? HeatherB : hh < 0.85f ? GrassB : HeatherLeaf, x, y, z, 0.035f); }
                     default:
                     {
                         float patch = Mathf.PerlinNoise(wx * 0.25f, wz * 0.25f);
@@ -826,6 +830,12 @@ namespace FoxLife
         readonly List<Vector3> wv = new List<Vector3>(); readonly List<Color32> wc = new List<Color32>(); readonly List<int> wtri = new List<int>();
         static Material waterMat;
 
+        bool IslandLakeOrRiver(int x, int z)
+        {
+            float wx = MinX + (x + 0.5f) * S, wz = MinZ + (z + 0.5f) * S;
+            return Island.CoastDist(wx, wz) > 0f;
+        }
+
         void WaterQuad(Vector3 c, bool shore, float depth)
         {
             int b = wv.Count;
@@ -903,7 +913,8 @@ namespace FoxLife
                             int nx = x + N[f].x, nz = z + N[f].z;
                             if ((uint)nx < (uint)NX && (uint)nz < (uint)NZ && TopV(nx, nz) >= wt) shore = true;
                         }
-                        WaterQuad(origin + new Vector3(x + 0.5f, wt, z + 0.5f) * S, shore, Mathf.Clamp01(dpt / 6f));
+                        // глубокое море — дальним видом (иначе прямоугольники воды другого цвета); вблизи берега и в озере — прозрачная вода
+                        if (dpt < 6 || IslandLakeOrRiver(x, z)) WaterQuad(origin + new Vector3(x + 0.5f, wt, z + 0.5f) * S, shore, Mathf.Clamp01(dpt / 6f));
                     }
                     else
                     {

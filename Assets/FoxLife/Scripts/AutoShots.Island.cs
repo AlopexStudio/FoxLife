@@ -67,6 +67,10 @@ namespace FoxLife
                     ("84_sky_islets", Island.M(0.12f, 0.22f), 170f, 12f, 320f),
                     ("85_frost_village", Spot("приют"), 60f, 30f, 0f),
                     ("87_meadow_life", new Vector2(240f, 60f), 45f, 24f, 60f),
+                    ("93_highlands", Island.M(0.66f, 0.58f), 120f, 30f, 200f),
+                    ("94_birchwood", Island.M(0.38f, 0.31f), 90f, 32f, 30f),
+                    ("95_mountains_side", Island.M(0.52f, 0.28f), 260f, 18f, 0f),
+                    ("96_island_low", Island.M(0.5f, 0.98f), 700f, 22f, 0f),
                     ("88_stone_circle", Spot("круг"), 40f, 26f, 30f),
                     ("89_chapel", Spot("часовня"), 45f, 26f, 200f),
                     ("90_wizard_tower", Spot("башня"), 60f, 20f, 120f),
@@ -76,6 +80,7 @@ namespace FoxLife
                 };
                 // постройки острова собираются по одной за кадр — ждём, пока все встанут
                 for (int i = 0; i < 400 && Landmarks.BuiltCount < Landmarks.PlannedCount; i++) yield return null;
+                log.WriteLine($"ОСТРОВ карта: {Island.MapBuildMs:0} мс");
                 log.WriteLine($"ОСТРОВ постройки: {Landmarks.BuiltCount} из {Landmarks.PlannedCount}, ориентиров {Landmarks.Spots.Count}");
                 foreach (var st in stops)
                 {

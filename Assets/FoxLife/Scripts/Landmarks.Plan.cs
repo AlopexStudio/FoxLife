@@ -403,7 +403,7 @@ namespace FoxLife
                 var p = cc + Dir(Hs(seed, i, 1) * 360f) * (8f + Hs(seed, i, 2) * 92f);
                 if (!Ok(p, 4f)) continue;
                 var z = Island.ZoneAt(p.x, p.y);
-                if (z != Zone.Crystal && z != Zone.Meadow) continue;
+                if (z != Zone.Crystal && z != Zone.Meadow && z != Zone.Highlands) continue;
                 int sd = seed + i; float size = placed < 4 ? 1.6f + Hs(sd, 3, 3) * 0.6f : 0.7f + Hs(sd, 3, 3) * 0.7f; placed++;
                 Add(p, 3f * size, l => l.Crystals(p, sd, size));
             }
