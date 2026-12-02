@@ -522,6 +522,9 @@ namespace FoxLife
             }
         }
 
+        /// <summary>Светло ли сейчас: 1 — день, 0 — ночь (для живности и украшений).</summary>
+        public float DaylightNow = 1f;
+        static readonly int NightGlowId = Shader.PropertyToID("_FoxNightGlow");
         static readonly int FoliageTintId = Shader.PropertyToID("_FoxFoliageTint"), AutumnId = Shader.PropertyToID("_FoxAutumn"),
             SpringId = Shader.PropertyToID("_FoxSpring"), SnowId = Shader.PropertyToID("_FoxSnow");
 
@@ -552,6 +555,7 @@ namespace FoxLife
         {
             float h = Hour;
             float day = Mathf.Clamp01(Mathf.InverseLerp(5.5f, 7.5f, h)) * (1f - Mathf.Clamp01(Mathf.InverseLerp(18.5f, 20.5f, h)));
+            DaylightNow = day;
             float dusk = 1f - Mathf.Abs(day * 2f - 1f);
             float t = Mathf.Clamp01((h - 6f) / 14f);
             float elev = Mathf.Lerp(50f, 15f + 45f * Mathf.Sin(Mathf.PI * t), day);
@@ -575,6 +579,7 @@ namespace FoxLife
             camera3d.backgroundColor = bg;
             SeasonFX(day, dusk);
             bool lampsOn = day < 0.65f;
+            Shader.SetGlobalFloat(NightGlowId, Mathf.Clamp01((0.7f - day) / 0.3f));
             // свет в доме — только если там кто-то не спит; общественные места светятся в часы работы
             var lots = house.lots;
             if (lotLit.Length != lots.Count) { lotLit = new bool[lots.Count]; lotLitShown = new int[lots.Count]; for (int i = 0; i < lotLitShown.Length; i++) lotLitShown[i] = -1; }

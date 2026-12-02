@@ -55,7 +55,7 @@ namespace FoxLife
             bool saidHi = false;
             t0 = Time.realtimeSinceStartup;
             float lastPeer = Time.realtimeSinceStartup;
-            while (Time.realtimeSinceStartup - t0 < 300f && Time.realtimeSinceStartup - lastPeer < 30f)
+            while (Time.realtimeSinceStartup - t0 < 300f && Time.realtimeSinceStartup - lastPeer < 45f) // гость после обрыва: 8 с тишины + загрузка острова
             {
                 if (net.peers.Exists(p => p.lot >= 0)) { lastPeer = Time.realtimeSinceStartup; peer = net.peers.Find(p => p.lot >= 0); }
                 foreach (var f in g.FamilyOf(lot)) log.WriteLine($"СЕТЬ хост {Time.realtimeSinceStartup:0}: друг: {FoxLine(f)}");

@@ -12,7 +12,7 @@ namespace FoxLife
     public class IslandFoliage : MonoBehaviour
     {
         const float Tile = 64f;
-        enum Kind { Tree, Pine, Blossom, Elder, Shroom, Bush, Orchard }
+        enum Kind { Tree, Pine, Blossom, Elder, Shroom, Bush, Orchard, Birch, Flowers, Rock, Reed, Palm }
 
         Material mat;
         readonly Dictionary<Kind, Mesh[]> protos = new Dictionary<Kind, Mesh[]>();
@@ -30,6 +30,11 @@ namespace FoxLife
             protos[Kind.Elder] = new[] { MakeElder(10), MakeElder(11) };
             protos[Kind.Shroom] = new[] { MakeShroom(12, false), MakeShroom(13, true) };
             protos[Kind.Bush] = new[] { MakeBush(14), MakeBush(15) };
+            protos[Kind.Birch] = new[] { MakeBirch(16), MakeBirch(17) };
+            protos[Kind.Flowers] = new[] { MakeFlowers(18, H("#F27C9B")), MakeFlowers(19, H("#F6D365")), MakeFlowers(20, H("#A9C3F0")), MakeFlowers(21, H("#FFF8EE")), MakeFlowers(22, H("#E8504A")), MakeFlowers(23, H("#B98BE0")) };
+            protos[Kind.Rock] = new[] { MakeRock(24, 3.5f), MakeRock(25, 5f), MakeRock(26, 2.5f) };
+            protos[Kind.Reed] = new[] { MakeReed(27), MakeReed(28) };
+            protos[Kind.Palm] = new[] { MakePalm(29), MakePalm(30) };
             farMat = new Material(m);
             farMat.SetFloat("_LodClip", 2f);
             StartCoroutine(BuildFarAsync());
@@ -40,11 +45,19 @@ namespace FoxLife
         // Кроны-кубики рисуются только дальше NearRadius (шейдер вырезает круг вокруг камеры).
 
         Material farMat;
+        readonly List<GameObject> farGos = new List<GameObject>();
+
+        void OnDestroy()
+        {
+            foreach (var t in tiles.Values) VoxelTerrain.KillMeshes(t);
+            foreach (var g in farGos) VoxelTerrain.KillMeshes(g);
+            foreach (var arr in protos.Values) foreach (var m in arr) if (m != null) Destroy(m);
+        }
         /// <summary>До скольких метров от камеры точно стоят настоящие деревья (дальше — дальний лес).</summary>
         public float NearRadius { get; private set; }
 
         static readonly Color FLeafA = H("#6FA857"), FLeafB = H("#83BB66"), FPink = H("#F0A9C8"), FPine = H("#3F6D47"), FPineB = H("#4B7B51"),
-            FElder = H("#4E8C49"), FBark = H("#6E4B2E"), FViolet = H("#9A72DA"), FTeal = H("#5CC9BB"), FStem = H("#E8E0D2"), FBush = H("#72A85A");
+            FElder = H("#4E8C49"), FBark = H("#6E4B2E"), FViolet = H("#9A72DA"), FTeal = H("#5CC9BB"), FStem = H("#E8E0D2"), FBush = H("#72A85A"), FBirch = H("#EEEAE2"), FBirchLeaf = H("#A9CC6E");
 
         public static void Box(List<Vector3> v, List<Vector3> n, List<Color32> c, List<int> t, Vector3 p, Vector3 size, float yaw, Color col)
         {
@@ -77,7 +90,10 @@ namespace FoxLife
                 for (float tz = Town.MinZ; tz < Town.MinZ + Town.H; tz += tile)
                 {
                     v.Clear(); n.Clear(); c.Clear(); t.Clear();
+                    var budget = System.Diagnostics.Stopwatch.StartNew();
                     for (float gx = 0; gx < tile; gx += step)
+                    {
+                        if (budget.ElapsedMilliseconds > 5) { yield return null; budget.Restart(); } // не больше ~5 мс за кадр
                         for (float gz = 0; gz < tile; gz += step)
                         {
                             int hx = Mathf.RoundToInt((tx + gx) / step) + 5000, hz = Mathf.RoundToInt((tz + gz) / step) + 5000;
@@ -86,19 +102,21 @@ namespace FoxLife
                             var zone = Island.ZoneAt(x, z);
                             float h = Town.Height(x, z);
                             if (h < 0.3f) continue;
-                            var kind = Pick(zone, h, Hs(hx, 23, hz), out float density);
+                            var kind = Pick(zone, h, Hs(hx, 23, hz), x, z, out float density);
+                            if (kind == Kind.Flowers || kind == Kind.Rock || kind == Kind.Reed) continue; // издали мелочь не видна
                             density *= Mathf.Lerp(0.25f, 1.6f, Mathf.PerlinNoise(x * 0.012f + 9f, z * 0.012f + 2f));
                             if (kind == null || Hs(hx, 24, hz) > density * 1.6f * (step * step / 16f) * 0.55f) continue;
-                            if (Island.RiverDist(x, z) < 12f || Island.LakeDist(x, z) < 1.1f) continue;
+                            if (Island.RiverDist(x, z) < 12f || Island.LakeDist(x, z) < 1.1f || !Landmarks.Free(x, z)) continue;
+                            if (zone == Zone.Capital && Landmarks.StreetDist(x, z, 5f) < 4.5f) continue;
                             float sc = 0.8f + Hs(hx, 25, hz) * 0.45f, yaw = Hs(hx, 26, hz) * 90f, r = Hs(hx, 27, hz);
                             var p = new Vector3(x, Mathf.Round(h * 4f) / 4f - 0.1f, z);
                             switch (kind.Value)
                             {
-                                case Kind.Tree: case Kind.Orchard: case Kind.Blossom:
+                                case Kind.Tree: case Kind.Orchard: case Kind.Blossom: case Kind.Birch: case Kind.Palm:
                                 {
                                     float cr = (kind == Kind.Tree ? 3.8f : 3.2f) * sc;
-                                    Box(v, n, c, t, p, new Vector3(0.5f, 2.2f * sc, 0.5f), yaw, FBark);
-                                    Box(v, n, c, t, p + Vector3.up * 1.8f * sc, new Vector3(cr, cr * 0.85f, cr), yaw, Jit(kind == Kind.Blossom ? FPink : r > 0.5f ? FLeafA : FLeafB, r));
+                                    Box(v, n, c, t, p, new Vector3(0.5f, 2.2f * sc, 0.5f), yaw, kind == Kind.Birch ? FBirch : FBark);
+                                    Box(v, n, c, t, p + Vector3.up * 1.8f * sc, new Vector3(cr, cr * 0.85f, cr), yaw, Jit(kind == Kind.Blossom ? FPink : kind == Kind.Birch ? FBirchLeaf : r > 0.5f ? FLeafA : FLeafB, r));
                                     break;
                                 }
                                 case Kind.Pine:
@@ -123,12 +141,15 @@ namespace FoxLife
                                     break;
                             }
                         }
+                    }
                     if (v.Count > 0)
                     {
                         var mesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
                         mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetColors(c); mesh.SetTriangles(t, 0);
                         mesh.RecalculateBounds();
+                        mesh.UploadMeshData(true);
                         var go = new GameObject("дальний лес");
+                        farGos.Add(go);
                         go.transform.SetParent(transform, false);
                         go.AddComponent<MeshFilter>().sharedMesh = mesh;
                         var mr = go.AddComponent<MeshRenderer>();
@@ -252,9 +273,106 @@ namespace FoxLife
             });
         }
 
+        Mesh MakeBirch(int seed)
+        {
+            // берёза: белый ствол с чёрными чёрточками, лёгкая светлая крона повыше
+            const float s = 0.25f;
+            int r = 13, trunkH = 14 + seed % 3, ht = trunkH + 14;
+            var leafA = H("#A6CC6A"); var leafB = H("#BBD87E"); var bark = H("#F2EEE6"); var mark = H("#3A3432");
+            float c = (r - 1) / 2f, cy = trunkH + 5f;
+            return Build(r, ht, s, (x, y, z) =>
+            {
+                float dx = x - c, dz = z - c;
+                if (y < trunkH + 3 && Mathf.Abs(dx) < 1 && Mathf.Abs(dz) < 1) return Hs(x, y, z + seed) < 0.18f ? (Color32)mark : V(bark, x, y, z, 0.02f);
+                float rr = 4.6f * (1f + (Hs(x / 2, y / 2, z / 2 + seed) - 0.5f) * 0.35f);
+                float d = new Vector3(dx, (y - cy) * 0.62f, dz).magnitude;
+                if (d > rr || y < trunkH - 2) return null;
+                return V(Hs(x, y, z + seed) > 0.5f ? leafA : leafB, x, y, z);
+            });
+        }
+
+        Mesh MakeFlowers(int seed, Color petal)
+        {
+            // кустик цветов: зелёные стебли и цветные головки, разной высоты
+            const float s = 0.125f;
+            int r = 12, ht = 6;
+            var stem = H("#6FA457"); var core = H("#F6D365");
+            return Build(r, ht, s, (x, y, z) =>
+            {
+                float hh = Hs(x / 2, seed, z / 2);
+                if (hh < 0.55f) return null;
+                int top = 2 + (int)(Hs(x / 2, seed + 1, z / 2) * 3.5f);
+                if (y > top) return null;
+                if (y == top) return Hs(x, y, z + seed) < 0.2f ? (Color32)core : V(petal, x, y, z, 0.04f);
+                return (x & 1) == 0 && (z & 1) == 0 ? V(stem, x, y, z) : (y == 0 ? V(H("#7DB466"), x, y, z) : (Color32?)null);
+            });
+        }
+
+        Mesh MakeRock(int seed, float size)
+        {
+            const float s = 0.25f;
+            int r = Mathf.CeilToInt(size * 2.2f) + 2, ht = Mathf.CeilToInt(size * 1.3f) + 2;
+            float c = (r - 1) / 2f;
+            var a = H("#B7B1AA"); var b = H("#9F9890"); var moss = H("#8DB36E");
+            return Build(r, ht, s, (x, y, z) =>
+            {
+                float d = new Vector3((x - c) / size, (y + 1.2f) / (size * 0.8f), (z - c) / (size * 1.15f)).magnitude + (Hs(x / 2, y / 2, z / 2 + seed) - 0.5f) * 0.35f;
+                if (d > 1f) return null;
+                if (d > 0.75f && y > size * 0.45f && Hs(x, y + seed, z) < 0.6f) return V(moss, x, y, z);
+                return V(Hs(x / 2, y, z / 2 + seed) > 0.5f ? a : b, x, y, z, 0.03f);
+            });
+        }
+
+        Mesh MakeReed(int seed)
+        {
+            // камыши: тонкие стебли, у некоторых — коричневые «початки»
+            const float s = 0.125f;
+            int r = 10, ht = 16;
+            var g = H("#7FA65A"); var g2 = H("#94B86A"); var cat = H("#7A5236");
+            return Build(r, ht, s, (x, y, z) =>
+            {
+                if (Hs(x, seed, z) < 0.72f) return null;
+                int top = 8 + (int)(Hs(x, seed + 1, z) * 8f);
+                if (y > top) return null;
+                if (y >= top - 2 && Hs(x, seed + 2, z) < 0.4f) return V(cat, x, y, z, 0.03f);
+                return V(y % 3 == 0 ? g2 : g, x, y, z);
+            });
+        }
+
+        Mesh MakePalm(int seed)
+        {
+            // пальма Солнечного берега: изогнутый ствол и листья-лучи
+            const float s = 0.25f;
+            int r = 26, ht = 34;
+            float c = (r - 1) / 2f;
+            var bark = H("#A9845A"); var barkB = H("#8E6C47"); var leaf = H("#5FA552"); var leafB = H("#78BA62");
+            return Build(r, ht, s, (x, y, z) =>
+            {
+                float tx = c + Mathf.Pow(y / 26f, 2f) * 3f; // ствол клонится
+                if (y < 26 && Mathf.Abs(x - tx) < 1.1f && Mathf.Abs(z - c) < 1.1f) return V(y % 3 == 0 ? barkB : bark, x, y, z, 0.03f);
+                float dx = x - (c + 3f), dz = z - c;
+                float dist = Mathf.Sqrt(dx * dx + dz * dz);
+                if (dist < 1.5f && y >= 25 && y <= 27) return V(leaf, x, y, z);
+                if (dist > 11.5f) return null;
+                float ang = Mathf.Atan2(dz, dx) * Mathf.Rad2Deg + seed * 20f;
+                float a = Mathf.Repeat(ang, 51.4f);
+                float droop = 27f - dist * dist * 0.06f;
+                if (a < 9f && Mathf.Abs(y - droop) < 0.8f + (a < 4f ? 0.3f : 0)) return V(Hs(x, y, z) > 0.5f ? leaf : leafB, x, y, z);
+                return null;
+            });
+        }
+
         // ---------- плитки вокруг камеры ----------
 
+        readonly System.Diagnostics.Stopwatch fw = new System.Diagnostics.Stopwatch();
         void Update()
+        {
+            fw.Restart();
+            UpdateTiles();
+            VoxelTerrain.MaxFoliageMs = Mathf.Max(VoxelTerrain.MaxFoliageMs, (float)fw.Elapsed.TotalMilliseconds);
+        }
+
+        void UpdateTiles()
         {
             var g = Game.I;
             if (mat == null || g == null || g.cam == null || g.house == null || g.house.terrain == null || g.loading) return;
@@ -278,7 +396,7 @@ namespace FoxLife
                 wanted.Sort((a, b) => Dist(a, f).CompareTo(Dist(b, f)));
                 var gone = new List<Vector2Int>();
                 foreach (var kv in tiles) if (Dist(kv.Key, f) > radius + 60f) gone.Add(kv.Key);
-                foreach (var k in gone) { if (tiles[k] != null) Destroy(tiles[k]); tiles.Remove(k); }
+                foreach (var k in gone) { VoxelTerrain.KillMeshes(tiles[k]); tiles.Remove(k); }
             }
             foreach (var t in wanted)
             {
@@ -290,28 +408,47 @@ namespace FoxLife
 
         static float Dist(Vector2Int t, Vector3 f) => new Vector2(Town.MinX + (t.x + 0.5f) * Tile - f.x, Town.MinZ + (t.y + 0.5f) * Tile - f.z).magnitude;
 
-        /// <summary>Сколько растений на сотку и каких — по зоне (−1 — ничего).</summary>
-        static Kind? Pick(Zone z, float h, float r, out float density)
+        /// <summary>
+        /// Что растёт в точке и как густо. Лес лежит мозаикой: перелески и рощи чередуются с полянами и лугами в цветах,
+        /// валунами и редкими деревьями — без ровного ковра и без пустоты.
+        /// </summary>
+        static Kind? Pick(Zone zn, float h, float r, float x, float z, out float density)
         {
             density = 0;
-            switch (z)
+            float wood = Mathf.PerlinNoise(x * 0.011f + 31f, z * 0.011f + 7f) * 0.75f + Mathf.PerlinNoise(x * 0.045f, z * 0.045f + 5f) * 0.25f;
+            bool grove = wood > 0.55f;
+            switch (zn)
             {
-                case Zone.Elderwood: density = 0.5f; return r < 0.12f ? Kind.Elder : r < 0.7f ? Kind.Tree : Kind.Bush;
-                case Zone.Mosslight: density = 0.6f; return r < 0.45f ? Kind.Shroom : r < 0.85f ? Kind.Tree : Kind.Bush;
-                case Zone.Frostpeak: density = h > Island.SnowLine + 3f ? 0.05f : 0.45f; return r < 0.85f ? Kind.Pine : Kind.Bush;
-                case Zone.Blossom: density = 0.22f; return r < 0.5f ? Kind.Blossom : r < 0.75f ? Kind.Orchard : Kind.Bush;
-                case Zone.Fields: density = 0.025f; return r < 0.5f ? Kind.Tree : Kind.Bush;
-                case Zone.Capital: density = 0.02f; return Kind.Tree;
-                case Zone.Crystal: density = 0.12f; return r < 0.5f ? Kind.Pine : Kind.Bush;
-                case Zone.Cape: density = 0.05f; return r < 0.4f ? Kind.Pine : Kind.Bush;
-                case Zone.Meadow: density = 0.1f; return r < 0.55f ? Kind.Tree : r < 0.7f ? Kind.Pine : Kind.Bush;
-                case Zone.Coast: case Zone.Sunshell: density = 0.015f; return Kind.Bush;
+                case Zone.Elderwood: density = 0.5f; return r < 0.12f ? Kind.Elder : r < 0.55f ? Kind.Tree : r < 0.68f ? Kind.Birch : r < 0.85f ? Kind.Bush : Kind.Flowers;
+                case Zone.Mosslight: density = 0.6f; return r < 0.42f ? Kind.Shroom : r < 0.8f ? Kind.Tree : r < 0.92f ? Kind.Bush : Kind.Rock;
+                case Zone.Frostpeak:
+                    if (h > Island.SnowLine + 3f) { density = 0.06f; return Kind.Rock; }
+                    density = 0.45f; return r < 0.72f ? Kind.Pine : r < 0.82f ? Kind.Birch : r < 0.9f ? Kind.Rock : Kind.Bush;
+                case Zone.Blossom: density = grove ? 0.4f : 0.22f; return r < 0.4f ? Kind.Blossom : r < 0.58f ? Kind.Orchard : r < 0.78f ? Kind.Flowers : r < 0.9f ? Kind.Bush : Kind.Birch;
+                case Zone.Fields: density = 0.03f; return r < 0.4f ? Kind.Tree : r < 0.7f ? Kind.Flowers : Kind.Bush;
+                case Zone.Capital: density = 0.04f; return r < 0.5f ? Kind.Tree : r < 0.8f ? Kind.Flowers : Kind.Bush;
+                case Zone.Crystal: density = 0.16f; return r < 0.4f ? Kind.Pine : r < 0.72f ? Kind.Rock : Kind.Bush;
+                case Zone.Cape: density = 0.08f; return r < 0.3f ? Kind.Pine : r < 0.55f ? Kind.Rock : r < 0.85f ? Kind.Bush : Kind.Flowers;
+                case Zone.Meadow:
+                    if (grove) { density = 0.55f; return r < 0.4f ? Kind.Tree : r < 0.62f ? Kind.Birch : r < 0.84f ? Kind.Pine : Kind.Bush; }
+                    density = 0.11f; return r < 0.42f ? Kind.Flowers : r < 0.58f ? Kind.Tree : r < 0.78f ? Kind.Bush : r < 0.9f ? Kind.Rock : Kind.Birch;
+                case Zone.Coast: density = 0.05f; return r < 0.4f ? Kind.Bush : r < 0.75f ? Kind.Rock : Kind.Flowers;
+                case Zone.Sunshell: density = 0.04f; return r < 0.55f ? Kind.Palm : r < 0.8f ? Kind.Bush : Kind.Rock;
                 default: return null;
             }
         }
 
         GameObject BuildTile(Vector2Int t)
         {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var go = BuildTileInner(t, out int n);
+            if (sw.ElapsedMilliseconds > VoxelTerrain.SlowTileMs) { VoxelTerrain.SlowTileMs = sw.ElapsedMilliseconds; VoxelTerrain.SlowTile = $"плитка {Town.MinX + t.x * Tile:0},{Town.MinZ + t.y * Tile:0}: {sw.ElapsedMilliseconds} мс, растений {n}"; }
+            return go;
+        }
+
+        GameObject BuildTileInner(Vector2Int t, out int count)
+        {
+            count = 0;
             var parts = new Dictionary<Kind, List<CombineInstance>>();
             float x0 = Town.MinX + t.x * Tile, z0 = Town.MinZ + t.y * Tile;
             // точки на сетке 4 м со сдвигом — живой разброс без рядов
@@ -324,15 +461,28 @@ namespace FoxLife
                     var zone = Island.ZoneAt(x, z);
                     float h = Town.Height(x, z);
                     if (h < 0.3f) continue;
-                    var kind = Pick(zone, h, Hs(hx, 3, hz), out float density);
+                    var kind = Pick(zone, h, Hs(hx, 3, hz), x, z, out float density);
                     // лесистость пятнами: где-то чаща, где-то поляна
                     density *= Mathf.Lerp(0.25f, 1.6f, Mathf.PerlinNoise(x * 0.012f + 9f, z * 0.012f + 2f));
+                    // у воды — камыши; вдоль межей полей — живые изгороди
+                    float ld = Island.LakeDist(x, z), rvd = Island.RiverDist(x, z), half = Island.RiverHalf(z);
+                    if ((ld > 0.96f && ld < 1.12f) || (rvd > half - 0.5f && rvd < half + 3f) || Island.StreamDist(x, z) < 3.5f)
+                    {
+                        if (h < 1.2f && Hs(hx, 8, hz) < 0.6f) { kind = Kind.Reed; density = 1f; } else continue;
+                    }
+                    else if (zone == Zone.Fields)
+                    {
+                        Island.FieldCell(x, z, out float border);
+                        if (border < 1.6f) { density = 0.4f; float rr = Hs(hx, 9, hz); kind = rr < 0.55f ? Kind.Bush : rr < 0.8f ? Kind.Tree : Kind.Birch; }
+                    }
                     if (kind == null || Hs(hx, 4, hz) > density * 1.6f) continue;
-                    if (Island.RiverDist(x, z) < 12f || Island.LakeDist(x, z) < 1.1f || Island.CoastDist(x, z) < 6f) continue;
+                    if ((kind != Kind.Reed && (rvd < 12f || ld < 1.1f)) || Island.CoastDist(x, z) < (kind == Kind.Palm || kind == Kind.Rock ? 2f : 6f) || !Landmarks.Free(x, z)) continue;
+                    if (zone == Zone.Capital && Landmarks.StreetDist(x, z, 5f) < 4.5f) continue;
                     float y = Mathf.Round(h * 4f) / 4f; // верх столбика земли (правки игрока тут, вдали от долины, не учитываем)
                     var arr = protos[kind.Value];
                     var mesh = arr[(int)(Hs(hx, 5, hz) * arr.Length) % arr.Length];
                     float sc = 0.8f + Hs(hx, 6, hz) * 0.45f;
+                    if (kind == Kind.Flowers || kind == Kind.Reed) y -= 0.05f; else if (kind == Kind.Rock) y -= 0.3f;
                     var m = Matrix4x4.TRS(new Vector3(x - x0, y, z - z0), Quaternion.Euler(0, Hs(hx, 7, hz) * 360f, 0), Vector3.one * sc);
                     if (!parts.TryGetValue(kind.Value, out var l)) parts[kind.Value] = l = new List<CombineInstance>();
                     l.Add(new CombineInstance { mesh = mesh, transform = m });
@@ -340,8 +490,10 @@ namespace FoxLife
             if (parts.Count == 0) return null;
             var all = new List<CombineInstance>();
             foreach (var l in parts.Values) all.AddRange(l);
+            count = all.Count;
             var combined = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
             combined.CombineMeshes(all.ToArray(), true, true);
+            combined.UploadMeshData(true);
             var go = new GameObject("растения острова");
             go.transform.SetParent(transform, false);
             go.transform.position = new Vector3(x0, 0, z0);

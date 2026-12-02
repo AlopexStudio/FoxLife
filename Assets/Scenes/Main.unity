@@ -196,6 +196,7 @@ MonoBehaviour:
   clipboardName: 
   started: 0
   seasonSetting: -1
+  DaylightNow: 1
   wallTool: 0
   spray: 0
   landTool: 0

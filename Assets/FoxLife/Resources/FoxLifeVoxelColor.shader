@@ -55,11 +55,12 @@ Shader "FoxLife/VoxelColor"
                 return o;
             }
 
+            float _FoxNightGlow; // 0 днём, 1 ночью: окна, фонари и кристаллы светятся (альфа цвета < 1)
             float4 _FoxDetail; // xy — центр подробной земли, z — радиус: там дальний вид не рисуется, w — радиус настоящих деревьев
 
             half4 frag (Varyings i) : SV_Target
             {
-                if (_LodClip > 0)
+                if (_LodClip > 0 && i.positionWS.y > -0.45)
                 {
                     float2 dd = i.positionWS.xz - _FoxDetail.xy;
                     float rr = _LodClip > 1.5 ? _FoxDetail.w : _FoxDetail.z; // 2 — дальний лес: свой радиус (там стоят настоящие деревья)
@@ -72,7 +73,9 @@ Shader "FoxLife/VoxelColor"
                 c = lerp(c, lum * half3(0.92, 0.85, 0.45) * 1.7, _FoxAutumn * grass * 0.3);
                 c *= lerp(half3(1, 1, 1), (half3)_FoxFoliageTint.rgb, grass);
                 c = FoxSeason(c, FoxSafeNormal(i.normalWS), 0, 0, 1);
-                return FoxShade(c, 1, _Glossiness, 0, i.positionWS, FoxSafeNormal(i.normalWS), i.positionCS, i.fogCoord);
+                half glow = saturate((1 - i.color.a) / 0.9);
+                half3 em = c * glow * (0.12 + _FoxNightGlow * 2.6);
+                return FoxShade(c, 1, _Glossiness, em, i.positionWS, FoxSafeNormal(i.normalWS), i.positionCS, i.fogCoord);
             }
             ENDHLSL
         }

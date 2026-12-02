@@ -212,6 +212,8 @@ namespace FoxLife
         public static readonly Vector2 SquareCenter = new Vector2(10f, -16f);
         public const float PlazaR = 6.5f;
         public const float SnowLine = 10.5f;
+        /// <summary>С какой высоты земля долины белая: на острове горы выше, поэтому снег долины поднят и её холмы зелёные.</summary>
+        public const float SnowPaint = 34f;
 
         // холмы вокруг долины (x, z, высота, радиус)
         static readonly Vector4[] Hills =

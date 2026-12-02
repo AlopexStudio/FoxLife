@@ -22,6 +22,8 @@ namespace FoxLife
             Application.Quit();
         }
 
+        static Vector2 Spot(string name) => Landmarks.Spots.TryGetValue(name, out var p) ? p : Island.CapitalC;
+
         IEnumerator IslandTour()
         {
             var g = Game.I;
@@ -37,8 +39,8 @@ namespace FoxLife
                 w.Set(WeatherKind.Clear); w.Snap();
                 var stops = new (string name, Vector2 p, float dist, float pitch, float yaw)[]
                 {
-                    ("60_island_top", new Vector2(Town.MinX + Town.W * 0.5f, Town.MinZ + Town.H * 0.5f), 3000f, 89f, 0f),
-                    ("60b_island_oblique", new Vector2(Town.MinX + Town.W * 0.5f, Town.MinZ + Town.H * 0.42f), 1500f, 50f, 0f),
+                    ("60_island_top", new Vector2(Town.MinX + Town.W * 0.5f, Town.MinZ + Town.H * 0.5f), 1500f, 89f, 0f),
+                    ("60b_island_oblique", new Vector2(Town.MinX + Town.W * 0.5f, Town.MinZ + Town.H * 0.40f), 1000f, 50f, 0f),
                     ("61_capital", Island.CapitalC, 120f, 50f, 15f),
                     ("62_lake", Island.LakeC, 150f, 48f, 0f),
                     ("63_frostpeak", Island.FrostC + new Vector2(0, -60f), 140f, 38f, 0f),
@@ -49,14 +51,43 @@ namespace FoxLife
                     ("68_sunshell", Island.SunC, 110f, 45f, 0f),
                     ("69_blossom", Island.BlossomC, 90f, 42f, 0f),
                     ("70_valley_edge", new Vector2(175f, 10f), 110f, 45f, 90f),
+                    ("71_square", Landmarks.Square, 55f, 30f, 200f),
+                    ("72_capital_far", Landmarks.Square + new Vector2(30f, -60f), 190f, 28f, 340f),
+                    ("73_harbor", Spot("гавань"), 80f, 30f, 180f),
+                    ("74_lighthouse", Spot("маяк"), 45f, 22f, 250f),
+                    ("75_stilts", Spot("сваи"), 60f, 30f, 270f),
+                    ("76_treehouses", Spot("корни"), 55f, 25f, 30f),
+                    ("77_mushrooms", Spot("рынок"), 55f, 32f, 0f),
+                    ("78_crystals", Spot("кристаллы"), 45f, 28f, 140f),
+                    ("79_observatory", Spot("обсерватория"), 60f, 25f, 160f),
+                    ("80_ruins", Spot("руины"), 45f, 30f, 200f),
+                    ("81_blossom_tree", Spot("сакура"), 55f, 22f, 60f),
+                    ("82_farm", Spot("ферма"), 70f, 30f, 200f),
+                    ("83_beach", Spot("пляж"), 60f, 30f, 0f),
+                    ("84_sky_islets", Island.M(0.12f, 0.22f), 170f, 12f, 320f),
+                    ("85_frost_village", Spot("приют"), 60f, 30f, 0f),
+                    ("87_meadow_life", new Vector2(240f, 60f), 45f, 24f, 60f),
+                    ("88_stone_circle", Spot("круг"), 40f, 26f, 30f),
+                    ("89_chapel", Spot("часовня"), 45f, 26f, 200f),
+                    ("90_wizard_tower", Spot("башня"), 60f, 20f, 120f),
+                    ("91_campsite", Spot("стоянка"), 30f, 30f, 0f),
+                    ("92_tram", new Vector2(205f, -90f), 60f, 30f, 300f),
+                    ("86_night_square", Landmarks.Square, 70f, 32f, 200f),
                 };
+                // постройки острова собираются по одной за кадр — ждём, пока все встанут
+                for (int i = 0; i < 400 && Landmarks.BuiltCount < Landmarks.PlannedCount; i++) yield return null;
+                log.WriteLine($"ОСТРОВ постройки: {Landmarks.BuiltCount} из {Landmarks.PlannedCount}, ориентиров {Landmarks.Spots.Count}");
                 foreach (var st in stops)
                 {
+                    if (st.name.StartsWith("86")) { g.minutes = (1 * 7 + 3) * 1440f + 21.6f * 60f; }
                     g.cam.Follow(null);
                     CameraRig.Overview = st.dist > CameraRig.MaxDist;
                     g.cam.target = new Vector3(st.p.x, 0, st.p.y); g.cam.dist = st.dist; g.cam.pitch = st.pitch; g.cam.yaw = st.yaw;
                     float t0 = Time.realtimeSinceStartup; int f0 = Time.frameCount;
-                    yield return new WaitForSecondsRealtime(4f);
+                    VoxelTerrain.MaxUpdateMs = VoxelTerrain.MaxFoliageMs = 0; float maxDt = 0;
+                    while (Time.realtimeSinceStartup - t0 < 5.5f) { yield return null; maxDt = Mathf.Max(maxDt, Time.unscaledDeltaTime); }
+                    log.WriteLine($"ОСТРОВ кадры: самый долгий {maxDt * 1000f:0} мс, земля {VoxelTerrain.MaxUpdateMs:0} мс, растения {VoxelTerrain.MaxFoliageMs:0} мс; {VoxelTerrain.SlowPage}; {VoxelTerrain.SlowFill}; {VoxelTerrain.SlowTile}");
+                    VoxelTerrain.SlowPageMs = VoxelTerrain.SlowFillMs = VoxelTerrain.SlowTileMs = 0;
                     float fps = (Time.frameCount - f0) / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0);
                     log.WriteLine($"ОСТРОВ {st.name}: зона {Island.ZoneNames[Island.ZoneAt(st.p.x, st.p.y)]}, высота {Town.Height(st.p.x, st.p.y):0.0} м, {g.house.terrain.Stats}, FPS при подгрузке {fps:0}");
                     yield return Shot(st.name);

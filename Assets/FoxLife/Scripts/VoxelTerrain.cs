@@ -48,6 +48,7 @@ namespace FoxLife
             if (key == lastKey && lastPage != null) return lastPage;
             if (!pages.TryGetValue(key, out var p))
             {
+                var pw = System.Diagnostics.Stopwatch.StartNew();
                 p = new Page();
                 int i0 = (i / Chunk) * Chunk, k0 = (k / Chunk) * Chunk;
                 float x0 = MinX + i0 * S, z0 = MinZ + k0 * S, span = Chunk * S;
@@ -77,6 +78,7 @@ namespace FoxLife
                                 p.zone[gx + gz * ZG] = (byte)Island.ZoneAt(x0 + gx * 2f, z0 + gz * 2f);
                 }
                 pages[key] = p;
+                if (pw.ElapsedMilliseconds > SlowPageMs) { SlowPageMs = pw.ElapsedMilliseconds; SlowPage = $"страница {MinX + i * S:0},{MinZ + k * S:0}: {pw.ElapsedMilliseconds} мс"; }
             }
             p.used = Time.unscaledTime;
             lastKey = key; lastPage = p;
@@ -89,12 +91,14 @@ namespace FoxLife
             var p = PageAt(i, k);
             if (!p.filled)
             {
+                var fw = System.Diagnostics.Stopwatch.StartNew();
                 p.filled = true;
                 int i0 = (i / Chunk) * Chunk, k0 = (k / Chunk) * Chunk;
                 for (int kk = 0; kk < Chunk; kk++)
                     for (int ii = 0; ii < Chunk; ii++)
                         if (i0 + ii < NX && k0 + kk < NZ) FillColumn(i0 + ii, k0 + kk);
                 lastKey = -1;
+                if (fw.ElapsedMilliseconds > SlowFillMs) { SlowFillMs = fw.ElapsedMilliseconds; SlowFill = $"заполнение {MinX + i * S:0},{MinZ + k * S:0}: {fw.ElapsedMilliseconds} мс"; }
             }
             return p;
         }
@@ -130,11 +134,11 @@ namespace FoxLife
         static readonly Color PlazaA = H("#E3D3BE"), PlazaB = H("#CDB3A0"), Gravel = H("#DCCFB8"), GravelB = H("#CFC0A6");
         static readonly Color WildPink = H("#F3A6C4"), WildYellow = H("#F6DC74"), WildWhite = H("#FFF8EE"), WildBlue = H("#A9C3F0"), Moss = H("#7DB466"), Sand = H("#E3D2A8");
         static readonly Color ForestA = H("#6FA457"), ForestB = H("#7AAE5E"), Needles = H("#8A7A55"), Fern = H("#5E9448");
-        static readonly Color RockA = H("#BDB8B4"), RockB = H("#A9A39E"), RockC = H("#C9C4BE"), SnowA = H("#F7F9FC"), SnowB = H("#E8EEF6");
+        static readonly Color RockA = H("#BDB8B4"), RockB = H("#A9A39E"), RockC = H("#C9C4BE"), SnowA = H("#F1F6FF"), SnowB = H("#DDE7F4");
         // остров: пляжи, поля, лаванда, светящийся мох, старый лес
         static readonly Color BeachA = H("#EEDFB8"), BeachB = H("#E3CF9F"), WheatA = H("#E8C25E"), WheatB = H("#D9AE47");
         static readonly Color LavA = H("#A68BD8"), LavB = H("#9478C6"), LavLeaf = H("#8FA67A");
-        static readonly Color GlowMossA = H("#5F8C78"), GlowMossB = H("#527E72"), GlowViolet = H("#9C7BD8"), GlowSpark = H("#8FE3D2");
+        static readonly Color GlowMossA = H("#74A884"), GlowMossB = H("#669A7C"), GlowViolet = H("#9C7BD8"), GlowSpark = H("#8FE3D2");
         static readonly Color ElderA = H("#5E8E4E"), ElderB = H("#4F7F45");
         static readonly Color SunPetal = H("#F4C430"), SunCore = H("#6B4A2A"), DirtA = H("#C9A97E"), RockWarm = H("#C7B09A");
 
@@ -264,7 +268,7 @@ namespace FoxLife
                 else if (road == 3) s = Surf.Gravel;
                 else if (Town.OnLotPath(wx, wz)) s = Surf.Path;
                 else if (tY < -0.3f || (bank && tY < 0.1f)) s = Surf.Sand;
-                else if (lotId >= 0 && tY > Town.SnowLine - 1.5f + (Mathf.PerlinNoise(wx * 0.15f, wz * 0.15f) - 0.5f) * 1.5f) s = Surf.Snow;   // площадка в горах — под снегом, как всё вокруг
+                else if (lotId >= 0 && tY > Town.SnowPaint - 1.5f + (Mathf.PerlinNoise(wx * 0.15f, wz * 0.15f) - 0.5f) * 1.5f) s = Surf.Snow;   // площадка в горах — под снегом, как всё вокруг
                 else if (lotId >= 0) s = Hash(x, 41, z) < Mathf.SmoothStep(0, 1, Town.ForestAmount(wx, wz)) ? Surf.Forest : Surf.Grass;
                 else if (Island.ValleyWeight(wx, wz) < 0.5f)
                 {
@@ -276,7 +280,7 @@ namespace FoxLife
                 {
                     // крутизна — по соседям (камень на обрывах)
                     float slope = Mathf.Abs(BaseH(x + 4, z) - BaseH(x - 4, z)) + Mathf.Abs(BaseH(x, z + 4) - BaseH(x, z - 4));
-                    float snow = Town.SnowLine + (Mathf.PerlinNoise(wx * 0.15f, wz * 0.15f) - 0.5f) * 1.5f;
+                    float snow = Town.SnowPaint + (Mathf.PerlinNoise(wx * 0.15f, wz * 0.15f) - 0.5f) * 1.5f;
                     if (tY > snow) s = Surf.Snow;
                     else if (slope > 2.4f && Town.MountainMask(wx, wz) > 0.2f) s = Surf.Rock;
                     else if (Hash(x, 41, z) < Mathf.SmoothStep(0, 1, Town.ForestAmount(wx, wz))) s = Surf.Forest;
@@ -320,6 +324,13 @@ namespace FoxLife
         static Surf IslandSurf(Zone zn, float wx, float wz, float tY, float slope, float hash, int x, int z, bool roadNear = false)
         {
             if (tY < -0.3f) return Surf.Sand;
+            if (zn == Zone.Capital && tY > 0.1f)
+            {
+                // столица: площадь и мощёные улицы
+                if (Landmarks.InPlaza(wx, wz)) return Surf.Plaza;
+                float sdc = Landmarks.StreetDist(wx, wz, 3f);
+                if (sdc < 2.4f) return sdc < 2f ? Surf.Road : Surf.Curb;
+            }
             if (roadNear && zn != Zone.Sea && zn != Zone.Lake)
             {
                 // дороги: грунтовые, у столицы — мощёные; ручьи — галька по берегам
@@ -352,7 +363,7 @@ namespace FoxLife
                 case Zone.Mosslight: return hash < 0.8f ? Surf.Glow : Surf.Forest;
                 case Zone.Elderwood: return hash < 0.75f ? Surf.Elder : Surf.Forest;
                 case Zone.Frostpeak: return tY > snow - 6f && hash < 0.35f ? Surf.Rock : hash < 0.55f ? Surf.Forest : Surf.Grass;
-                case Zone.Crystal: return hash < 0.4f ? Surf.Rock : Surf.Grass;
+                case Zone.Crystal: return hash < 0.22f ? Surf.Rock : hash < 0.3f ? Surf.Wild : Surf.Grass;
                 case Zone.Cape: return hash < 0.15f ? Surf.Rock : Surf.Grass;
             }
             float meadow = Mathf.PerlinNoise(wx * 0.11f + 40f, wz * 0.11f + 9f);
@@ -610,6 +621,8 @@ namespace FoxLife
             while (lod.MoveNext()) yield return null;
             foliage = gameObject.AddComponent<IslandFoliage>();
             foliage.Init(mat);
+            gameObject.AddComponent<Landmarks>().Init(mat);
+            gameObject.AddComponent<Fauna>().Init(mat);
             focus = new Vector3(Island.ValleyC.x, 0, Island.ValleyC.y);
             radius = 100f;
             int n = 0;
@@ -645,6 +658,22 @@ namespace FoxLife
             return wantedList;
         }
 
+        /// <summary>Готовит страницы куска и соседей (они нужны для стенок и теней в углах). false — время кадра вышло.</summary>
+        bool EnsurePages(int cx, int cz, System.Diagnostics.Stopwatch budget)
+        {
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    int i = cx + dx * Chunk, k = cz + dz * Chunk;
+                    if (i < 0 || k < 0 || i >= NX || k >= NZ) continue;
+                    int key = (i / Chunk) * 1024 + k / Chunk;
+                    if (pages.TryGetValue(key, out var pg) && pg.filled) continue;
+                    if (budget.ElapsedMilliseconds > 6) return false;
+                    Filled(i, k);
+                }
+            return budget.ElapsedMilliseconds <= 12;
+        }
+
         /// <summary>Расстояние от точки обзора до ближайшего края куска (метры).</summary>
         float ChunkDist(int cx, int cz)
         {
@@ -653,10 +682,43 @@ namespace FoxLife
             return Mathf.Sqrt(dx * dx + dz * dz);
         }
 
+        /// <summary>
+        /// Удалить объект вместе с его сетками. Сетки, созданные кодом (new Mesh), сами не удаляются вместе с объектом:
+        /// без этого при полётах по острову видеопамять росла до нехватки памяти и зависания компьютера.
+        /// Только для своих сеток (куски земли, плитки растений) — не для общих заготовок из кэша.
+        /// </summary>
+        public static void KillMeshes(GameObject go)
+        {
+            if (go == null) return;
+            foreach (var mf in go.GetComponentsInChildren<MeshFilter>(true)) if (mf.sharedMesh != null) Destroy(mf.sharedMesh);
+            Destroy(go);
+        }
+
+        void OnDestroy()
+        {
+            foreach (var c in chunks.Values) KillMeshes(c);
+            chunks.Clear();
+            if (lodRoot != null) KillMeshes(lodRoot.gameObject);
+            KillMeshes(brooks);
+            pages.Clear();
+        }
+
         /// <summary>Сколько метров вокруг камеры показывается подробная земля (дальше — упрощённый вид).</summary>
         public float DetailRadius => radius;
 
+        /// <summary>Самые долгие кадры подгрузки (мс) — для журнала автотеста.</summary>
+        public static float MaxUpdateMs, MaxFoliageMs;
+        public static long SlowPageMs, SlowFillMs, SlowTileMs; public static string SlowPage, SlowFill, SlowTile;
+        readonly System.Diagnostics.Stopwatch updWatch = new System.Diagnostics.Stopwatch();
+
         void Update()
+        {
+            updWatch.Restart();
+            UpdateStream();
+            MaxUpdateMs = Mathf.Max(MaxUpdateMs, (float)updWatch.Elapsed.TotalMilliseconds);
+        }
+
+        void UpdateStream()
         {
             if (!ready || deferMesh || Game.I == null || Game.I.cam == null) return;
             streamTimer -= Time.unscaledDeltaTime;
@@ -670,7 +732,7 @@ namespace FoxLife
                 // далёкие куски убираем
                 var gone = new List<Vector2Int>();
                 foreach (var kv in chunks) if (ChunkDist(kv.Key.x, kv.Key.y) > radius + 24f) gone.Add(kv.Key);
-                foreach (var k in gone) { if (chunks[k] != null) Destroy(chunks[k]); chunks.Remove(k); }
+                foreach (var k in gone) { KillMeshes(chunks[k]); chunks.Remove(k); }
                 Wanted();
             }
             // новые куски, ближние — первыми, пока в кадре есть ~10 мс (кадры не проседают)
@@ -678,6 +740,8 @@ namespace FoxLife
             foreach (var k in wantedList)
             {
                 if (chunks.ContainsKey(k)) continue;
+                // страницы заполняем по одной, пока есть время в кадре: иначе кусок со всеми соседями — это рывок
+                if (!EnsurePages(k.x, k.y, budget)) break;
                 MeshChunk(k.x, k.y, Mathf.Min(NX, k.x + Chunk), Mathf.Min(NZ, k.y + Chunk));
                 if (budget.ElapsedMilliseconds > 10) break;
             }
@@ -744,7 +808,7 @@ namespace FoxLife
         void MeshChunkNow(int x0, int z0, int x1, int z1)
         {
             var key = new Vector2Int(x0, z0);
-            if (chunks.TryGetValue(key, out var old) && old != null) Destroy(old);
+            if (chunks.TryGetValue(key, out var old) && old != null) KillMeshes(old);
             var go = MeshHeights(x0, z0, x1, z1);
             chunks[key] = go;
             if (go != null)
@@ -859,7 +923,12 @@ namespace FoxLife
                         for (int y = nTop; y < myTop; y++)
                         {
                             Color32 c = y < wt ? Vary(Sand, x, y, z, 0.03f) : ColorAt(x, y, z, t, s);
-                            if (myTop - nTop == 1) { aoBuf[0] = aoBuf[1] = aoBuf[2] = aoBuf[3] = 3; }
+                            if (myTop - nTop == 1)
+                            {
+                                aoBuf[0] = aoBuf[1] = aoBuf[2] = aoBuf[3] = 3;
+                                // боковинка ступеньки в тени: подсветим, чтобы пологий склон не расчерчивался тёмными линиями
+                                if (y >= wt) c = new Color32((byte)Mathf.Min(255, c.r * 1.3f), (byte)Mathf.Min(255, c.g * 1.3f), (byte)Mathf.Min(255, c.b * 1.3f), c.a);
+                            }
                             else FaceAo(nx, y, nz, f);
                             Quad(origin + (new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) + (Vector3)N[f] * 0.5f) * S, N[f], U[f], V[f], c, aoBuf);
                         }
@@ -924,7 +993,7 @@ namespace FoxLife
                                 v.Add(origin + (center + ((Vector3)U[f] * du[k] + (Vector3)V[f] * dv[k]) * (0.5f + Voxelizer.Inflate)) * s);
                                 n.Add(N[f]);
                                 float kk = AoK[ao[k]];
-                                col.Add(new Color32((byte)(bc.r * kk), (byte)(bc.g * kk), (byte)(bc.b * kk), 255));
+                                col.Add(new Color32((byte)(bc.r * kk), (byte)(bc.g * kk), (byte)(bc.b * kk), bc.a)); // альфа — свечение ночью
                             }
                             if (ao[0] + ao[2] < ao[1] + ao[3]) { t.Add(i0 + 1); t.Add(i0 + 2); t.Add(i0 + 3); t.Add(i0 + 1); t.Add(i0 + 3); t.Add(i0); }
                             else { t.Add(i0); t.Add(i0 + 1); t.Add(i0 + 2); t.Add(i0); t.Add(i0 + 2); t.Add(i0 + 3); }

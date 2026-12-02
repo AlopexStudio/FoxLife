@@ -13,6 +13,7 @@ namespace FoxLife
         const float LodStep = 4f;
         const int LodTile = 64; // клеток упрощённой сетки в одной плитке (256 м)
         Material lodMat;
+        GameObject brooks;
         Transform lodRoot;
 
         static readonly Color SeaShallow = H("#7CC4E4"), SeaDeep = H("#3E86C2");
@@ -33,8 +34,8 @@ namespace FoxLife
                 case Surf.Dirt: return DirtA;
                 case Surf.Pebble: return Gravel;
                 case Surf.Lavender: return Color.Lerp(LavA, LavLeaf, 0.3f);
-                case Surf.Blossom: return Color.Lerp(GrassC, Pink, 0.45f);
-                case Surf.Glow: return Color.Lerp(GlowMossA, GlowViolet, 0.35f);
+                case Surf.Blossom: return Color.Lerp(GrassC, Pink, 0.28f);
+                case Surf.Glow: return Color.Lerp(Color.Lerp(GlowMossA, GrassA, 0.35f), GlowViolet, 0.12f);
                 case Surf.Elder: return ElderA;
                 case Surf.Wild: return Color.Lerp(GrassA, WildYellow, 0.15f);
                 case Surf.Road: case Surf.Plaza: case Surf.Curb: return RoadA;
@@ -50,7 +51,7 @@ namespace FoxLife
             if (Island.ValleyWeight(x, z) >= 0.5f)
             {
                 if (Town.StreetKind(x, z) == 1) return Surf.Road;
-                if (h > Town.SnowLine) return Surf.Snow;
+                if (h > Town.SnowPaint) return Surf.Snow;
                 if (slope > 2.4f && Town.MountainMask(x, z) > 0.2f) return Surf.Rock;
                 if (Town.ForestAmount(x, z) > 0.5f) return Surf.Forest;
                 return Surf.Grass;
@@ -119,7 +120,7 @@ namespace FoxLife
             var mesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
             mesh.SetVertices(v); mesh.SetColors(c); mesh.SetTriangles(t, 0);
             mesh.RecalculateNormals(); mesh.RecalculateBounds();
-            var go = new GameObject("ручьи");
+            var go = brooks = new GameObject("ручьи");
             go.transform.SetParent(transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
@@ -156,7 +157,7 @@ namespace FoxLife
                             float x = MinX + i * LodStep, z = MinZ + k * LodStep, h = hgt[i, k];
                             float hl = hgt[Mathf.Max(0, i - 1), k], hr = hgt[Mathf.Min(nx - 1, i + 1), k], hd = hgt[i, Mathf.Max(0, k - 1)], hu = hgt[i, Mathf.Min(nz - 1, k + 1)];
                             bool water = h < WaterY - 0.05f;
-                            float y = water ? WaterY - 0.06f : h - 0.6f;
+                            float y = water ? WaterY - 0.3f : h - 0.6f; // вода ниже −0,45: её шейдер не вырезает
                             v.Add(new Vector3(x, y, z));
                             n.Add(water ? Vector3.up : new Vector3(hl - hr, 2f * LodStep, hd - hu).normalized);
                             Color col = water ? Color.Lerp(SeaShallow, SeaDeep, Mathf.Clamp01((WaterY - h) / 1.6f))
@@ -173,6 +174,7 @@ namespace FoxLife
                     var mesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
                     mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetColors(c); mesh.SetTriangles(t, 0);
                     mesh.RecalculateBounds();
+                    mesh.UploadMeshData(true);
                     var go = new GameObject("дальний вид");
                     go.transform.SetParent(lodRoot, false);
                     go.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -185,7 +187,7 @@ namespace FoxLife
             BuildBrooks();
             // море до горизонта вокруг острова
             const float far = 6000f;
-            float x0 = MinX, z0 = MinZ, x1 = MinX + SizeX, z1 = MinZ + SizeZ, y0 = WaterY - 0.06f;
+            float x0 = MinX, z0 = MinZ, x1 = MinX + SizeX, z1 = MinZ + SizeZ, y0 = WaterY - 0.3f;
             var rects = new[] { new Rect(x0 - far, z0 - far, SizeX + far * 2, far), new Rect(x0 - far, z1, SizeX + far * 2, far),
                 new Rect(x0 - far, z0, far, SizeZ), new Rect(x1, z0, far, SizeZ) };
             v.Clear(); n.Clear(); c.Clear(); t.Clear();
