@@ -8,22 +8,114 @@ namespace FoxLife
     /// Долина с улицами и участками, пригорки, горы со снежными вершинами и скалами, лес, ручей и пруд.
     /// Цвет каждого воксела считается на лету (трава, земля, камень, снег), затенение углов — в вершинах.
     /// </summary>
-    public class VoxelTerrain : MonoBehaviour
+    public partial class VoxelTerrain : MonoBehaviour
     {
         public const float S = 0.25f;
         const float MinX = Town.MinX, MinZ = Town.MinZ, SizeX = Town.W, SizeZ = Town.H, MinY = -2f;
-        const int NY = 80;
+        const int NY = 240;
         const float WaterY = -0.25f;
         int NX, NZ;
-        short[,] top;        // число занятых вокселов в столбике (верх = MinY + top * S)
-        byte[,] surf;        // вид поверхности
-        float[,] offset;     // правки рельефа игроком (метры), поверх природной формы
-        float[,] baseH;      // форма земли города (считается один раз)
 
-        float BaseH(int x, int z) => baseH[Mathf.Clamp(x, 0, NX - 1), Mathf.Clamp(z, 0, NZ - 1)];
+        // ---------- страницы: земля хранится кусками 64×64 столбика и создаётся по требованию ----------
+        // Остров огромный (10 000 × 6 400 столбиков): целиком в памяти он не держится. Страница появляется,
+        // когда к ней обращаются (рядом камера, лисичка, сетка проходимости), а неправленые страницы вдали
+        // выгружаются — их всегда можно посчитать заново. Правки игрока (offset, paint) хранятся постоянно.
+        class Page
+        {
+            public readonly short[] top = new short[Chunk * Chunk];   // число занятых вокселов в столбике (верх = MinY + top * S)
+            public readonly byte[] surf = new byte[Chunk * Chunk];    // вид поверхности
+            public readonly float[] baseH = new float[Chunk * Chunk]; // природная форма земли
+            public float[] offset;                                     // правки рельефа игроком (метры)
+            public byte[] paint;                                       // покраска (дороги, тропинки…)
+            public bool filled;
+            public float used;
+            public bool nearValley;                                    // задевает долину: там всё считается точно
+            public readonly byte[] zone = new byte[ZG * ZG];           // зона острова на сетке 2 м (дорого считать на каждый столбик)
+            public bool Edited => offset != null || paint != null;
+        }
+
+        const int ZG = 9; // 8 клеток по 2 м + край
+
+        readonly Dictionary<int, Page> pages = new Dictionary<int, Page>();
+        Page lastPage; int lastKey = -1;
+
+        static int PIdx(int i, int k) => (i & (Chunk - 1)) + (k & (Chunk - 1)) * Chunk;
+
+        Page PageAt(int i, int k)
+        {
+            int key = (i / Chunk) * 1024 + k / Chunk;
+            if (key == lastKey && lastPage != null) return lastPage;
+            if (!pages.TryGetValue(key, out var p))
+            {
+                p = new Page();
+                int i0 = (i / Chunk) * Chunk, k0 = (k / Chunk) * Chunk;
+                float x0 = MinX + i0 * S, z0 = MinZ + k0 * S, span = Chunk * S;
+                p.nearValley = Island.ValleyWeight(Mathf.Clamp(Island.ValleyC.x, x0, x0 + span), Mathf.Clamp(Island.ValleyC.y, z0, z0 + span)) > 0f
+                    || Island.ValleyWeight(x0 + span * 0.5f, z0 + span * 0.5f) > 0f || NearValleyRect(x0, z0, span);
+                {
+                    // по сетке 1 м и плавно между узлами: рельеф мягкий (участки и дороги ровные), а считать в 16 раз быстрее
+                    const int G = 17;
+                    var grid = new float[G * G];
+                    for (int gz = 0; gz < G; gz++)
+                        for (int gx = 0; gx < G; gx++)
+                            grid[gx + gz * G] = Height(x0 + gx, z0 + gz);
+                    for (int kk = 0; kk < Chunk; kk++)
+                    {
+                        float fz = (kk + 0.5f) * S; int gz = Mathf.Min(G - 2, (int)fz); float tz = fz - gz;
+                        for (int ii = 0; ii < Chunk; ii++)
+                        {
+                            float fx = (ii + 0.5f) * S; int gx = Mathf.Min(G - 2, (int)fx); float tx = fx - gx;
+                            float a = grid[gx + gz * G], bb = grid[gx + 1 + gz * G], c = grid[gx + (gz + 1) * G], d = grid[gx + 1 + (gz + 1) * G];
+                            p.baseH[ii + kk * Chunk] = Mathf.Lerp(Mathf.Lerp(a, bb, tx), Mathf.Lerp(c, d, tx), tz);
+                        }
+                    }
+                    if (!p.nearValley)
+                        for (int gz = 0; gz < ZG; gz++)
+                            for (int gx = 0; gx < ZG; gx++)
+                                p.zone[gx + gz * ZG] = (byte)Island.ZoneAt(x0 + gx * 2f, z0 + gz * 2f);
+                }
+                pages[key] = p;
+            }
+            p.used = Time.unscaledTime;
+            lastKey = key; lastPage = p;
+            return p;
+        }
+
+        /// <summary>Страница с посчитанными столбиками (верх и вид поверхности).</summary>
+        Page Filled(int i, int k)
+        {
+            var p = PageAt(i, k);
+            if (!p.filled)
+            {
+                p.filled = true;
+                int i0 = (i / Chunk) * Chunk, k0 = (k / Chunk) * Chunk;
+                for (int kk = 0; kk < Chunk; kk++)
+                    for (int ii = 0; ii < Chunk; ii++)
+                        if (i0 + ii < NX && k0 + kk < NZ) FillColumn(i0 + ii, k0 + kk);
+                lastKey = -1;
+            }
+            return p;
+        }
+
+        /// <summary>Страница задевает прямоугольник долины с запасом (там улицы, участки, ручей, переход к острову).</summary>
+        static bool NearValleyRect(float x0, float z0, float span)
+        {
+            const float pad = 64f;
+            return x0 + span > Town.VMinX - pad && x0 < Town.VMinX + Town.VW + pad && z0 + span > Town.VMinZ - pad && z0 < Town.VMinZ + Town.VH + pad;
+        }
+
+        int CI(int i) => i < 0 ? 0 : i >= NX ? NX - 1 : i;
+        int CK(int k) => k < 0 ? 0 : k >= NZ ? NZ - 1 : k;
+        float BaseH(int x, int z) { x = CI(x); z = CK(z); return PageAt(x, z).baseH[PIdx(x, z)]; }
+        float Off(int i, int k) { var o = PageAt(i, k).offset; return o != null ? o[PIdx(i, k)] : 0f; }
+        byte Pnt(int i, int k) { var o = PageAt(i, k).paint; return o != null ? o[PIdx(i, k)] : (byte)0; }
+        void SetOff(int i, int k, float v) { var p = PageAt(i, k); if (p.offset == null) { if (v == 0f) return; p.offset = new float[Chunk * Chunk]; } p.offset[PIdx(i, k)] = v; }
+        void SetPnt(int i, int k, byte v) { var p = PageAt(i, k); if (p.paint == null) { if (v == 0) return; p.paint = new byte[Chunk * Chunk]; } p.paint[PIdx(i, k)] = v; }
+        int TopV(int i, int k) => Filled(i, k).top[PIdx(i, k)];
+        Surf SurfV(int i, int k) => (Surf)Filled(i, k).surf[PIdx(i, k)];
         Material mat;
 
-        enum Surf : byte { Grass, Road, Curb, Gravel, Path, Sand, Plaza, Forest, Rock, Snow, Wild, Meadow, PathX }
+        enum Surf : byte { Grass, Road, Curb, Gravel, Path, Sand, Plaza, Forest, Rock, Snow, Wild, Meadow, PathX, Field, Lavender, Blossom, Glow, Elder, Beach }
 
         static Color H(string hex) { ColorUtility.TryParseHtmlString(hex, out var c); return c; }
         static readonly Color GrassA = H("#9ACB7C"), GrassB = H("#8BC071"), GrassC = H("#A9D488");
@@ -37,6 +129,11 @@ namespace FoxLife
         static readonly Color WildPink = H("#F3A6C4"), WildYellow = H("#F6DC74"), WildWhite = H("#FFF8EE"), WildBlue = H("#A9C3F0"), Moss = H("#7DB466"), Sand = H("#E3D2A8");
         static readonly Color ForestA = H("#6FA457"), ForestB = H("#7AAE5E"), Needles = H("#8A7A55"), Fern = H("#5E9448");
         static readonly Color RockA = H("#BDB8B4"), RockB = H("#A9A39E"), RockC = H("#C9C4BE"), SnowA = H("#F7F9FC"), SnowB = H("#E8EEF6");
+        // остров: пляжи, поля, лаванда, светящийся мох, старый лес
+        static readonly Color BeachA = H("#EEDFB8"), BeachB = H("#E3CF9F"), WheatA = H("#E8C25E"), WheatB = H("#D9AE47");
+        static readonly Color LavA = H("#A68BD8"), LavB = H("#9478C6"), LavLeaf = H("#8FA67A");
+        static readonly Color GlowMossA = H("#5F8C78"), GlowMossB = H("#527E72"), GlowViolet = H("#9C7BD8"), GlowSpark = H("#8FE3D2");
+        static readonly Color ElderA = H("#5E8E4E"), ElderB = H("#4F7F45");
 
         public static float Hash(int x, int y, int z)
         {
@@ -83,7 +180,6 @@ namespace FoxLife
         // ---------- клетки под домами ----------
 
         float[,] houseFloor;   // высота пола первого этажа в клетке города (NaN — нет комнаты)
-        readonly Dictionary<Vector2Int, GameObject> chunks = new Dictionary<Vector2Int, GameObject>();
         const int Chunk = 64;
 
         bool InHouse(float x, float z, out float floor)
@@ -116,7 +212,7 @@ namespace FoxLife
                     float old = houseFloor[ix, iz];
                     if ((float.IsNaN(v) && float.IsNaN(old)) || v == old) continue;
                     houseFloor[ix, iz] = v;
-                    if (top == null) continue;
+                    if (!ready) continue;
                     int vx0 = Mathf.RoundToInt((x - MinX) / S), vz0 = Mathf.RoundToInt((z - MinZ) / S);
                     for (int i = vx0; i < vx0 + n; i++)
                         for (int k = vz0; k < vz0 + n; k++)
@@ -137,11 +233,21 @@ namespace FoxLife
             float wx = MinX + (x + 0.5f) * S, wz = MinZ + (z + 0.5f) * S;
             float h;
             bool house = InHouse(wx, wz, out float floor);
-            h = house ? floor - 0.25f : baseH[x, z] + offset[x, z];
+            h = house ? floor - 0.25f : BaseH(x, z) + Off(x, z);
             int t = Mathf.Clamp(Mathf.RoundToInt((h - MinY) / S), 1, NY - 1);
-            top[x, z] = (short)t;
+            var page = PageAt(x, z);
+            int pi = PIdx(x, z);
+            page.top[pi] = (short)t;
             Surf s = Surf.Grass;
-            if (!house)
+            if (!house && !page.nearValley)
+            {
+                float tY0 = MinY + t * S;
+                float slope0 = Mathf.Abs(BaseH(x + 4, z) - BaseH(x - 4, z)) + Mathf.Abs(BaseH(x, z + 4) - BaseH(x, z - 4));
+                int lx = (x & (Chunk - 1)) >> 3, lz = (z & (Chunk - 1)) >> 3;
+                page = PageAt(x, z);
+                s = IslandSurf((Zone)page.zone[lx + lz * ZG], wx, wz, tY0, slope0, Hash(x, 41, z), x, z);
+            }
+            else if (!house)
             {
                 int road = Town.StreetKind(wx, wz);
                 int lotId = Town.LotIdAt(wx, wz);
@@ -157,6 +263,12 @@ namespace FoxLife
                 else if (tY < -0.3f || (bank && tY < 0.1f)) s = Surf.Sand;
                 else if (lotId >= 0 && tY > Town.SnowLine - 1.5f + (Mathf.PerlinNoise(wx * 0.15f, wz * 0.15f) - 0.5f) * 1.5f) s = Surf.Snow;   // площадка в горах — под снегом, как всё вокруг
                 else if (lotId >= 0) s = Hash(x, 41, z) < Mathf.SmoothStep(0, 1, Town.ForestAmount(wx, wz)) ? Surf.Forest : Surf.Grass;
+                else if (Island.ValleyWeight(wx, wz) < 0.5f)
+                {
+                    // остров: вид земли по зоне
+                    float slope = Mathf.Abs(BaseH(x + 4, z) - BaseH(x - 4, z)) + Mathf.Abs(BaseH(x, z + 4) - BaseH(x, z - 4));
+                    s = IslandSurf(Island.ZoneAt(wx, wz), wx, wz, tY, slope, Hash(x, 41, z), x, z);
+                }
                 else
                 {
                     // крутизна — по соседям (камень на обрывах)
@@ -172,9 +284,10 @@ namespace FoxLife
                     }
                 }
             }
-            if (!house && paint != null && paint[x, z] != 0)
+            byte pv = Pnt(x, z);
+            if (!house && pv != 0)
             {
-                switch ((Paint)paint[x, z])
+                switch ((Paint)pv)
                 {
                     case Paint.Road: s = Surf.Road; break;
                     case Paint.Stones: s = Surf.Path; break;
@@ -190,10 +303,44 @@ namespace FoxLife
                 }
             }
             // у нарисованной дороги (и у старой, рядом с которой рисовали) — бортик по краю
-            if (!house && paint != null && s == Surf.Road && (paint[x, z] != 0 || NearPaint(x, z)))
+            if (!house && s == Surf.Road && (pv != 0 || NearPaint(x, z)))
                 for (int f = 2; f < 6; f++)
                     if (!RoadCol(x + N[f].x, z + N[f].z)) { s = Surf.Curb; break; }
-            surf[x, z] = (byte)s;
+            page = PageAt(x, z);
+            page.surf[pi] = (byte)s;
+        }
+
+        /// <summary>
+        /// Вид земли на острове по зоне: пляжи, снег и скалы в горах, поля пшеницы и лаванды, лепестки на Цветущих
+        /// холмах, светящийся мох Мшистого леса, лесная подстилка Старолесья, луга с цветами — всё остальное.
+        /// </summary>
+        static Surf IslandSurf(Zone zn, float wx, float wz, float tY, float slope, float hash, int x, int z)
+        {
+            if (tY < -0.3f) return Surf.Sand;
+            float snow = Island.SnowLine + (Mathf.PerlinNoise(wx * 0.05f, wz * 0.05f) - 0.5f) * 5f;
+            if (tY > snow) return Surf.Snow;
+            if (slope > 3.4f || slope > 2.2f && (zn == Zone.Frostpeak || zn == Zone.Crystal || zn == Zone.Cape)) return Surf.Rock;
+            if (tY < 0.15f && Island.RiverDist(wx, wz) < 9f) return Surf.Sand;
+            if (zn == Zone.Coast || zn == Zone.Sunshell || zn == Zone.Sea) return tY < 1.4f || zn == Zone.Sunshell && tY < 2.4f ? Surf.Beach : Surf.Grass;
+            if (zn == Zone.Lake) return tY < 0.2f ? Surf.Sand : Surf.Grass;
+            switch (zn)
+            {
+                case Zone.Fields:
+                {
+                    // поля полосами: пшеница, лаванда; между ними — травяные межи
+                    float cell = Mathf.PerlinNoise(Mathf.Floor(wx / 24f) * 0.7f + 3f, Mathf.Floor(wz / 18f) * 0.7f + 5f);
+                    if (Mathf.Repeat(wx, 24f) < 1f || Mathf.Repeat(wz, 18f) < 1f) return Surf.Grass;
+                    return cell > 0.62f ? Surf.Lavender : cell > 0.25f ? Surf.Field : Surf.Meadow;
+                }
+                case Zone.Blossom: return hash < 0.28f ? Surf.Blossom : Surf.Grass;
+                case Zone.Mosslight: return hash < 0.8f ? Surf.Glow : Surf.Forest;
+                case Zone.Elderwood: return hash < 0.75f ? Surf.Elder : Surf.Forest;
+                case Zone.Frostpeak: return tY > snow - 6f && hash < 0.35f ? Surf.Rock : hash < 0.55f ? Surf.Forest : Surf.Grass;
+                case Zone.Crystal: return hash < 0.4f ? Surf.Rock : Surf.Grass;
+                case Zone.Cape: return hash < 0.15f ? Surf.Rock : Surf.Grass;
+            }
+            float meadow = Mathf.PerlinNoise(wx * 0.11f + 40f, wz * 0.11f + 9f);
+            return meadow > 0.58f && Hash(x, 77, z) < (meadow - 0.58f) * 0.5f ? Surf.Wild : Surf.Grass;
         }
 
         bool NearPaint(int x, int z)
@@ -201,7 +348,7 @@ namespace FoxLife
             for (int f = 2; f < 6; f++)
             {
                 int i = x + N[f].x, k = z + N[f].z;
-                if (i >= 0 && k >= 0 && i < NX && k < NZ && paint[i, k] != 0) return true;
+                if (i >= 0 && k >= 0 && i < NX && k < NZ && Pnt(i, k) != 0) return true;
             }
             return false;
         }
@@ -209,7 +356,8 @@ namespace FoxLife
         bool RoadCol(int i, int k)
         {
             if (i < 0 || k < 0 || i >= NX || k >= NZ) return true;
-            if (paint[i, k] != 0) return paint[i, k] == (byte)Paint.Road;
+            byte pv = Pnt(i, k);
+            if (pv != 0) return pv == (byte)Paint.Road;
             float wx = MinX + (i + 0.5f) * S, wz = MinZ + (k + 0.5f) * S;
             if (InHouse(wx, wz)) return true;
             int lot = Town.LotIdAt(wx, wz);
@@ -232,10 +380,10 @@ namespace FoxLife
         {
             if (undoLog == null) return;
             int idx = i * NZ + k;
-            if (!undoLog.ContainsKey(idx)) undoLog[idx] = new Vector2(offset[i, k], paint[i, k]);
+            if (!undoLog.ContainsKey(idx)) undoLog[idx] = new Vector2(Off(i, k), Pnt(i, k));
         }
 
-        public Vector2 ColumnState(int idx) => new Vector2(offset[idx / NZ, idx % NZ], paint[idx / NZ, idx % NZ]);
+        public Vector2 ColumnState(int idx) => new Vector2(Off(idx / NZ, idx % NZ), Pnt(idx / NZ, idx % NZ));
 
         /// <summary>Вернуть столбикам состояние; возвращает затронутый прямоугольник (в клетках мира).</summary>
         public RectInt SetColumns(List<(int idx, Vector2 state)> cols)
@@ -244,8 +392,8 @@ namespace FoxLife
             foreach (var (idx, st) in cols)
             {
                 int i = idx / NZ, k = idx % NZ;
-                offset[i, k] = st.x;
-                paint[i, k] = (byte)Mathf.RoundToInt(st.y);
+                SetOff(i, k, st.x);
+                SetPnt(i, k, (byte)Mathf.RoundToInt(st.y));
                 i0 = Mathf.Min(i0, i); i1 = Mathf.Max(i1, i); k0 = Mathf.Min(k0, k); k1 = Mathf.Max(k1, k);
             }
             if (i0 > i1) return new RectInt(0, 0, 0, 0);
@@ -271,7 +419,7 @@ namespace FoxLife
         internal Paint PaintAt(float wx, float wz)
         {
             int i = Mathf.FloorToInt((wx - MinX) / S), k = Mathf.FloorToInt((wz - MinZ) / S);
-            return paint != null && i >= 0 && k >= 0 && i < NX && k < NZ ? (Paint)paint[i, k] : Paint.None;
+            return i >= 0 && k >= 0 && i < NX && k < NZ ? (Paint)Pnt(i, k) : Paint.None;
         }
 
         /// <summary>Кисть покраски: края кисти чуть рваные, чтобы дорожки не выглядели нарисованными по линейке.</summary>
@@ -296,12 +444,13 @@ namespace FoxLife
                     float d = q.magnitude;
                     if (d > radius - (v == Paint.Road || paving || v == Paint.None ? 0f : Hash(i, 61, k) * 0.35f) || InHouse(wx, wz)) continue;
                     if (paving && IsWaterColumn(i, k) || allow != null && !allow(wx, wz)) continue;
-                    if (v == Paint.None && paint[i, k] != (byte)Paint.Stones && paint[i, k] != (byte)Paint.StonesX) continue;
+                    byte cur = Pnt(i, k);
+                    if (v == Paint.None && cur != (byte)Paint.Stones && cur != (byte)Paint.StonesX) continue;
                     // спрей: редкие точки, гуще к середине — мягкий переход (как опушка между газоном и подлеском)
                     if (spray && Random.value > 0.18f * (1f - d / radius) + 0.02f) continue;
-                    if (paint[i, k] == (byte)v) continue;
+                    if (cur == (byte)v) continue;
                     LogColumn(i, k);
-                    paint[i, k] = (byte)v;
+                    SetPnt(i, k, (byte)v);
                     FillColumn(i, k);
                     changed = true;
                 }
@@ -316,32 +465,39 @@ namespace FoxLife
             return true;
         }
 
+        /// <summary>Покраска для сохранения: (столбик x, столбик z, вид) — только правленые страницы.</summary>
         public List<Vector3> PaintData()
         {
             var l = new List<Vector3>();
-            if (paint == null) return l;
-            for (int i = 0; i < NX; i++)
-                for (int k = 0; k < NZ; k++)
-                    if (paint[i, k] != 0) l.Add(new Vector3(i, k, paint[i, k]));
+            foreach (var kv in pages)
+            {
+                if (kv.Value.paint == null) continue;
+                int i0 = (kv.Key / 1024) * Chunk, k0 = (kv.Key % 1024) * Chunk;
+                for (int j = 0; j < Chunk * Chunk; j++)
+                    if (kv.Value.paint[j] != 0) l.Add(new Vector3(i0 + (j & (Chunk - 1)), k0 + j / Chunk, kv.Value.paint[j]));
+            }
             return l;
         }
 
-        public void LoadPaint(List<Vector3> data)
+        /// <summary>Загрузить покраску; shift — сдвиг индексов у сохранений из прежнего, маленького мира.</summary>
+        public void LoadPaint(List<Vector3> data, Vector2Int shift = default)
         {
-            bool any = data != null && data.Count > 0;
-            if (!any) foreach (var b in paint) if (b != 0) { any = true; break; }
-            if (!any) return;
-            System.Array.Clear(paint, 0, paint.Length);
+            foreach (var pg in pages.Values) pg.paint = null;
             if (data != null)
                 foreach (var d in data)
                 {
-                    int i = (int)d.x, k = (int)d.y;
-                    if (i >= 0 && k >= 0 && i < NX && k < NZ) paint[i, k] = (byte)Mathf.Clamp((int)d.z, 0, 6);
+                    int i = (int)d.x + shift.x, k = (int)d.y + shift.y;
+                    if (i >= 0 && k >= 0 && i < NX && k < NZ) SetPnt(i, k, (byte)Mathf.Clamp((int)d.z, 0, 6));
                 }
-            for (int x = 0; x < NX; x++) for (int z = 0; z < NZ; z++) FillColumn(x, z);
-            for (int cx = 0; cx < NX; cx += Chunk)
-                for (int cz = 0; cz < NZ; cz += Chunk)
-                    Remesh(cx, cz);
+            Invalidate();
+        }
+
+        /// <summary>Все страницы посчитать заново (после загрузки правок): столбики — при следующем обращении.</summary>
+        void Invalidate()
+        {
+            foreach (var pg in pages.Values) pg.filled = false;
+            var keys = new List<Vector2Int>(chunks.Keys);
+            foreach (var k in keys) Remesh(k.x, k.y);
         }
 
         /// <summary>Цвет воксела: верх — по виду поверхности, ниже — земля, ещё ниже — камень.</summary>
@@ -368,6 +524,17 @@ namespace FoxLife
                         return Vary(hsh > 0.9f ? Needles : hsh > 0.8f ? Fern : Mathf.PerlinNoise(wx * 0.3f, wz * 0.3f) > 0.5f ? ForestA : ForestB, x, y, z, 0.03f);
                     }
                     case Surf.Wild: return Color.Lerp(Pick(x, 78, z, WildPink, WildYellow, WildWhite, WildBlue), GrassA, 0.35f);
+                    case Surf.Beach: return Vary(Hash(x, 9, z) > 0.85f ? BeachB : BeachA, x, y, z, 0.025f);
+                    case Surf.Field: return Vary(((z >> 1) & 1) == 0 ? WheatA : WheatB, x, y, z, 0.035f);
+                    case Surf.Lavender: return (x >> 1) % 3 == 2 ? Vary(LavLeaf, x, y, z, 0.03f) : Vary(Hash(x, 5, z) > 0.5f ? LavA : LavB, x, y, z, 0.03f);
+                    case Surf.Blossom: return Hash(x, 12, z) < 0.45f ? Vary(Hash(x, 13, z) > 0.5f ? Pink : WildPink, x, y, z, 0.03f) : Vary(GrassC, x, y, z);
+                    case Surf.Glow:
+                    {
+                        float hg = Hash(x, 14, z);
+                        return hg > 0.93f ? Vary(GlowSpark, x, y, z, 0.03f) : hg > 0.86f ? Vary(GlowViolet, x, y, z, 0.03f) : Vary(Mathf.PerlinNoise(wx * 0.2f, wz * 0.2f) > 0.5f ? GlowMossA : GlowMossB, x, y, z, 0.03f);
+                    }
+                    case Surf.Elder: return Vary(Hash(x, 15, z) > 0.85f ? Moss : Mathf.PerlinNoise(wx * 0.25f, wz * 0.25f) > 0.5f ? ElderA : ElderB, x, y, z, 0.03f);
+                    case Surf.Meadow: return Vary(Hash(x, 16, z) > 0.9f ? WildYellow : GrassC, x, y, z);
                     default:
                     {
                         float patch = Mathf.PerlinNoise(wx * 0.25f, wz * 0.25f);
@@ -382,48 +549,130 @@ namespace FoxLife
         public float HeightAt(float x, float z)
         {
             int i = Mathf.Clamp(Mathf.FloorToInt((x - MinX) / S), 0, NX - 1), k = Mathf.Clamp(Mathf.FloorToInt((z - MinZ) / S), 0, NZ - 1);
-            return MinY + top[i, k] * S;
+            return MinY + TopV(i, k) * S;
         }
 
         public void Build() { var e = BuildAsync(); while (e.MoveNext()) { } }
 
-        /// <summary>Постройка по частям: между частями кадр успевает нарисовать экран загрузки.</summary>
+        /// <summary>Растения острова (плитками вокруг камеры).</summary>
+        public IslandFoliage foliage;
+
+        /// <summary>Сколько страниц земли и кусков сейчас в памяти (для журнала автотеста).</summary>
+        public string Stats => $"страниц {pages.Count}, кусков {chunks.Count}, радиус {radius:0} м, растений {(foliage != null ? foliage.TileCount : 0)} плиток, кусок в среднем {(meshCount > 0 ? meshWatch.ElapsedMilliseconds / (float)meshCount : 0):0} мс";
+
+        /// <summary>Земля готова: страницы можно считать, куски — строить.</summary>
+        bool ready;
+
+        /// <summary>
+        /// Подготовка: размеры, материал, дальний вид всего острова и куски вокруг стартовой точки (долины).
+        /// Остальные куски строятся по ходу игры вокруг камеры (<see cref="Update"/>).
+        /// </summary>
         public System.Collections.IEnumerator BuildAsync()
         {
             NX = Mathf.RoundToInt(SizeX / S);
             NZ = Mathf.RoundToInt(SizeZ / S);
-            top = new short[NX, NZ];
-            surf = new byte[NX, NZ];
-            paint = new byte[NX, NZ];
-            offset = new float[NX, NZ];
-            baseH = new float[NX, NZ];
-            for (int x = 0; x < NX; x++)
-            {
-                for (int z = 0; z < NZ; z++)
-                    baseH[x, z] = Height(MinX + (x + 0.5f) * S, MinZ + (z + 0.5f) * S);
-                if (x % 24 == 0) yield return null;
-            }
             mat = new Material(Shader.Find("FoxLife/VoxelColor"));
-            for (int x = 0; x < NX; x++)
+            ready = true;
+            var lod = BuildLodAsync();
+            while (lod.MoveNext()) yield return null;
+            foliage = gameObject.AddComponent<IslandFoliage>();
+            foliage.Init(mat);
+            focus = new Vector3(Island.ValleyC.x, 0, Island.ValleyC.y);
+            radius = 100f;
+            int n = 0;
+            foreach (var key in Wanted())
             {
-                for (int z = 0; z < NZ; z++)
-                    FillColumn(x, z);
-                if (x % 48 == 0) yield return null;
+                Remesh(key.x, key.y);
+                if (++n % 24 == 0) yield return null;
             }
-            for (int cx = 0; cx < NX; cx += Chunk)
-                for (int cz = 0; cz < NZ; cz += Chunk)
-                    Remesh(cx, cz);
             Flowers();
         }
 
-        // ---------- сетка ----------
+        // ---------- куски вокруг камеры ----------
 
         public bool deferMesh = true;
         readonly HashSet<Vector2Int> dirty = new HashSet<Vector2Int>();
+        /// <summary>Куски, которые сейчас на экране (ключ — левый нижний столбик куска). Значение может быть null: кусок пустой.</summary>
+        readonly Dictionary<Vector2Int, GameObject> chunks = new Dictionary<Vector2Int, GameObject>();
+        Vector3 focus;
+        float radius = 120f, streamTimer, cleanTimer;
+        readonly List<Vector2Int> wantedList = new List<Vector2Int>();
+
+        /// <summary>Куски, которые должны быть построены: в круге вокруг точки, ближние — первыми.</summary>
+        List<Vector2Int> Wanted()
+        {
+            wantedList.Clear();
+            float r = radius + Chunk * S;
+            int i0 = Mathf.Max(0, Mathf.FloorToInt((focus.x - r - MinX) / S) / Chunk), i1 = Mathf.Min((NX - 1) / Chunk, Mathf.FloorToInt((focus.x + r - MinX) / S) / Chunk);
+            int k0 = Mathf.Max(0, Mathf.FloorToInt((focus.z - r - MinZ) / S) / Chunk), k1 = Mathf.Min((NZ - 1) / Chunk, Mathf.FloorToInt((focus.z + r - MinZ) / S) / Chunk);
+            for (int ci = i0; ci <= i1; ci++)
+                for (int ck = k0; ck <= k1; ck++)
+                    if (ChunkDist(ci * Chunk, ck * Chunk) < radius) wantedList.Add(new Vector2Int(ci * Chunk, ck * Chunk));
+            wantedList.Sort((a, b) => ChunkDist(a.x, a.y).CompareTo(ChunkDist(b.x, b.y)));
+            return wantedList;
+        }
+
+        /// <summary>Расстояние от точки обзора до ближайшего края куска (метры).</summary>
+        float ChunkDist(int cx, int cz)
+        {
+            float x0 = MinX + cx * S, z0 = MinZ + cz * S, x1 = x0 + Chunk * S, z1 = z0 + Chunk * S;
+            float dx = Mathf.Max(x0 - focus.x, 0, focus.x - x1), dz = Mathf.Max(z0 - focus.z, 0, focus.z - z1);
+            return Mathf.Sqrt(dx * dx + dz * dz);
+        }
+
+        /// <summary>Сколько метров вокруг камеры показывается подробная земля (дальше — упрощённый вид).</summary>
+        public float DetailRadius => radius;
+
+        void Update()
+        {
+            if (!ready || deferMesh || Game.I == null || Game.I.cam == null) return;
+            streamTimer -= Time.unscaledDeltaTime;
+            if (streamTimer <= 0f)
+            {
+                streamTimer = 0.25f;
+                var cam = Game.I.cam;
+                focus = cam.target;
+                radius = Mathf.Clamp(140f - cam.dist * 0.2f, 70f, 130f); // с высоты подробности не видны — там дальний вид
+                Shader.SetGlobalVector(DetailId, new Vector4(focus.x, focus.z, radius - 10f, 1f));
+                // далёкие куски убираем
+                var gone = new List<Vector2Int>();
+                foreach (var kv in chunks) if (ChunkDist(kv.Key.x, kv.Key.y) > radius + 24f) gone.Add(kv.Key);
+                foreach (var k in gone) { if (chunks[k] != null) Destroy(chunks[k]); chunks.Remove(k); }
+                Wanted();
+            }
+            // новые куски, ближние — первыми, пока в кадре есть ~10 мс (кадры не проседают)
+            var budget = System.Diagnostics.Stopwatch.StartNew();
+            foreach (var k in wantedList)
+            {
+                if (chunks.ContainsKey(k)) continue;
+                MeshChunk(k.x, k.y, Mathf.Min(NX, k.x + Chunk), Mathf.Min(NZ, k.y + Chunk));
+                if (budget.ElapsedMilliseconds > 10) break;
+            }
+            // неправленые страницы вдали выгружаем: их можно посчитать заново
+            cleanTimer -= Time.unscaledDeltaTime;
+            if (cleanTimer <= 0f)
+            {
+                cleanTimer = 3f;
+                float now = Time.unscaledTime;
+                var drop = new List<int>();
+                foreach (var kv in pages)
+                {
+                    if (kv.Value.Edited || now - kv.Value.used < 20f) continue;
+                    if (ChunkDist((kv.Key / 1024) * Chunk, (kv.Key % 1024) * Chunk) < radius + 60f) continue;
+                    drop.Add(kv.Key);
+                }
+                foreach (var k in drop) pages.Remove(k);
+                if (drop.Count > 0) lastKey = -1;
+            }
+        }
+
+        static readonly int DetailId = Shader.PropertyToID("_FoxDetail");
 
         void Remesh(int cx, int cz)
         {
-            if (deferMesh) { dirty.Add(new Vector2Int(cx, cz)); return; }
+            var key = new Vector2Int(cx, cz);
+            if (deferMesh) { dirty.Add(key); return; }
+            if (!chunks.ContainsKey(key)) return; // не на экране — построится, когда понадобится
             MeshChunk(cx, cz, Mathf.Min(NX, cx + Chunk), Mathf.Min(NZ, cz + Chunk));
         }
 
@@ -449,7 +698,17 @@ namespace FoxLife
             foreach (var f in flowers) if (f.go != null) f.go.transform.position = new Vector3(0, GroundAt(f.p.x, f.p.z), 0);
         }
 
+        readonly System.Diagnostics.Stopwatch meshWatch = new System.Diagnostics.Stopwatch();
+        int meshCount;
+
         void MeshChunk(int x0, int z0, int x1, int z1)
+        {
+            meshWatch.Start();
+            try { MeshChunkNow(x0, z0, x1, z1); }
+            finally { meshWatch.Stop(); meshCount++; }
+        }
+
+        void MeshChunkNow(int x0, int z0, int x1, int z1)
         {
             var key = new Vector2Int(x0, z0);
             if (chunks.TryGetValue(key, out var old) && old != null) Destroy(old);
@@ -483,11 +742,11 @@ namespace FoxLife
         readonly List<Vector3> mv = new List<Vector3>(); readonly List<Vector3> mn = new List<Vector3>();
         readonly List<Color32> mc = new List<Color32>(); readonly List<int> mt = new List<int>();
 
-        int T(int x, int z) => (uint)x < (uint)NX && (uint)z < (uint)NZ ? top[x, z] : 0;
-        bool IsWater(int x, int z) => MinY + top[x, z] * S < WaterY - 0.01f;
+        int T(int x, int z) => (uint)x < (uint)NX && (uint)z < (uint)NZ ? TopV(x, z) : 0;
+        bool IsWater(int x, int z) => MinY + TopV(x, z) * S < WaterY - 0.01f;
         int WaterTop => Mathf.RoundToInt((WaterY - MinY) / S);
         // занятость с учётом воды (вода — тоже сплошной объём для соседей)
-        bool F(int x, int y, int z) { if ((uint)x >= (uint)NX || (uint)z >= (uint)NZ) return false; int t = top[x, z]; if (y < t) return true; return y < WaterTop && t < WaterTop; }
+        bool F(int x, int y, int z) { if ((uint)x >= (uint)NX || (uint)z >= (uint)NZ) return false; int t = TopV(x, z); if (y < t) return true; return y < WaterTop && t < WaterTop; }
 
         void Quad(Vector3 o, Vector3Int n, Vector3Int u, Vector3Int v, Color32 c, int[] ao)
         {
@@ -529,8 +788,8 @@ namespace FoxLife
             for (int z = z0; z < z1; z++)
                 for (int x = x0; x < x1; x++)
                 {
-                    int t = top[x, z];
-                    var s = (Surf)surf[x, z];
+                    int t = TopV(x, z);
+                    var s = SurfV(x, z);
                     bool water = t < wt;
                     // верх
                     if (water)
@@ -545,7 +804,7 @@ namespace FoxLife
                         for (int f = 2; f < 6 && !shore; f++)
                         {
                             int nx = x + N[f].x, nz = z + N[f].z;
-                            if ((uint)nx < (uint)NX && (uint)nz < (uint)NZ && top[nx, nz] >= wt) shore = true;
+                            if ((uint)nx < (uint)NX && (uint)nz < (uint)NZ && TopV(nx, nz) >= wt) shore = true;
                         }
                         WaterQuad(origin + new Vector3(x + 0.5f, wt, z + 0.5f) * S, shore, Mathf.Clamp01(dpt / 6f));
                     }
@@ -560,7 +819,7 @@ namespace FoxLife
                     {
                         int nx = x + N[f].x, nz = z + N[f].z;
                         if ((uint)nx >= (uint)NX || (uint)nz >= (uint)NZ) continue;
-                        int nt = top[nx, nz];
+                        int nt = TopV(nx, nz);
                         int nTop = nt;
                         for (int y = nTop; y < myTop; y++)
                         {
@@ -661,7 +920,7 @@ namespace FoxLife
             int placed = 0;
             for (int i = 0; i < 3000 && placed < 450; i++)
             {
-                float wx = MinX + 1 + Hash(i, 1, 9) * (SizeX - 2), wz = MinZ + 1 + Hash(i, 2, 9) * (SizeZ - 2);
+                float wx = Town.VMinX + 1 + Hash(i, 1, 9) * (Town.VW - 2), wz = Town.VMinZ + 1 + Hash(i, 2, 9) * (Town.VH - 2);
                 int lot = Town.LotIdAt(wx, wz);
                 if (Town.OnLotPath(wx, wz) || Town.StreetKind(wx, wz) != 0 || (lot >= 0 && lot != 4) || Town.IsCreek(wx, wz) || Town.CreekDist(wx, wz) < 2f) continue;
                 if (Height(wx, wz) < -0.2f) continue;
@@ -741,7 +1000,7 @@ namespace FoxLife
         public float GroundAt(float x, float z)
         {
             int i = Mathf.Clamp(Mathf.FloorToInt((x - MinX) / S), 0, NX - 1), k = Mathf.Clamp(Mathf.FloorToInt((z - MinZ) / S), 0, NZ - 1);
-            float t = MinY + top[i, k] * S;
+            float t = MinY + TopV(i, k) * S;
             return Mathf.Max(t, IsWaterColumn(i, k) ? WaterY : t);
         }
 
@@ -750,13 +1009,13 @@ namespace FoxLife
         {
             int i = Mathf.Clamp(Mathf.FloorToInt((c.x + 0.5f - MinX) / S), 0, NX - 1), k = Mathf.Clamp(Mathf.FloorToInt((c.y + 0.5f - MinZ) / S), 0, NZ - 1);
             float wx = MinX + (i + 0.5f) * S, wz = MinZ + (k + 0.5f) * S;
-            return Mathf.Round((baseH[i, k] + offset[i, k]) * 4f) / 4f;
+            return Mathf.Round((BaseH(i, k) + Off(i, k)) * 4f) / 4f;
         }
 
         /// <summary>Высота, на которой стоит лисичка в клетке (верх земли посередине клетки).</summary>
         public float SurfaceAt(Vector2Int c) => GroundAt(c.x + 0.5f, c.y + 0.5f);
 
-        bool IsWaterColumn(int i, int k) => MinY + top[i, k] * S < WaterY - 0.05f;
+        bool IsWaterColumn(int i, int k) => MinY + TopV(i, k) * S < WaterY - 0.05f;
 
         /// <summary>Вода в клетке (там нельзя ходить и ставить мебель).</summary>
         public bool IsWaterCell(Vector2Int c)
@@ -767,7 +1026,7 @@ namespace FoxLife
                 for (int k = k0; k < k0 + n; k++)
                 {
                     if (i < 0 || k < 0 || i >= NX || k >= NZ) continue;
-                    if (top[i, k] < wt || IsWaterColumn(i, k)) wet++;
+                    if (TopV(i, k) < wt || IsWaterColumn(i, k)) wet++;
                 }
             return wet * 3 >= n * n; // треть клетки под водой — уже не пройти
         }
@@ -796,8 +1055,8 @@ namespace FoxLife
                     if (!anywhere && ((lotId >= 0 && lotId != House.PlayerLotId) || Town.StreetKind(wx, wz) != 0 || Town.OnLotPath(wx, wz))) continue;
                     bool lot = lotId == House.PlayerLotId;
                     float w = 1f - (d / radius) * (d / radius);
-                    float bh = baseH[i, k];
-                    float cur = bh + offset[i, k];
+                    float bh = BaseH(i, k);
+                    float cur = bh + Off(i, k);
                     float target = cur;
                     switch (mode)
                     {
@@ -815,7 +1074,7 @@ namespace FoxLife
                                 {
                                     int ii = Mathf.Clamp(i + di, 0, NX - 1), kk = Mathf.Clamp(k + dk, 0, NZ - 1);
                                     float ww = 1f / (1f + di * di + dk * dk);
-                                    sum += (baseH[ii, kk] + offset[ii, kk]) * ww; n += ww;
+                                    sum += (BaseH(ii, kk) + Off(ii, kk)) * ww; n += ww;
                                 }
                             target = Mathf.Lerp(cur, sum / n, 0.45f * w);
                             break;
@@ -824,7 +1083,7 @@ namespace FoxLife
                     target = Mathf.Clamp(target, -1.5f, 16f);
                     if (Mathf.Abs(target - cur) < 0.001f) continue;
                     LogColumn(i, k);
-                    offset[i, k] = target - bh;
+                    SetOff(i, k, target - bh);
                     FillColumn(i, k);
                     changed = true;
                 }
@@ -840,31 +1099,31 @@ namespace FoxLife
 
         // ---------- сохранение правок ----------
 
+        /// <summary>Правки рельефа для сохранения: (столбик x, столбик z, смещение) — только правленые страницы.</summary>
         public List<Vector3> OffsetData()
         {
             var l = new List<Vector3>();
-            for (int i = 0; i < NX; i++)
-                for (int k = 0; k < NZ; k++)
-                    if (Mathf.Abs(offset[i, k]) > 0.001f) l.Add(new Vector3(i, k, offset[i, k]));
+            foreach (var kv in pages)
+            {
+                if (kv.Value.offset == null) continue;
+                int i0 = (kv.Key / 1024) * Chunk, k0 = (kv.Key % 1024) * Chunk;
+                for (int j = 0; j < Chunk * Chunk; j++)
+                    if (Mathf.Abs(kv.Value.offset[j]) > 0.001f) l.Add(new Vector3(i0 + (j & (Chunk - 1)), k0 + j / Chunk, kv.Value.offset[j]));
+            }
             return l;
         }
 
-        public void LoadOffsets(List<Vector3> data)
+        /// <summary>Загрузить правки рельефа; shift — сдвиг индексов у сохранений из прежнего, маленького мира.</summary>
+        public void LoadOffsets(List<Vector3> data, Vector2Int shift = default)
         {
-            bool any = data != null && data.Count > 0;
-            if (!any) foreach (var o in offset) if (o != 0) { any = true; break; }
-            if (!any) return;
-            System.Array.Clear(offset, 0, offset.Length);
+            foreach (var pg in pages.Values) pg.offset = null;
             if (data != null)
                 foreach (var d in data)
                 {
-                    int i = (int)d.x, k = (int)d.y;
-                    if (i >= 0 && k >= 0 && i < NX && k < NZ) offset[i, k] = d.z;
+                    int i = (int)d.x + shift.x, k = (int)d.y + shift.y;
+                    if (i >= 0 && k >= 0 && i < NX && k < NZ) SetOff(i, k, d.z);
                 }
-            for (int x = 0; x < NX; x++) for (int z = 0; z < NZ; z++) FillColumn(x, z);
-            for (int cx = 0; cx < NX; cx += Chunk)
-                for (int cz = 0; cz < NZ; cz += Chunk)
-                    Remesh(cx, cz);
+            Invalidate();
             foreach (var f in flowers) if (f.go != null) f.go.transform.position = new Vector3(0, GroundAt(f.p.x, f.p.z), 0);
         }
     }

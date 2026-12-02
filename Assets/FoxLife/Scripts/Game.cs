@@ -569,6 +569,8 @@ namespace FoxLife
             bg = Color.Lerp(bg, new Color(1f, 0.66f, 0.42f), dusk * 0.35f);
             if (weather != null) weather.ApplySky(sun, camera3d, ref bg);
             RenderSettings.fogDensity += dusk * 0.004f;
+            // с высоты туман реже: остров виден целиком
+            RenderSettings.fogDensity *= Mathf.Clamp(60f / (cam.dist + 20f), 0.02f, 1f);
             RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, new Color(1f, 0.72f, 0.55f), dusk * 0.5f);
             camera3d.backgroundColor = bg;
             SeasonFX(day, dusk);

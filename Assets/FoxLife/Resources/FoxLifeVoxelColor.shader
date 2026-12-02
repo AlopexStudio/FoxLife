@@ -4,6 +4,7 @@ Shader "FoxLife/VoxelColor"
     Properties
     {
         _Glossiness ("Smoothness", Range(0,1)) = 0.06
+        _LodClip ("Far view (clip near camera)", Float) = 0
     }
     SubShader
     {
@@ -13,6 +14,7 @@ Shader "FoxLife/VoxelColor"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         CBUFFER_START(UnityPerMaterial)
             half _Glossiness;
+            float _LodClip;
         CBUFFER_END
         ENDHLSL
 
@@ -53,8 +55,15 @@ Shader "FoxLife/VoxelColor"
                 return o;
             }
 
+            float4 _FoxDetail; // xy — центр подробной земли, z — радиус: там дальний вид не рисуется
+
             half4 frag (Varyings i) : SV_Target
             {
+                if (_LodClip > 0)
+                {
+                    float2 dd = i.positionWS.xz - _FoxDetail.xy;
+                    if (dot(dd, dd) < _FoxDetail.z * _FoxDetail.z) discard;
+                }
                 half3 c = SRGBToLinear(i.color.rgb);
                 // трава (зелёный цвет) меняется со временем года, снег ложится на всё, что смотрит вверх
                 half grass = saturate((c.g - max(c.r, c.b) * 1.05) * 12);

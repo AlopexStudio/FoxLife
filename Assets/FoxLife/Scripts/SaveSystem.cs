@@ -130,6 +130,8 @@ namespace FoxLife
         public List<SaveEdge> edges = new List<SaveEdge>();
         public List<Vector3> terrain = new List<Vector3>();
         public List<Vector3> paint = new List<Vector3>();
+        // левый нижний угол мира, к которому привязаны номера столбиков земли (до острова мир был маленьким: −96, −84)
+        public int worldMinX = -96, worldMinZ = -84;
         public List<SaveFlower> flowers = new List<SaveFlower>();
         public List<SaveTree> trees = new List<SaveTree>();
         public List<SaveRoom> rooms = new List<SaveRoom>();
@@ -412,6 +414,7 @@ namespace FoxLife
                     s.furniture.Add(new SaveFurniture { id = fu.def.id, x = fu.anchor.x, z = fu.anchor.y, rot = fu.rot, level = fu.level, bought = fu.boughtAt, light = fu.lightLevel, lightColor = fu.lightColor, styles = AllStyles(fu), yaw = fu.fineYaw, nid = fu.nid });
                 s.terrain = g.house.terrain.OffsetData();
                 s.paint = g.house.terrain.PaintData();
+                s.worldMinX = Town.MinX; s.worldMinZ = Town.MinZ;
                 foreach (var fl in g.house.terrain.flowers) s.flowers.Add(new SaveFlower { x = fl.p.x, z = fl.p.z, seed = fl.seed });
                 foreach (var tr in g.house.trees) s.trees.Add(new SaveTree { x = tr.p.x, z = tr.p.z, s = tr.s, pine = tr.pine, styles = tr.st != null ? Styles(tr.st) : null });
                 foreach (var t in g.house.Layout()) s.edges.Add(new SaveEdge { level = t.level, x = t.x, z = t.z, v = t.v, kind = (int)t.k });
@@ -536,8 +539,10 @@ namespace FoxLife
             if (!oldWorld)
             {
                 var t = g.house.terrain;
-                t.LoadOffsets(s.terrain);
-                t.LoadPaint(s.paint);
+                // номера столбиков земли — от угла мира; в старых сохранениях угол другой
+                var shift = new Vector2Int(Mathf.RoundToInt((s.worldMinX - Town.MinX) / VoxelTerrain.S), Mathf.RoundToInt((s.worldMinZ - Town.MinZ) / VoxelTerrain.S));
+                t.LoadOffsets(s.terrain, shift);
+                t.LoadPaint(s.paint, shift);
                 if (s.flowers != null) { t.ClearFlowers(); foreach (var fl in s.flowers) t.AddFlowers(new Vector3(fl.x, 0, fl.z), fl.seed); }
                 if (s.trees != null)
                 {

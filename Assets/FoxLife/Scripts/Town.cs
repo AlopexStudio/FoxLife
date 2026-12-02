@@ -12,7 +12,10 @@ namespace FoxLife
     /// </summary>
     public static class Town
     {
-        public const int MinX = -96, MinZ = -84, W = 232, H = 160;
+        /// <summary>Границы всего мира — острова (см. <see cref="Island"/>).</summary>
+        public const int MinX = Island.X0, MinZ = Island.Z0, W = Island.W, H = Island.H;
+        /// <summary>Границы Лисьей Долины — прежнего городка: внутри неё прежние улицы, участки, ручей и лес.</summary>
+        public const int VMinX = -96, VMinZ = -84, VW = 232, VH = 160;
 
         public struct LotDef
         {
@@ -226,11 +229,12 @@ namespace FoxLife
         /// <summary>Насколько здесь лес (0 — поле, 1 — чаща): на опушке плавный переход.</summary>
         public static float ForestAmount(float x, float z)
         {
+            if (x < VMinX - 70 || x > VMinX + VW + 70 || z < VMinZ - 70 || z > VMinZ + VH + 70) return 0f;
             float a = Mathf.InverseLerp(-44f, -56f, x + (Mathf.PerlinNoise(z * 0.05f, 3f) - 0.5f) * 12f + (Mathf.PerlinNoise(x * 0.15f, z * 0.15f) - 0.5f) * 5f);
             float b = Mathf.InverseLerp(-44f, -56f, z + (Mathf.PerlinNoise(x * 0.06f, 7f) - 0.5f) * 10f) * Mathf.InverseLerp(-16f, -26f, x);
             return Mathf.Clamp01(Mathf.Max(a, b));
         }
-        public static float MountainMask(float x, float z) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(36f, 58f, z + (Mathf.PerlinNoise(x * 0.02f + 7f, 1f) - 0.5f) * 14f));
+        public static float MountainMask(float x, float z) => x < VMinX - 70 || x > VMinX + VW + 70 || z < VMinZ - 70 || z > VMinZ + VH + 70 ? 0f : Mathf.SmoothStep(0, 1, Mathf.InverseLerp(36f, 58f, z + (Mathf.PerlinNoise(x * 0.02f + 7f, 1f) - 0.5f) * 14f));
 
         public static bool OnRoad(float x, float z)
         {
@@ -458,7 +462,7 @@ namespace FoxLife
         }
 
         // расстояние до «застроенного»: участков, улиц, дорожек. Сетка 1 м на всю землю (для деревьев и кустов).
-        const int FX0 = MinX, FZ0 = MinZ, FW = W + 1, FH = H + 1;
+        const int FX0 = VMinX, FZ0 = VMinZ, FW = VW + 1, FH = VH + 1;
         static float[,] flat;
 
         static float RectDist(RectInt r, float x, float z, float pad)
@@ -492,8 +496,11 @@ namespace FoxLife
             return Mathf.Lerp(Mathf.Lerp(flat[i, k], flat[i + 1, k], u), Mathf.Lerp(flat[i, k + 1], flat[i + 1, k + 1], u), v);
         }
 
-        /// <summary>Высота земли: природа, к которой прижаты улицы (по своему профилю) и участки (по своей высоте).</summary>
-        public static float Height(float x, float z)
+        /// <summary>Высота земли мира: остров, в который плавно вписана долина.</summary>
+        public static float Height(float x, float z) => Island.Height(x, z, ValleyHeight);
+
+        /// <summary>Высота земли в долине: природа, к которой прижаты улицы (по своему профилю) и участки (по своей высоте).</summary>
+        public static float ValleyHeight(float x, float z)
         {
             float h = Natural(x, z);
             // участки ровные, на своей высоте
@@ -548,7 +555,7 @@ namespace FoxLife
             int placed = 0;
             for (int i = 0; i < 6000 && placed < 260; i++)
             {
-                float x = R(MinX + 1, -40f), z = R(MinZ + 1, MinZ + H - 1);
+                float x = R(VMinX + 1, -40f), z = R(VMinZ + 1, VMinZ + VH - 1);
                 if (!InForest(x, z) || !Free(x, z, 1.2f)) continue;
                 if (Natural(x, z) > SnowLine - 1f) continue;
                 h.PlantTree(new Vector3(x, 0, z), R(0.9f, 1.6f), rnd.NextDouble() < 0.55);
@@ -559,7 +566,7 @@ namespace FoxLife
             placed = 0;
             for (int i = 0; i < 5000 && placed < 150; i++)
             {
-                float x = R(MinX + 1, MinX + W - 1), z = R(30f, MinZ + H - 1);
+                float x = R(VMinX + 1, VMinX + VW - 1), z = R(30f, VMinZ + VH - 1);
                 if (MountainMask(x, z) < 0.3f || !Free(x, z, 1.2f)) continue;
                 float ht = Natural(x, z);
                 if (ht > SnowLine - 0.5f || rnd.NextDouble() < ht / SnowLine * 0.7f) continue;
@@ -571,7 +578,7 @@ namespace FoxLife
             placed = 0;
             for (int i = 0; i < 4000 && placed < 170; i++)
             {
-                float x = R(-50f, MinX + W - 1), z = R(MinZ + 1, 40f);
+                float x = R(-50f, VMinX + VW - 1), z = R(VMinZ + 1, 40f);
                 if (InForest(x, z) || MountainMask(x, z) > 0.3f || !Free(x, z, 1.2f)) continue;
                 float fd = FlatDist(x, z);
                 float clump = Mathf.PerlinNoise(x * 0.08f + 11f, z * 0.08f + 3f);
@@ -661,7 +668,7 @@ namespace FoxLife
                     int lot = LotIdAt(q.x, q.y);
                     if (OnRoad(q.x, q.y) || OnBridge(q.x, q.y) || IsCreek(q.x, q.y) || OnLotPath(q.x, q.y)) continue;
                     if (lot >= 0 && Lots[lot].kind == LotKind.Home) continue;
-                    if (q.x < MinX + 1 || q.x > MinX + W - 1 || q.y < MinZ + 1 || q.y > MinZ + H - 1) continue;
+                    if (q.x < VMinX + 1 || q.x > VMinX + VW - 1 || q.y < VMinZ + 1 || q.y > VMinZ + VH - 1) continue;
                     bool near = false;
                     foreach (var b2 in Bridges()) if ((b2.c - q).magnitude < 5f) near = true;
                     if (near) continue;
@@ -712,7 +719,7 @@ namespace FoxLife
             int n = 0;
             for (int i = 0; i < 4000 && n < 90; i++)
             {
-                float x = MinX + 1 + (float)rnd.NextDouble() * (W - 2), z = MinZ + 1 + (float)rnd.NextDouble() * (H - 2);
+                float x = VMinX + 1 + (float)rnd.NextDouble() * (VW - 2), z = VMinZ + 1 + (float)rnd.NextDouble() * (VH - 2);
                 if (FlatDist(x, z) < 3.2f || CreekDist(x, z) < 2.5f || PondDist(x, z) < PondR + 1.5f) continue;
                 if (new Vector2(x - AncientPos.x, z - AncientPos.y).magnitude < 12f) continue;
                 bool forest = InForest(x, z);

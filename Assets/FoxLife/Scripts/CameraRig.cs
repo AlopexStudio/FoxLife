@@ -14,6 +14,11 @@ namespace FoxLife
         public bool edgeScroll = true;
         public float minPitch = 18f;
         public float minDist = 3.5f;   // автотест подлетает ближе
+        /// <summary>Как высоко можно подняться: видно весь остров.</summary>
+        public const float MaxDist = 340f;
+        /// <summary>Обзор всего острова (карта): камеру можно поднять очень высоко.</summary>
+        public static bool Overview;
+        public static float MaxDistNow => Overview ? 3200f : MaxDist;
 
         /// <summary>Сразу встать в нужное место (без плавного подлёта).</summary>
         public void Snap() { targetS = target; yawS = yaw; pitchS = pitch; distS = dist; }
@@ -144,7 +149,10 @@ namespace FoxLife
             if (follow != null) target = new Vector3(follow.position.x, target.y, follow.position.z);
 
             pitch = Mathf.Clamp(pitch, minPitch, 85f);
-            dist = Mathf.Clamp(dist, minDist, 48f);
+            dist = Mathf.Clamp(dist, minDist, MaxDistNow);
+            // остров большой: чем выше камера, тем дальше видно
+            var camC = GetComponent<Camera>();
+            if (camC != null) { camC.farClipPlane = Mathf.Max(220f, dist * 7f + 160f); camC.nearClipPlane = Mathf.Max(0.3f, dist * 0.01f); }
             target.x = Mathf.Clamp(target.x, Town.MinX - 6f, Town.MinX + Town.W + 6f);
             target.z = Mathf.Clamp(target.z, Town.MinZ - 6f, Town.MinZ + Town.H + 6f);
             // камера держится над землёй: в горах поднимается, в низинах опускается

@@ -38,7 +38,7 @@ namespace FoxLife
             particleMat = new Material(sh);
             // облака
             var rnd = new System.Random(5);
-            for (int i = 0; i < 26; i++)
+            for (int i = 0; i < 60; i++) // облака над всем островом
             {
                 var go = new GameObject("cloud");
                 go.transform.SetParent(transform, false);
@@ -57,7 +57,7 @@ namespace FoxLife
                 Voxelizer.Bake(go.transform, 0.5f);
                 foreach (var c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);
                 foreach (var r in go.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                float h = 26f + (float)rnd.NextDouble() * 10f;
+                float h = 55f + (float)rnd.NextDouble() * 20f; // выше Морозных пиков
                 go.transform.position = new Vector3(Town.MinX + (float)rnd.NextDouble() * Town.W, h, Town.MinZ + (float)rnd.NextDouble() * Town.H);
                 clouds.Add((go.transform, st.parts[0].mat, 0.6f + (float)rnd.NextDouble() * 0.8f, h));
                 go.SetActive(false);

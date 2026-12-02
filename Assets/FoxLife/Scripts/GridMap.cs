@@ -4,53 +4,94 @@ using UnityEngine;
 namespace FoxLife
 {
     /// <summary>
-    /// Клеточная карта одного этажа всего города (1 клетка = 1 м): мебель, стены между клетками, пол, поиск пути.
+    /// Клеточная карта одного этажа всего мира (1 клетка = 1 м): мебель, стены между клетками, пол, поиск пути.
     /// Клетки задаются мировыми координатами; MinX/MinZ — левый нижний угол карты (может быть отрицательным).
+    /// Остров большой, поэтому карта хранится блоками 32×32 клетки, которые появляются по требованию:
+    /// новый блок заполняет <see cref="init"/> (дом: пол, высота, стены). Блоки не выгружаются — в них мебель.
     /// </summary>
     public class GridMap
     {
         public readonly int W, H, MinX, MinZ;
-        readonly Furniture[,] occ;
-        readonly bool[,] wallX;   // ребро между (x-1,z) и (x,z)
-        readonly bool[,] wallZ;   // ребро между (x,z-1) и (x,z)
-        readonly bool[,] structX, structZ; // любая постройка на ребре
-        readonly Dictionary<Vector3Int, Vector3> doorCrossings = new Dictionary<Vector3Int, Vector3>();
-        readonly bool[,] noFloor; // нет пола (вода, дыра, второй этаж вне комнат)
-        readonly float[,] height;  // на какой высоте стоит лисичка в клетке
         public const float MaxStep = 0.8f; // выше этого перепада между соседними клетками не шагнуть
         public float baseY;
+        /// <summary>Заполнить новый блок (прямоугольник клеток мира): пол, высоты, стены.</summary>
+        public System.Action<GridMap, RectInt> init;
 
-        public GridMap(int minX, int minZ, int w, int h)
+        const int B = 32;
+        class Block
         {
-            MinX = minX; MinZ = minZ; W = w; H = h;
-            occ = new Furniture[w, h];
-            wallX = new bool[w + 1, h];
-            wallZ = new bool[w, h + 1];
-            structX = new bool[w + 1, h];
-            structZ = new bool[w, h + 1];
-            noFloor = new bool[w, h];
-            height = new float[w, h];
+            public readonly Furniture[] occ = new Furniture[B * B];
+            public readonly bool[] wallX = new bool[B * B];   // ребро между (x-1,z) и (x,z)
+            public readonly bool[] wallZ = new bool[B * B];   // ребро между (x,z-1) и (x,z)
+            public readonly bool[] structX = new bool[B * B], structZ = new bool[B * B]; // любая постройка на ребре
+            public readonly bool[] noFloor = new bool[B * B]; // нет пола (вода, дыра, второй этаж вне комнат)
+            public readonly float[] height = new float[B * B]; // на какой высоте стоит лисичка в клетке
+        }
+
+        readonly Dictionary<int, Block> blocks = new Dictionary<int, Block>();
+        readonly Dictionary<Vector3Int, Vector3> doorCrossings = new Dictionary<Vector3Int, Vector3>();
+        Block lastBlock; int lastKey = -1;
+
+        public GridMap(int minX, int minZ, int w, int h) { MinX = minX; MinZ = minZ; W = w; H = h; }
+
+        int Key(int ix, int iz) => (ix / B) * 4096 + iz / B;
+        static int Idx(int ix, int iz) => (ix & (B - 1)) + (iz & (B - 1)) * B;
+
+        Block Blk(int x, int z)
+        {
+            int ix = x - MinX, iz = z - MinZ;
+            int key = Key(ix, iz);
+            if (key == lastKey) return lastBlock;
+            if (!blocks.TryGetValue(key, out var b))
+            {
+                b = new Block();
+                blocks[key] = b;
+                for (int i = 0; i < B * B; i++) b.height[i] = baseY;
+                lastKey = key; lastBlock = b;
+                int bx = (ix / B) * B + MinX, bz = (iz / B) * B + MinZ;
+                init?.Invoke(this, new RectInt(bx, bz, Mathf.Min(B, MinX + W - bx), Mathf.Min(B, MinZ + H - bz)));
+            }
+            lastKey = key; lastBlock = b;
+            return b;
+        }
+
+        int I(int x, int z) => Idx(x - MinX, z - MinZ);
+
+        /// <summary>Блок с этой клеткой уже есть (иначе его ещё не трогали — он заполнится свежими данными сам).</summary>
+        public bool Exists(Vector2Int c) => InBounds(c) && blocks.ContainsKey(Key(c.x - MinX, c.y - MinZ));
+
+        /// <summary>Части прямоугольника, попадающие в уже созданные блоки.</summary>
+        public List<RectInt> ExistingParts(RectInt r)
+        {
+            var l = new List<RectInt>();
+            foreach (var kv in blocks)
+            {
+                int bx = (kv.Key / 4096) * B + MinX, bz = (kv.Key % 4096) * B + MinZ;
+                int x0 = Mathf.Max(r.xMin, bx), z0 = Mathf.Max(r.yMin, bz), x1 = Mathf.Min(r.xMax, bx + B), z1 = Mathf.Min(r.yMax, bz + B);
+                if (x0 < x1 && z0 < z1) l.Add(new RectInt(x0, z0, x1 - x0, z1 - z0));
+            }
+            return l;
         }
 
         public bool InBounds(Vector2Int c) => c.x >= MinX && c.y >= MinZ && c.x < MinX + W && c.y < MinZ + H;
-        public Furniture At(Vector2Int c) => InBounds(c) ? occ[c.x - MinX, c.y - MinZ] : null;
-        public bool IsFree(Vector2Int c) => InBounds(c) && occ[c.x - MinX, c.y - MinZ] == null && !noFloor[c.x - MinX, c.y - MinZ];
-        public void SetOcc(Vector2Int c, Furniture f) { if (InBounds(c)) occ[c.x - MinX, c.y - MinZ] = f; }
+        public Furniture At(Vector2Int c) => InBounds(c) ? Blk(c.x, c.y).occ[I(c.x, c.y)] : null;
+        public bool IsFree(Vector2Int c) { if (!InBounds(c)) return false; var b = Blk(c.x, c.y); int i = I(c.x, c.y); return b.occ[i] == null && !b.noFloor[i]; }
+        public void SetOcc(Vector2Int c, Furniture f) { if (InBounds(c)) Blk(c.x, c.y).occ[I(c.x, c.y)] = f; }
 
         public void Clear(Furniture f)
         {
-            for (int x = 0; x < W; x++)
-                for (int z = 0; z < H; z++)
-                    if (occ[x, z] == f) occ[x, z] = null;
+            foreach (var b in blocks.Values)
+                for (int i = 0; i < b.occ.Length; i++)
+                    if (b.occ[i] == f) b.occ[i] = null;
         }
 
-        public void SetNoFloor(Vector2Int c, bool v) { if (InBounds(c)) noFloor[c.x - MinX, c.y - MinZ] = v; }
-        public bool HasFloorAt(Vector2Int c) => InBounds(c) && !noFloor[c.x - MinX, c.y - MinZ];
-        public void SetHeight(Vector2Int c, float h) { if (InBounds(c)) height[c.x - MinX, c.y - MinZ] = h; }
-        public float HeightAt(Vector2Int c) => InBounds(c) ? height[c.x - MinX, c.y - MinZ] : baseY;
-        bool StepOk(Vector2Int a, Vector2Int b) => Mathf.Abs(height[a.x - MinX, a.y - MinZ] - height[b.x - MinX, b.y - MinZ]) <= MaxStep;
+        public void SetNoFloor(Vector2Int c, bool v) { if (InBounds(c)) Blk(c.x, c.y).noFloor[I(c.x, c.y)] = v; }
+        public bool HasFloorAt(Vector2Int c) => InBounds(c) && !Blk(c.x, c.y).noFloor[I(c.x, c.y)];
+        public void SetHeight(Vector2Int c, float h) { if (InBounds(c)) Blk(c.x, c.y).height[I(c.x, c.y)] = h; }
+        public float HeightAt(Vector2Int c) => InBounds(c) ? Blk(c.x, c.y).height[I(c.x, c.y)] : baseY;
+        bool StepOk(Vector2Int a, Vector2Int b) => Mathf.Abs(HeightAt(a) - HeightAt(b)) <= MaxStep;
 
-        /// <summary>Сбросить стены и пол в прямоугольнике мира (при пересборке одного участка).</summary>
+        /// <summary>Сбросить стены и пол в прямоугольнике мира (при пересборке одного участка). Несозданные блоки не трогаем.</summary>
         public void ClearWalls(RectInt r)
         {
             if (doorCrossings.Count > 0)
@@ -60,45 +101,45 @@ namespace FoxLife
                     if (key.x >= r.xMin && key.x <= r.xMax && key.y >= r.yMin && key.y <= r.yMax) removed.Add(key);
                 foreach (var key in removed) doorCrossings.Remove(key);
             }
-            for (int x = r.xMin; x <= r.xMax; x++)
-                for (int z = r.yMin; z <= r.yMax; z++)
-                {
-                    int ix = x - MinX, iz = z - MinZ;
-                    if (ix >= 0 && iz >= 0 && ix <= W && iz < H) { wallX[ix, iz] = false; structX[ix, iz] = false; }
-                    if (ix >= 0 && iz >= 0 && ix < W && iz <= H) { wallZ[ix, iz] = false; structZ[ix, iz] = false; }
-                    if (ix >= 0 && iz >= 0 && ix < W && iz < H) noFloor[ix, iz] = false;
-                }
+            foreach (var part in ExistingParts(new RectInt(r.xMin, r.yMin, r.width + 1, r.height + 1)))
+                for (int x = part.xMin; x < part.xMax; x++)
+                    for (int z = part.yMin; z < part.yMax; z++)
+                    {
+                        var b = Blk(x, z); int i = I(x, z);
+                        b.wallX[i] = b.structX[i] = b.wallZ[i] = b.structZ[i] = false;
+                        if (x < r.xMax && z < r.yMax) b.noFloor[i] = false;
+                    }
         }
 
         public void SetWallX(int x, int z, bool blocks, bool structure)
         {
-            int ix = x - MinX, iz = z - MinZ;
-            if (ix < 0 || iz < 0 || ix > W || iz >= H) return;
-            wallX[ix, iz] = blocks; structX[ix, iz] = structure;
+            if (!InBounds(new Vector2Int(x, z))) return; // ребро на восточной границе мира — за краем, там никто не ходит
+            var b = Blk(x, z); int i = I(x, z);
+            b.wallX[i] = blocks; b.structX[i] = structure;
         }
 
         public void SetWallZ(int x, int z, bool blocks, bool structure)
         {
-            int ix = x - MinX, iz = z - MinZ;
-            if (ix < 0 || iz < 0 || ix >= W || iz > H) return;
-            wallZ[ix, iz] = blocks; structZ[ix, iz] = structure;
+            if (!InBounds(new Vector2Int(x, z))) return;
+            var b = Blk(x, z); int i = I(x, z);
+            b.wallZ[i] = blocks; b.structZ[i] = structure;
         }
 
-        bool WX(bool[,] a, int x, int z) { int ix = x - MinX, iz = z - MinZ; return ix >= 0 && iz >= 0 && ix <= W && iz < H && a[ix, iz]; }
-        bool WZ(bool[,] a, int x, int z) { int ix = x - MinX, iz = z - MinZ; return ix >= 0 && iz >= 0 && ix < W && iz <= H && a[ix, iz]; }
+        bool WallX(int x, int z, bool structure) { if (!InBounds(new Vector2Int(x, z))) return false; var b = Blk(x, z); int i = I(x, z); return structure ? b.structX[i] : b.wallX[i]; }
+        bool WallZ(int x, int z, bool structure) { if (!InBounds(new Vector2Int(x, z))) return false; var b = Blk(x, z); int i = I(x, z); return structure ? b.structZ[i] : b.wallZ[i]; }
 
         /// <summary>Есть ли на ребре между соседними клетками что-то построенное (мебель не должна его пересекать).</summary>
         public bool HasStructure(Vector2Int a, Vector2Int b)
         {
-            if (a.y == b.y && Mathf.Abs(a.x - b.x) == 1) return WX(structX, Mathf.Max(a.x, b.x), a.y);
-            if (a.x == b.x && Mathf.Abs(a.y - b.y) == 1) return WZ(structZ, a.x, Mathf.Max(a.y, b.y));
+            if (a.y == b.y && Mathf.Abs(a.x - b.x) == 1) return WallX(Mathf.Max(a.x, b.x), a.y, true);
+            if (a.x == b.x && Mathf.Abs(a.y - b.y) == 1) return WallZ(a.x, Mathf.Max(a.y, b.y), true);
             return false;
         }
 
         public bool EdgeBlocked(Vector2Int a, Vector2Int b)
         {
-            if (a.y == b.y && Mathf.Abs(a.x - b.x) == 1) return WX(wallX, Mathf.Max(a.x, b.x), a.y);
-            if (a.x == b.x && Mathf.Abs(a.y - b.y) == 1) return WZ(wallZ, a.x, Mathf.Max(a.y, b.y));
+            if (a.y == b.y && Mathf.Abs(a.x - b.x) == 1) return WallX(Mathf.Max(a.x, b.x), a.y, false);
+            if (a.x == b.x && Mathf.Abs(a.y - b.y) == 1) return WallZ(a.x, Mathf.Max(a.y, b.y), false);
             return false;
         }
 
@@ -127,8 +168,8 @@ namespace FoxLife
         {
             if (!InBounds(c)) return false;
             if (c == start) return true;
-            int ix = c.x - MinX, iz = c.y - MinZ;
-            return occ[ix, iz] == null && !noFloor[ix, iz];
+            var b = Blk(c.x, c.y); int i = I(c.x, c.y);
+            return b.occ[i] == null && !b.noFloor[i];
         }
 
         bool CanStep(Vector2Int a, Vector2Int d, Vector2Int start)
@@ -145,8 +186,10 @@ namespace FoxLife
                 !DoorCrossing(a, h, out _) && !DoorCrossing(h, b, out _) && !DoorCrossing(a, v, out _) && !DoorCrossing(v, b, out _);
         }
 
-        // переиспользуемые массивы поиска (метка поколения вместо очистки)
-        float[] gCost; int[] came; int[] stamp; bool[] closed; int gen;
+        // поиск: словари вместо массивов на весь остров
+        readonly Dictionary<int, float> gCost = new Dictionary<int, float>();
+        readonly Dictionary<int, int> came = new Dictionary<int, int>();
+        readonly HashSet<int> closed = new HashSet<int>();
         readonly List<(float f, int i)> heap = new List<(float, int)>();
 
         void Push(float f, int i)
@@ -184,47 +227,46 @@ namespace FoxLife
             return top;
         }
 
-        /// <summary>Путь из центров клеток (без стартовой). null — дороги нет.</summary>
+        /// <summary>
+        /// Путь из центров клеток (без стартовой). null — дороги нет (или она слишком далека для пешехода:
+        /// поиск ограничен, чтобы недостижимая цель не перебирала весь остров).
+        /// </summary>
         public List<Vector3> FindPath(Vector2Int start, Vector2Int goal)
         {
             start = ClampCell(start);
             if (!InBounds(goal)) return null;
             if (start == goal) return new List<Vector3>();
-            int gx = goal.x - MinX, gz = goal.y - MinZ;
-            if (occ[gx, gz] != null || noFloor[gx, gz]) return null;
+            if (!IsFree(goal)) return null;
 
-            int n = W * H;
-            if (gCost == null || gCost.Length != n) { gCost = new float[n]; came = new int[n]; stamp = new int[n]; closed = new bool[n]; gen = 0; }
-            gen++;
-            int Idx(Vector2Int c) => (c.y - MinZ) * W + (c.x - MinX);
+            int Idx2(Vector2Int c) => (c.y - MinZ) * W + (c.x - MinX);
             Vector2Int Cell(int i) => new Vector2Int(i % W + MinX, i / W + MinZ);
-            float G(int i) => stamp[i] == gen ? gCost[i] : float.MaxValue;
+            float G(int i) => gCost.TryGetValue(i, out var g) ? g : float.MaxValue;
             float Hf(Vector2Int c) { float dx = Mathf.Abs(c.x - goal.x), dz = Mathf.Abs(c.y - goal.y); return Mathf.Max(dx, dz) + 0.4142f * Mathf.Min(dx, dz); }
 
-            int s = Idx(start), gi = Idx(goal);
-            heap.Clear();
-            stamp[s] = gen; gCost[s] = 0; came[s] = -1; closed[s] = false;
+            gCost.Clear(); came.Clear(); closed.Clear(); heap.Clear();
+            int s = Idx2(start), gi = Idx2(goal);
+            gCost[s] = 0; came[s] = -1;
             Push(Hf(start), s);
+            float h0 = Hf(start);
+            int budget = Mathf.Clamp(20000 + (int)(h0 * h0 * 0.8f), 20000, 450000);
             bool found = false;
             int guard = 0;
-            while (heap.Count > 0 && guard++ < n * 4)
+            while (heap.Count > 0 && guard++ < budget)
             {
                 var (_, cur) = Pop();
                 if (cur == gi) { found = true; break; }
-                if (stamp[cur] == gen && closed[cur]) continue;
-                closed[cur] = true;
+                if (!closed.Add(cur)) continue;
                 var cc = Cell(cur);
                 float gc = G(cur);
                 foreach (var d in Dirs)
                 {
                     if (!CanStep(cc, d, start)) continue;
                     var nb = cc + d;
-                    int ni = Idx(nb);
-                    if (stamp[ni] == gen && closed[ni]) continue;
+                    int ni = Idx2(nb);
+                    if (closed.Contains(ni)) continue;
                     float cost = gc + ((d.x != 0 && d.y != 0) ? 1.4142f : 1f);
                     if (cost < G(ni))
                     {
-                        if (stamp[ni] != gen) { stamp[ni] = gen; closed[ni] = false; }
                         gCost[ni] = cost;
                         came[ni] = cur;
                         Push(cost + Hf(nb), ni);

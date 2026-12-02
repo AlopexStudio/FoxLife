@@ -44,6 +44,12 @@ namespace FoxLife
                     a.dir = args[i + 1];
                     a.catalogOnly = true;
                 }
+                else if (args[i] == "-foxisland")
+                {
+                    var a = new GameObject("AutoShots").AddComponent<AutoShots>();
+                    a.dir = args[i + 1];
+                    a.islandOnly = true;
+                }
                 else if (args[i] == "-foxwardrobe")
                 {
                     var a = new GameObject("AutoShots").AddComponent<AutoShots>();
@@ -68,6 +74,7 @@ namespace FoxLife
             };
             if (wardrobeOnly) { StartCoroutine(WardrobeShots()); return; }
             if (catalogOnly) { StartCoroutine(CatalogShots()); return; }
+            if (islandOnly) { StartCoroutine(IslandOnly()); return; }
             if (keysOnly) { StartCoroutine(KeysOnly()); return; }
             if (netHost) { StartCoroutine(NetHostTest()); return; }
             if (netJoin) { StartCoroutine(NetJoinTest()); return; }
@@ -1186,6 +1193,8 @@ namespace FoxLife
                 yield return new WaitForSeconds(1.5f);
                 yield return Shot("98_dream");
             }
+            // остров: вид сверху и зоны (земля и растения подгружаются вокруг камеры)
+            yield return IslandTour();
             // времена года и свет: весна, лето, осень, зима; закат, туман, снегопад
             {
                 float m0 = g.minutes;

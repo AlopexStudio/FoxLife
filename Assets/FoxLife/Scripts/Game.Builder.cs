@@ -119,7 +119,9 @@ namespace FoxLife
         {
             if (r.width < 8 || r.height < 8) return "Участок должен быть хотя бы 8×8";
             if (r.width > 40 || r.height > 40) return "Слишком большой участок (до 40×40)";
-            if (r.xMin < Town.MinX + 2 || r.yMin < Town.MinZ + 2 || r.xMax > Town.MinX + Town.W - 2 || r.yMax > Town.MinZ + Town.H - 2) return "Слишком близко к краю долины";
+            if (r.xMin < Town.MinX + 2 || r.yMin < Town.MinZ + 2 || r.xMax > Town.MinX + Town.W - 2 || r.yMax > Town.MinZ + Town.H - 2) return "Слишком близко к краю острова";
+            if (Island.CoastDist(r.xMin, r.yMin) < 6f || Island.CoastDist(r.xMax, r.yMax) < 6f || Island.CoastDist(r.xMin, r.yMax) < 6f || Island.CoastDist(r.xMax, r.yMin) < 6f)
+                return "Здесь море — участок должен быть на суше";
             foreach (var l in Town.Lots)
             {
                 if (l.removed) continue;
@@ -197,7 +199,7 @@ namespace FoxLife
             var r = resizeRect;
             if (r.width < 8 || r.height < 8) return "Участок должен быть хотя бы 8×8";
             if (r.width > 40 || r.height > 40) return "Слишком большой участок (до 40×40)";
-            if (r.xMin < Town.MinX + 2 || r.yMin < Town.MinZ + 2 || r.xMax > Town.MinX + Town.W - 2 || r.yMax > Town.MinZ + Town.H - 2) return "Слишком близко к краю долины";
+            if (r.xMin < Town.MinX + 2 || r.yMin < Town.MinZ + 2 || r.xMax > Town.MinX + Town.W - 2 || r.yMax > Town.MinZ + Town.H - 2) return "Слишком близко к краю острова";
             for (int i = 0; i < Town.Lots.Length; i++)
             {
                 var l = Town.Lots[i];

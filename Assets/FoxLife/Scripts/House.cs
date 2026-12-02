@@ -490,7 +490,7 @@ namespace FoxLife
             Props.Lanterns.Clear();
             Props.LampLights.Clear();
             grids = new GridMap[Levels];
-            for (int l = 0; l < Levels; l++) grids[l] = new GridMap(Town.MinX, Town.MinZ, Town.W, Town.H) { baseY = LevelY(l) };
+            for (int l = 0; l < Levels; l++) grids[l] = new GridMap(Town.MinX, Town.MinZ, Town.W, Town.H) { baseY = LevelY(l), init = InitGridBlock };
             roomOf = new int[Levels][,];
             for (int l = 0; l < Levels; l++) roomOf[l] = new int[Town.W, Town.H];
             roomsRoot = new GameObject("rooms").transform; roomsRoot.SetParent(transform, false);
@@ -1362,15 +1362,36 @@ namespace FoxLife
 
         public void UpdateGrid() => UpdateGrid(TownRect);
 
+        /// <summary>
+        /// Обновить сетку проходимости в прямоугольнике. Блоки сетки, которых ещё нет, не трогаем: они заполнятся
+        /// свежими данными сами, когда понадобятся (<see cref="InitGridBlock"/>) — так весь остров не считается сразу.
+        /// </summary>
         public void UpdateGrid(RectInt rect)
         {
             BuildGuideRevision++;
             foreach (var g in grids) g.ClearWalls(rect);
+            FillGrid(rect, -1, true);
+        }
+
+        /// <summary>Новый блок сетки этажа: стены, проёмы, пол и высоты в нём.</summary>
+        void InitGridBlock(GridMap g, RectInt rect)
+        {
+            int level = System.Array.IndexOf(grids, g);
+            if (level < 0) return;
+            FillGrid(rect, level, false);
+        }
+
+        /// <summary>Стены и пол в прямоугольнике (level −1 — все этажи; onlyExisting — только в созданных блоках сетки).</summary>
+        void FillGrid(RectInt rect, int onlyLevel, bool onlyExisting)
+        {
             foreach (var kv in edges)
             {
                 bool v = kv.Key.z % 2 == 1;
                 int level = kv.Key.z / 2;
+                if (onlyLevel >= 0 && level != onlyLevel) continue;
                 if (kv.Key.x < rect.xMin || kv.Key.x > rect.xMax || kv.Key.y < rect.yMin || kv.Key.y > rect.yMax) continue;
+                if (!onlyExisting && (kv.Key.x >= rect.xMax || kv.Key.y >= rect.yMax)) continue; // ребро чужого блока
+                if (onlyExisting && !grids[level].Exists(new Vector2Int(kv.Key.x, kv.Key.y))) continue;
                 var k = kv.Value.kind;
                 var start = AlongEdge((kv.Key.x, kv.Key.y, v), k == EdgeKind.OpeningEnd ? -1 : 0);
                 var first = k == EdgeKind.OpeningEnd ? GetEdge(level, start.x, start.z, v) : k;
@@ -1383,17 +1404,20 @@ namespace FoxLife
             }
             for (int level = 0; level < Levels; level++)
             {
+                if (onlyLevel >= 0 && level != onlyLevel) continue;
                 var g = grids[level];
                 var holes = stairHoles(level);
-                for (int x = rect.xMin; x < rect.xMax; x++)
-                    for (int z = rect.yMin; z < rect.yMax; z++)
-                    {
-                        var c = new Vector2Int(x, z);
-                        if (!InTown(c)) continue;
-                        bool floor = level == 0 ? Walkable0(c) : RoomIndexAt(level, c) >= 0 && !holes.Contains(c);
-                        g.SetNoFloor(c, !floor);
-                        g.SetHeight(c, FloorY(level, c));
-                    }
+                var parts = onlyExisting ? g.ExistingParts(rect) : new List<RectInt> { rect };
+                foreach (var part in parts)
+                    for (int x = part.xMin; x < part.xMax; x++)
+                        for (int z = part.yMin; z < part.yMax; z++)
+                        {
+                            var c = new Vector2Int(x, z);
+                            if (!InTown(c)) continue;
+                            bool floor = level == 0 ? Walkable0(c) : RoomIndexAt(level, c) >= 0 && !holes.Contains(c);
+                            g.SetNoFloor(c, !floor);
+                            g.SetHeight(c, FloorY(level, c));
+                        }
             }
         }
 
