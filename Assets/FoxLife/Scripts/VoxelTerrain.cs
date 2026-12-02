@@ -12,7 +12,7 @@ namespace FoxLife
     {
         public const float S = 0.25f;
         const float MinX = Town.MinX, MinZ = Town.MinZ, SizeX = Town.W, SizeZ = Town.H, MinY = -2f;
-        const int NY = 240;
+        const int NY = 480;
         const float WaterY = -0.25f;
         int NX, NZ;
 
@@ -30,6 +30,7 @@ namespace FoxLife
             public bool filled;
             public float used;
             public bool nearValley;                                    // задевает долину: там всё считается точно
+            public bool roadNear;                                      // рядом дорога или ручей острова: их проверяем по столбикам
             public readonly byte[] zone = new byte[ZG * ZG];           // зона острова на сетке 2 м (дорого считать на каждый столбик)
             public bool Edited => offset != null || paint != null;
         }
@@ -69,6 +70,7 @@ namespace FoxLife
                             p.baseH[ii + kk * Chunk] = Mathf.Lerp(Mathf.Lerp(a, bb, tx), Mathf.Lerp(c, d, tx), tz);
                         }
                     }
+                    p.roadNear = !p.nearValley && (Island.RoadDist(x0 + span * 0.5f, z0 + span * 0.5f) < 22f || Island.StreamDist(x0 + span * 0.5f, z0 + span * 0.5f) < 22f);
                     if (!p.nearValley)
                         for (int gz = 0; gz < ZG; gz++)
                             for (int gx = 0; gx < ZG; gx++)
@@ -115,7 +117,7 @@ namespace FoxLife
         Surf SurfV(int i, int k) => (Surf)Filled(i, k).surf[PIdx(i, k)];
         Material mat;
 
-        enum Surf : byte { Grass, Road, Curb, Gravel, Path, Sand, Plaza, Forest, Rock, Snow, Wild, Meadow, PathX, Field, Lavender, Blossom, Glow, Elder, Beach }
+        enum Surf : byte { Grass, Road, Curb, Gravel, Path, Sand, Plaza, Forest, Rock, Snow, Wild, Meadow, PathX, Field, Lavender, Blossom, Glow, Elder, Beach, Sunflower, Plowed, Pebble, Dirt }
 
         static Color H(string hex) { ColorUtility.TryParseHtmlString(hex, out var c); return c; }
         static readonly Color GrassA = H("#9ACB7C"), GrassB = H("#8BC071"), GrassC = H("#A9D488");
@@ -134,6 +136,7 @@ namespace FoxLife
         static readonly Color LavA = H("#A68BD8"), LavB = H("#9478C6"), LavLeaf = H("#8FA67A");
         static readonly Color GlowMossA = H("#5F8C78"), GlowMossB = H("#527E72"), GlowViolet = H("#9C7BD8"), GlowSpark = H("#8FE3D2");
         static readonly Color ElderA = H("#5E8E4E"), ElderB = H("#4F7F45");
+        static readonly Color SunPetal = H("#F4C430"), SunCore = H("#6B4A2A"), DirtA = H("#C9A97E"), RockWarm = H("#C7B09A");
 
         public static float Hash(int x, int y, int z)
         {
@@ -245,7 +248,7 @@ namespace FoxLife
                 float slope0 = Mathf.Abs(BaseH(x + 4, z) - BaseH(x - 4, z)) + Mathf.Abs(BaseH(x, z + 4) - BaseH(x, z - 4));
                 int lx = (x & (Chunk - 1)) >> 3, lz = (z & (Chunk - 1)) >> 3;
                 page = PageAt(x, z);
-                s = IslandSurf((Zone)page.zone[lx + lz * ZG], wx, wz, tY0, slope0, Hash(x, 41, z), x, z);
+                s = IslandSurf((Zone)page.zone[lx + lz * ZG], wx, wz, tY0, slope0, Hash(x, 41, z), x, z, page.roadNear);
             }
             else if (!house)
             {
@@ -267,7 +270,7 @@ namespace FoxLife
                 {
                     // остров: вид земли по зоне
                     float slope = Mathf.Abs(BaseH(x + 4, z) - BaseH(x - 4, z)) + Mathf.Abs(BaseH(x, z + 4) - BaseH(x, z - 4));
-                    s = IslandSurf(Island.ZoneAt(wx, wz), wx, wz, tY, slope, Hash(x, 41, z), x, z);
+                    s = IslandSurf(Island.ZoneAt(wx, wz), wx, wz, tY, slope, Hash(x, 41, z), x, z, true);
                 }
                 else
                 {
@@ -314,9 +317,21 @@ namespace FoxLife
         /// Вид земли на острове по зоне: пляжи, снег и скалы в горах, поля пшеницы и лаванды, лепестки на Цветущих
         /// холмах, светящийся мох Мшистого леса, лесная подстилка Старолесья, луга с цветами — всё остальное.
         /// </summary>
-        static Surf IslandSurf(Zone zn, float wx, float wz, float tY, float slope, float hash, int x, int z)
+        static Surf IslandSurf(Zone zn, float wx, float wz, float tY, float slope, float hash, int x, int z, bool roadNear = false)
         {
             if (tY < -0.3f) return Surf.Sand;
+            if (roadNear && zn != Zone.Sea && zn != Zone.Lake)
+            {
+                // дороги: грунтовые, у столицы — мощёные; ручьи — галька по берегам
+                float rd = Island.RoadDist(wx, wz);
+                if (rd < 1.7f && tY > 0.1f)
+                {
+                    if (zn == Zone.Capital) return rd < 1.35f ? Surf.Road : Surf.Curb;
+                    return rd < 1.2f || hash < 0.5f ? Surf.Dirt : Surf.Gravel;
+                }
+                if (Island.StreamDist(wx, wz) < (tY < 0.4f ? 4f : 2.2f)) return Surf.Pebble;
+            }
+            if (tY > -0.1f && Island.RiverDist(wx, wz) < Island.RiverHalf(wz) + 0.6f) return Surf.Pebble; // горная часть реки: галечное дно
             float snow = Island.SnowLine + (Mathf.PerlinNoise(wx * 0.05f, wz * 0.05f) - 0.5f) * 5f;
             if (tY > snow) return Surf.Snow;
             if (slope > 3.4f || slope > 2.2f && (zn == Zone.Frostpeak || zn == Zone.Crystal || zn == Zone.Cape)) return Surf.Rock;
@@ -327,10 +342,11 @@ namespace FoxLife
             {
                 case Zone.Fields:
                 {
-                    // поля полосами: пшеница, лаванда; между ними — травяные межи
-                    float cell = Mathf.PerlinNoise(Mathf.Floor(wx / 24f) * 0.7f + 3f, Mathf.Floor(wz / 18f) * 0.7f + 5f);
-                    if (Mathf.Repeat(wx, 24f) < 1f || Mathf.Repeat(wz, 18f) < 1f) return Surf.Grass;
-                    return cell > 0.62f ? Surf.Lavender : cell > 0.25f ? Surf.Field : Surf.Meadow;
+                    // поля лоскутами разной формы: пшеница, лаванда, подсолнухи, пашня, пастбища; межи — трава
+                    int id = Island.FieldCell(wx, wz, out float border);
+                    if (border < 1.1f) return border < 0.5f && hash < 0.5f ? Surf.Wild : Surf.Grass;
+                    float crop = Hash(id, 91, 7);
+                    return crop < 0.36f ? Surf.Field : crop < 0.54f ? Surf.Lavender : crop < 0.68f ? Surf.Sunflower : crop < 0.8f ? Surf.Plowed : Surf.Meadow;
                 }
                 case Zone.Blossom: return hash < 0.28f ? Surf.Blossom : Surf.Grass;
                 case Zone.Mosslight: return hash < 0.8f ? Surf.Glow : Surf.Forest;
@@ -505,7 +521,15 @@ namespace FoxLife
         {
             int depth = t - 1 - y;
             if (s == Surf.Snow) return depth < 2 ? Vary(depth == 0 ? SnowA : SnowB, x, y, z, 0.02f) : Vary(Hash(x, y, z) > 0.5f ? RockA : RockB, x, y, z, 0.03f);
-            if (s == Surf.Rock) return Vary(Pick(x, y / 2, z, RockA, RockB, RockC), x, y, z, 0.03f);
+            if (s == Surf.Rock)
+            {
+                // слои породы: полосы по высоте, слегка волнистые — как у настоящих скал
+                float wxr = MinX + (x + 0.5f) * S, wzr = MinZ + (z + 0.5f) * S;
+                float band = y * 0.33f + Mathf.PerlinNoise(wxr * 0.05f, wzr * 0.05f) * 3f;
+                int layer = Mathf.FloorToInt(band) % 4;
+                var rc = layer == 0 ? RockA : layer == 1 ? RockB : layer == 2 ? RockC : RockWarm;
+                return Vary(rc, x, y, z, 0.03f);
+            }
             if (depth == 0)
             {
                 float wx = MinX + (x + 0.5f) * S, wz = MinZ + (z + 0.5f) * S;
@@ -535,6 +559,15 @@ namespace FoxLife
                     }
                     case Surf.Elder: return Vary(Hash(x, 15, z) > 0.85f ? Moss : Mathf.PerlinNoise(wx * 0.25f, wz * 0.25f) > 0.5f ? ElderA : ElderB, x, y, z, 0.03f);
                     case Surf.Meadow: return Vary(Hash(x, 16, z) > 0.9f ? WildYellow : GrassC, x, y, z);
+                    case Surf.Sunflower:
+                    {
+                        // ряды подсолнухов: жёлтые шапки с тёмной серединкой, между рядами — листья
+                        if (((z >> 1) & 1) == 1) return Vary(LavLeaf, x, y, z, 0.03f);
+                        return Hash(x, 17, z) > 0.7f ? Vary(SunCore, x, y, z, 0.03f) : Vary(SunPetal, x, y, z, 0.04f);
+                    }
+                    case Surf.Plowed: return Vary(((x + (z >> 2)) % 3) == 0 ? SoilDark : Soil, x, y, z, 0.03f);
+                    case Surf.Pebble: return Vary(Pick(x, 18, z, RockC, Gravel, GravelB, Sand), x, y, z, 0.03f);
+                    case Surf.Dirt: return Vary(Hash(x, 19, z) > 0.8f ? GravelB : DirtA, x, y, z, 0.03f);
                     default:
                     {
                         float patch = Mathf.PerlinNoise(wx * 0.25f, wz * 0.25f);
@@ -633,7 +666,7 @@ namespace FoxLife
                 var cam = Game.I.cam;
                 focus = cam.target;
                 radius = Mathf.Clamp(140f - cam.dist * 0.2f, 70f, 130f); // с высоты подробности не видны — там дальний вид
-                Shader.SetGlobalVector(DetailId, new Vector4(focus.x, focus.z, radius - 10f, 1f));
+                Shader.SetGlobalVector(DetailId, new Vector4(focus.x, focus.z, radius - 10f, foliage != null ? foliage.NearRadius : 0f));
                 // далёкие куски убираем
                 var gone = new List<Vector2Int>();
                 foreach (var kv in chunks) if (ChunkDist(kv.Key.x, kv.Key.y) > radius + 24f) gone.Add(kv.Key);
@@ -810,7 +843,9 @@ namespace FoxLife
                     }
                     else
                     {
-                        FaceAo(x, t, z, 0);
+                        // тень в углах — только у стенок выше одной ступеньки: иначе пологие склоны
+                        // покрываются тёмными линиями, как горизонтали на карте
+                        FaceAo(x, t + 1, z, 0);
                         Quad(origin + new Vector3(x + 0.5f, t, z + 0.5f) * S, N[0], U[0], V[0], ColorAt(x, t - 1, z, t, s), aoBuf);
                     }
                     // боковые стенки до высоты соседа
@@ -824,7 +859,8 @@ namespace FoxLife
                         for (int y = nTop; y < myTop; y++)
                         {
                             Color32 c = y < wt ? Vary(Sand, x, y, z, 0.03f) : ColorAt(x, y, z, t, s);
-                            FaceAo(nx, y, nz, f);
+                            if (myTop - nTop == 1) { aoBuf[0] = aoBuf[1] = aoBuf[2] = aoBuf[3] = 3; }
+                            else FaceAo(nx, y, nz, f);
                             Quad(origin + (new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) + (Vector3)N[f] * 0.5f) * S, N[f], U[f], V[f], c, aoBuf);
                         }
                     }

@@ -55,14 +55,15 @@ Shader "FoxLife/VoxelColor"
                 return o;
             }
 
-            float4 _FoxDetail; // xy — центр подробной земли, z — радиус: там дальний вид не рисуется
+            float4 _FoxDetail; // xy — центр подробной земли, z — радиус: там дальний вид не рисуется, w — радиус настоящих деревьев
 
             half4 frag (Varyings i) : SV_Target
             {
                 if (_LodClip > 0)
                 {
                     float2 dd = i.positionWS.xz - _FoxDetail.xy;
-                    if (dot(dd, dd) < _FoxDetail.z * _FoxDetail.z) discard;
+                    float rr = _LodClip > 1.5 ? _FoxDetail.w : _FoxDetail.z; // 2 — дальний лес: свой радиус (там стоят настоящие деревья)
+                    if (dot(dd, dd) < rr * rr) discard;
                 }
                 half3 c = SRGBToLinear(i.color.rgb);
                 // трава (зелёный цвет) меняется со временем года, снег ложится на всё, что смотрит вверх

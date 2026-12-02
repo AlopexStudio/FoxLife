@@ -30,6 +30,114 @@ namespace FoxLife
             protos[Kind.Elder] = new[] { MakeElder(10), MakeElder(11) };
             protos[Kind.Shroom] = new[] { MakeShroom(12, false), MakeShroom(13, true) };
             protos[Kind.Bush] = new[] { MakeBush(14), MakeBush(15) };
+            farMat = new Material(m);
+            farMat.SetFloat("_LodClip", 2f);
+            StartCoroutine(BuildFarAsync());
+        }
+
+        // ---------- дальний лес: весь остров простыми кронами-кубиками ----------
+        // Вблизи стоят настоящие деревья (плитки ниже), а издалека остров без леса выглядел бы голым полем.
+        // Кроны-кубики рисуются только дальше NearRadius (шейдер вырезает круг вокруг камеры).
+
+        Material farMat;
+        /// <summary>До скольких метров от камеры точно стоят настоящие деревья (дальше — дальний лес).</summary>
+        public float NearRadius { get; private set; }
+
+        static readonly Color FLeafA = H("#6FA857"), FLeafB = H("#83BB66"), FPink = H("#F0A9C8"), FPine = H("#3F6D47"), FPineB = H("#4B7B51"),
+            FElder = H("#4E8C49"), FBark = H("#6E4B2E"), FViolet = H("#9A72DA"), FTeal = H("#5CC9BB"), FStem = H("#E8E0D2"), FBush = H("#72A85A");
+
+        public static void Box(List<Vector3> v, List<Vector3> n, List<Color32> c, List<int> t, Vector3 p, Vector3 size, float yaw, Color col)
+        {
+            var q = Quaternion.Euler(0, yaw, 0);
+            Vector3 hx = q * new Vector3(size.x * 0.5f, 0, 0), hz = q * new Vector3(0, 0, size.z * 0.5f), up = new Vector3(0, size.y, 0);
+            Color top = Color.Lerp(col, Color.white, 0.06f);
+            void Face(Vector3 a, Vector3 b, Vector3 cc, Vector3 d, Vector3 nn, Color fc)
+            {
+                int i = v.Count;
+                v.Add(a); v.Add(b); v.Add(cc); v.Add(d);
+                for (int k = 0; k < 4; k++) { n.Add(nn); c.Add(fc); }
+                t.Add(i); t.Add(i + 1); t.Add(i + 2); t.Add(i); t.Add(i + 2); t.Add(i + 3);
+            }
+            Vector3 b0 = p - hx - hz, b1 = p - hx + hz, b2 = p + hx + hz, b3 = p + hx - hz;
+            Face(b0 + up, b1 + up, b2 + up, b3 + up, Vector3.up, top);
+            Face(b0, b0 + up, b3 + up, b3, -hz.normalized, col);
+            Face(b3, b3 + up, b2 + up, b2, hx.normalized, col);
+            Face(b2, b2 + up, b1 + up, b1, hz.normalized, col);
+            Face(b1, b1 + up, b0 + up, b0, -hx.normalized, col);
+        }
+
+        static Color Jit(Color c, float r) => new Color(Mathf.Clamp01(c.r + (r - 0.5f) * 0.08f), Mathf.Clamp01(c.g + (r - 0.5f) * 0.1f), Mathf.Clamp01(c.b + (r - 0.5f) * 0.06f));
+
+        System.Collections.IEnumerator BuildFarAsync()
+        {
+            const float tile = 256f, step = 6f;
+            var v = new List<Vector3>(); var n = new List<Vector3>(); var c = new List<Color32>(); var t = new List<int>();
+            for (float tx = Town.MinX; tx < Town.MinX + Town.W; tx += tile)
+            {
+                for (float tz = Town.MinZ; tz < Town.MinZ + Town.H; tz += tile)
+                {
+                    v.Clear(); n.Clear(); c.Clear(); t.Clear();
+                    for (float gx = 0; gx < tile; gx += step)
+                        for (float gz = 0; gz < tile; gz += step)
+                        {
+                            int hx = Mathf.RoundToInt((tx + gx) / step) + 5000, hz = Mathf.RoundToInt((tz + gz) / step) + 5000;
+                            float x = tx + gx + Hs(hx, 21, hz) * step, z = tz + gz + Hs(hx, 22, hz) * step;
+                            if (Island.CoastDist(x, z) < 6f || Island.ValleyWeight(x, z) > 0.02f) continue;
+                            var zone = Island.ZoneAt(x, z);
+                            float h = Town.Height(x, z);
+                            if (h < 0.3f) continue;
+                            var kind = Pick(zone, h, Hs(hx, 23, hz), out float density);
+                            density *= Mathf.Lerp(0.25f, 1.6f, Mathf.PerlinNoise(x * 0.012f + 9f, z * 0.012f + 2f));
+                            if (kind == null || Hs(hx, 24, hz) > density * 1.6f * (step * step / 16f) * 0.55f) continue;
+                            if (Island.RiverDist(x, z) < 12f || Island.LakeDist(x, z) < 1.1f) continue;
+                            float sc = 0.8f + Hs(hx, 25, hz) * 0.45f, yaw = Hs(hx, 26, hz) * 90f, r = Hs(hx, 27, hz);
+                            var p = new Vector3(x, Mathf.Round(h * 4f) / 4f - 0.1f, z);
+                            switch (kind.Value)
+                            {
+                                case Kind.Tree: case Kind.Orchard: case Kind.Blossom:
+                                {
+                                    float cr = (kind == Kind.Tree ? 3.8f : 3.2f) * sc;
+                                    Box(v, n, c, t, p, new Vector3(0.5f, 2.2f * sc, 0.5f), yaw, FBark);
+                                    Box(v, n, c, t, p + Vector3.up * 1.8f * sc, new Vector3(cr, cr * 0.85f, cr), yaw, Jit(kind == Kind.Blossom ? FPink : r > 0.5f ? FLeafA : FLeafB, r));
+                                    break;
+                                }
+                                case Kind.Pine:
+                                    Box(v, n, c, t, p + Vector3.up * 0.7f * sc, new Vector3(3f * sc, 2.4f * sc, 3f * sc), yaw, Jit(FPine, r));
+                                    Box(v, n, c, t, p + Vector3.up * 3.1f * sc, new Vector3(1.9f * sc, 2.2f * sc, 1.9f * sc), yaw + 20f, Jit(FPineB, r));
+                                    Box(v, n, c, t, p + Vector3.up * 5.3f * sc, new Vector3(0.8f * sc, 1.2f * sc, 0.8f * sc), yaw, Jit(FPine, r));
+                                    break;
+                                case Kind.Elder:
+                                    Box(v, n, c, t, p, new Vector3(2.2f * sc, 13f * sc, 2.2f * sc), yaw, FBark);
+                                    Box(v, n, c, t, p + Vector3.up * 11f * sc, new Vector3(13f * sc, 7f * sc, 13f * sc), yaw, Jit(FElder, r));
+                                    break;
+                                case Kind.Shroom:
+                                {
+                                    bool tall = r > 0.5f;
+                                    float st = (tall ? 2.8f : 1.6f) * sc;
+                                    Box(v, n, c, t, p, new Vector3(0.6f, st, 0.6f), yaw, FStem);
+                                    Box(v, n, c, t, p + Vector3.up * st, new Vector3(2.8f * sc, 0.8f * sc, 2.8f * sc), yaw, tall ? FViolet : FTeal);
+                                    break;
+                                }
+                                default:
+                                    Box(v, n, c, t, p, new Vector3(2.1f * sc, 1.2f * sc, 2.1f * sc), yaw, Jit(FBush, r));
+                                    break;
+                            }
+                        }
+                    if (v.Count > 0)
+                    {
+                        var mesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                        mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetColors(c); mesh.SetTriangles(t, 0);
+                        mesh.RecalculateBounds();
+                        var go = new GameObject("дальний лес");
+                        go.transform.SetParent(transform, false);
+                        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                        var mr = go.AddComponent<MeshRenderer>();
+                        mr.sharedMaterial = farMat;
+                        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    }
+                    yield return null;
+                }
+            }
         }
 
         static Color H(string hex) { ColorUtility.TryParseHtmlString(hex, out var c); return c; }
@@ -156,6 +264,8 @@ namespace FoxLife
                 timer = 0.4f;
                 var f = g.cam.target;
                 float radius = Mathf.Clamp(g.cam.dist * 3.2f, 140f, 320f);
+                // настоящие деревья плитками 64 м: до (радиус − полдиагонали плитки) они точно стоят
+                NearRadius = Mathf.Max(0f, radius - 46f);
                 wanted.Clear();
                 int i0 = Mathf.FloorToInt((f.x - radius - Town.MinX) / Tile), i1 = Mathf.FloorToInt((f.x + radius - Town.MinX) / Tile);
                 int k0 = Mathf.FloorToInt((f.z - radius - Town.MinZ) / Tile), k1 = Mathf.FloorToInt((f.z + radius - Town.MinZ) / Tile);
