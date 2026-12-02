@@ -39,10 +39,29 @@ namespace FoxLife
             if (sites != null) return;
             sites = new List<Site>();
             cells = new Dictionary<long, List<int>>();
+            WorldGraph.Clear();
             try { MakePlan(); }
             catch (Exception e) { Debug.LogWarning("Landmarks plan: " + e); }
+            try { PlanWays(); }
+            catch (Exception e) { Debug.LogWarning("Landmarks ways: " + e); }
+            WorldGraph.AddRivers();
+            WorldGraph.BuildLaneGrid();
             PlannedCount = sites.Count;
         }
+
+        /// <summary>План построек и граф мира готовы (считаются один раз).</summary>
+        public static void EnsurePlan() => Ensure();
+
+        /// <summary>Жилой дом: место в плане и в графе мира (дверь — на стороне лица, −Z).</summary>
+        static void AddHome(Vector2 p, float r, float yaw, int seed, HouseKind kind)
+        {
+            Add(p, r, l => l.House(p, yaw, seed, kind));
+            var face = new Vector2(-Mathf.Sin(yaw * Mathf.Deg2Rad), -Mathf.Cos(yaw * Mathf.Deg2Rad));
+            WorldGraph.Homes.Add(new WorldGraph.Home { p = p, yaw = yaw, kind = kind, door = p + face * (r * 0.75f + 1.2f) });
+        }
+
+        /// <summary>Место на дороге или рельсах (с запасом r): постройки сюда не ставим.</summary>
+        static bool OnWay(Vector2 p, float r) => Island.RoadDist(p.x, p.y) < r + 2.2f || WorldGraph.RailDist(p.x, p.y) < r + 2.6f;
 
         static long Key(int cx, int cz) => ((long)cx << 32) ^ (uint)cz;
 
@@ -64,6 +83,7 @@ namespace FoxLife
         public static bool Free(float x, float z)
         {
             if (Clearance(x, z) <= 0) return false;
+            if (WorldGraph.Blocked(x, z)) return false; // на дорогах, рельсах и тропинках деревья не растут
             // в деревнях (кроме лесных Корней) — поляна
             for (int i = 1; i < Island.Settlements.Length; i++)
             {
@@ -160,6 +180,7 @@ namespace FoxLife
 
         static void MakePlan()
         {
+            ports.Clear();
             PlanCapital();
             PlanHarbor();
             PlanCape();

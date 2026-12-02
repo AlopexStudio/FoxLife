@@ -56,16 +56,10 @@ Shader "FoxLife/VoxelColor"
             }
 
             float _FoxNightGlow; // 0 днём, 1 ночью: окна, фонари и кристаллы светятся (альфа цвета < 1)
-            float4 _FoxDetail; // xy — центр подробной земли, z — радиус: там дальний вид не рисуется, w — радиус настоящих деревьев
 
             half4 frag (Varyings i) : SV_Target
             {
-                if (_LodClip > 0 && i.positionWS.y > -0.45)
-                {
-                    float2 dd = i.positionWS.xz - _FoxDetail.xy;
-                    float rr = _LodClip > 1.5 ? _FoxDetail.w : _FoxDetail.z; // 2 — дальний лес: свой радиус (там стоят настоящие деревья)
-                    if (dot(dd, dd) < rr * rr) discard;
-                }
+                FoxLodClip(_LodClip, i.positionWS); // упрощённые виды — только там, где нет более подробного
                 half3 c = SRGBToLinear(i.color.rgb);
                 // трава (зелёный цвет) меняется со временем года, снег ложится на всё, что смотрит вверх
                 half grass = saturate((c.g - max(c.r, c.b) * 1.05) * 12);
@@ -95,13 +89,18 @@ Shader "FoxLife/VoxelColor"
 
         Pass
         {
+            // глубина — с тем же вырезом упрощённых видов, иначе спрятанный дальний вид закрыл бы подробную землю
             Name "DepthOnly"
             Tags { "LightMode"="DepthOnly" }
             ZWrite On ColorMask R
             HLSLPROGRAM
-            #pragma vertex DepthOnlyVertex
-            #pragma fragment DepthOnlyFragment
-            #include "Packages/com.unity.render-pipelines.universal/Shaders/DepthOnlyPass.hlsl"
+            #pragma vertex dv
+            #pragma fragment df
+            #include "FoxLit.hlsl"
+            struct DA { float4 positionOS : POSITION; };
+            struct DV { float4 positionCS : SV_POSITION; float3 wp : TEXCOORD0; };
+            DV dv (DA v) { DV o; o.wp = TransformObjectToWorld(v.positionOS.xyz); o.positionCS = TransformWorldToHClip(o.wp); return o; }
+            half df (DV i) : SV_Target { FoxLodClip(_LodClip, i.wp); return i.positionCS.z; }
             ENDHLSL
         }
     }

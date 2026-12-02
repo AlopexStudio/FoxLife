@@ -50,6 +50,13 @@ namespace FoxLife
                     a.dir = args[i + 1];
                     a.islandOnly = true;
                 }
+                else if (args[i] == "-foxworld")
+                {
+                    // быстрая проверка графа мира и видов земли: картинка графа, проверки и десяток снимков
+                    var a = new GameObject("AutoShots").AddComponent<AutoShots>();
+                    a.dir = args[i + 1];
+                    a.islandOnly = true; a.worldQuick = true;
+                }
                 else if (args[i] == "-foxwardrobe")
                 {
                     var a = new GameObject("AutoShots").AddComponent<AutoShots>();
@@ -477,7 +484,7 @@ namespace FoxLife
             yield return Shot("0g_builder_prop");
             {
                 var bdef = Catalog.Get("p_bridge2");
-                var cq = Town.Creek.PointAt(Town.Creek.Length * 0.62f);
+                var cq = Town.Creek.PointAt(108.2f); // то же место, что до продления ручья
                 bool bridgeOk = false;
                 for (int rot = 0; rot < 2 && !bridgeOk; rot++)
                 {

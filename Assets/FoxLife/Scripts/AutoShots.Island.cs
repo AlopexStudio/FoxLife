@@ -6,7 +6,7 @@ namespace FoxLife
     /// <summary>Облёт острова: вид сверху и зоны («-foxisland папка» — только он, около минуты).</summary>
     public partial class AutoShots
     {
-        bool islandOnly;
+        bool islandOnly, worldQuick;
 
         IEnumerator IslandOnly()
         {
@@ -76,14 +76,37 @@ namespace FoxLife
                     ("90_wizard_tower", Spot("башня"), 60f, 20f, 120f),
                     ("91_campsite", Spot("стоянка"), 30f, 30f, 0f),
                     ("92_tram", new Vector2(205f, -90f), 60f, 30f, 300f),
+                    ("97_tram_slope", Spot("рельсы на склоне"), 32f, 20f, 60f),
+                    ("98_station", Spot("станция Красная линия"), 28f, 30f, 120f),
+                    ("98b_station_blue", Spot("станция Синяя линия"), 40f, 35f, 300f),
+                    ("99_balloon_port", Spot("причал шаров"), 60f, 14f, 30f),
+                    ("9a_spring", Spot("родник"), 28f, 35f, 0f),
+                    ("9b_creek_outflow", new Vector2(-150f, -121f), 70f, 40f, 0f),
+                    ("9b2_valley_creek", new Vector2(-40f, -62f), 45f, 45f, 0f),
+                    ("9c_horizon_sw", new Vector2(Island.X0 + 40f, Island.Z0 + 60f), 60f, 6f, 225f),
+                    ("9c2_horizon_ne", new Vector2(Island.X1 - 60f, Island.Z1 - 40f), 80f, 8f, 45f),
+                    ("9d_lod_ground", Island.M(0.45f, 0.5f), 40f, 10f, 30f),
+                    ("9d2_lod_mid", Island.M(0.6f, 0.45f), 160f, 22f, 300f),
                     ("86_night_square", Landmarks.Square, 70f, 32f, 200f),
                 };
                 // постройки острова собираются по одной за кадр — ждём, пока все встанут
                 for (int i = 0; i < 400 && Landmarks.BuiltCount < Landmarks.PlannedCount; i++) yield return null;
                 log.WriteLine($"ОСТРОВ карта: {Island.MapBuildMs:0} мс");
                 log.WriteLine($"ОСТРОВ постройки: {Landmarks.BuiltCount} из {Landmarks.PlannedCount}, ориентиров {Landmarks.Spots.Count}");
+                try
+                {
+                    var t0g = Time.realtimeSinceStartup;
+                    WorldGraph.SavePng(System.IO.Path.Combine(dir, "worldgraph.png"));
+                    var desc = WorldGraph.Describe();
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "worldgraph.txt"), desc);
+                    foreach (var l in desc.Split((char)10)) if (l.Trim().Length > 0) log.WriteLine("ГРАФ " + l.Trim());
+                    foreach (var l in WorldGraph.Check()) log.WriteLine("ГРАФ проблема: " + l);
+                    log.WriteLine($"ГРАФ картинка за {(Time.realtimeSinceStartup - t0g):0.0} с");
+                }
+                catch (System.Exception e) { log.WriteLine("ГРАФ ошибка " + e); }
                 foreach (var st in stops)
                 {
+                    if (worldQuick && !st.name.StartsWith("60") && !st.name.StartsWith("9")) continue;
                     if (st.name.StartsWith("86")) { g.minutes = (1 * 7 + 3) * 1440f + 21.6f * 60f; }
                     g.cam.Follow(null);
                     CameraRig.Overview = st.dist > CameraRig.MaxDist;
@@ -96,6 +119,24 @@ namespace FoxLife
                     float fps = (Time.frameCount - f0) / Mathf.Max(0.01f, Time.realtimeSinceStartup - t0);
                     log.WriteLine($"ОСТРОВ {st.name}: зона {Island.ZoneNames[Island.ZoneAt(st.p.x, st.p.y)]}, высота {Town.Height(st.p.x, st.p.y):0.0} м, {g.house.terrain.Stats}, FPS при подгрузке {fps:0}");
                     yield return Shot(st.name);
+                }
+                // проверка подгрузки на ходу: камера летит низко 40 м/с, снимки по пути (дыр между видами быть не должно)
+                {
+                    g.minutes = (1 * 7 + 3) * 1440f + 12.5f * 60f;
+                    CameraRig.Overview = false;
+                    var a = Island.M(0.3f, 0.55f); var b = Island.M(0.62f, 0.5f);
+                    g.cam.dist = 45f; g.cam.pitch = 16f; g.cam.yaw = 90f;
+                    float t0 = Time.realtimeSinceStartup; int shot = 0;
+                    while (true)
+                    {
+                        float tt = Time.realtimeSinceStartup - t0, k = Mathf.Clamp01(tt * 40f / (b - a).magnitude);
+                        var p = Vector2.Lerp(a, b, k);
+                        g.cam.target = new Vector3(p.x, 0, p.y);
+                        if (tt > 1.5f * (shot + 1) && shot < 4) { shot++; yield return Shot("9e_motion_" + shot); }
+                        if (k >= 1f || tt > 9f) break;
+                        yield return null;
+                    }
+                    log.WriteLine($"ОСТРОВ на ходу: {g.house.terrain.Stats}");
                 }
                 CameraRig.Overview = false;
                 g.minutes = m0;

@@ -279,7 +279,48 @@ namespace FoxLife
 
         MenuScreen settingsFrom = MenuScreen.Pause;
 
-        internal void CloseSettings() { moneyText = ""; screen = settingsFrom; }
+        internal void CloseSettings() { moneyText = ""; screen = settingsFrom; GfxSettings.Save(); }
+
+        /// <summary>Ползунок настройки: подпись, значение словами и сам ползунок.</summary>
+        float GfxSlider(string name, string tip, float val, float min, float max, string shown)
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(new GUIContent(name, tip), sBold, W(190));
+            float nv = GUILayout.HorizontalSlider(val, min, max, Hh(24));
+            GUILayout.Label(shown, sBold, W(90));
+            GUILayout.EndHorizontal();
+            return nv;
+        }
+
+        void GfxSection()
+        {
+            GUILayout.Space(8);
+            GUILayout.Label("Графика", sBig);
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < GfxSettings.PresetNames.Length; i++)
+            {
+                int k = i;
+                if (Btn(GfxSettings.PresetNames[i], false, W(160))) Defer(() => GfxSettings.Preset(k));
+            }
+            GUILayout.EndHorizontal();
+            float d = GfxSlider("Подробная земля", "Сколько метров вокруг камеры земля из мелких кубиков. Меньше — быстрее", GfxSettings.Detail, 60f, 170f, $"{GfxSettings.Detail:0} м");
+            float m = GfxSlider("Средний вид", "Докуда земля ступеньками по метру (дальше — совсем простой вид). Влево до конца — выключен",
+                GfxSettings.Mid < 150f ? 100f : GfxSettings.Mid, 100f, 800f, GfxSettings.Mid < 150f ? "выкл" : $"{GfxSettings.Mid:0} м");
+            float v = GfxSlider("Дальность обзора", "Как далеко видно с земли и как густа дымка вдали", GfxSettings.View, 0.6f, 2.5f, $"×{GfxSettings.View:0.0}");
+            float t = GfxSlider("Настоящие деревья", "Сколько вокруг объёмных деревьев и кустов (дальше — простые кроны)", GfxSettings.Trees, 0.5f, 1.6f, $"×{GfxSettings.Trees:0.0}");
+            float sc = GfxSlider("Разрешение кадра", "Меньше — быстрее, но картинка мягче", GfxSettings.Scale, 0.5f, 1f, $"{GfxSettings.Scale * 100f:0}%");
+            if (d != GfxSettings.Detail || v != GfxSettings.View || t != GfxSettings.Trees || sc != GfxSettings.Scale || Mathf.Abs(m - (GfxSettings.Mid < 150f ? 100f : GfxSettings.Mid)) > 0.01f)
+                Defer(() =>
+                {
+                    GfxSettings.Detail = Mathf.Round(d / 5f) * 5f; GfxSettings.View = Mathf.Round(v * 10f) / 10f; GfxSettings.Trees = Mathf.Round(t * 10f) / 10f;
+                    GfxSettings.Mid = m < 150f ? 0f : Mathf.Round(m / 10f) * 10f; GfxSettings.Scale = Mathf.Round(sc * 20f) / 20f;
+                    GfxSettings.Apply();
+                });
+            if (Btn("Тени — " + GfxSettings.ShadowNames[GfxSettings.Shadows], false, Hh(34))) Defer(() => { GfxSettings.Shadows = (GfxSettings.Shadows + 1) % 4; GfxSettings.Apply(); });
+            if (Btn(new GUIContent("Сглаживание краёв — " + (GfxSettings.Msaa <= 1 ? "выкл" : "×" + GfxSettings.Msaa), "Ровные края без лесенки; выключенное — быстрее"), false, Hh(34)))
+                Defer(() => { GfxSettings.Msaa = GfxSettings.Msaa >= 8 ? 1 : GfxSettings.Msaa * 2; GfxSettings.Apply(); });
+            if (Btn("Зверушки вокруг — " + (GfxSettings.Fauna ? "да" : "нет"), false, Hh(34))) Defer(() => GfxSettings.Fauna = !GfxSettings.Fauna);
+        }
         List<(string name, string path, string info)> townChoices;
 
         /// <summary>Новая игра: если сохранены свои города — сначала выбрать город.</summary>
@@ -313,7 +354,7 @@ namespace FoxLife
         void SettingsScreen()
         {
             bool inGame = settingsFrom == MenuScreen.Pause;
-            float w = 560, h = inGame ? 800 : 420;
+            float w = 620, h = inGame ? 860 : 720;
             var r = new Rect((vw - w) / 2, Mathf.Max(10, (vh - h) / 2), w, Mathf.Min(h, vh - 20));
             GUILayout.BeginArea(r, sPanel);
             settingsScroll = GUILayout.BeginScrollView(settingsScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar);
@@ -343,6 +384,7 @@ namespace FoxLife
                 GUILayout.EndHorizontal();
                 if (mv != G.sound.musicVolume || sv != G.sound.soundVolume) { G.sound.musicVolume = mv; G.sound.soundVolume = sv; G.sound.SaveVolumes(); }
             }
+            GfxSection();
 
             if (inGame)
             {

@@ -71,7 +71,8 @@ namespace FoxLife
                             p.baseH[ii + kk * Chunk] = Mathf.Lerp(Mathf.Lerp(a, bb, tx), Mathf.Lerp(c, d, tx), tz);
                         }
                     }
-                    p.roadNear = !p.nearValley && (Island.RoadDist(x0 + span * 0.5f, z0 + span * 0.5f) < 22f || Island.StreamDist(x0 + span * 0.5f, z0 + span * 0.5f) < 22f);
+                    p.roadNear = !p.nearValley && (Island.RoadDist(x0 + span * 0.5f, z0 + span * 0.5f) < 22f || Island.StreamDist(x0 + span * 0.5f, z0 + span * 0.5f) < 22f
+                        || WorldGraph.LaneDist(x0 + span * 0.5f, z0 + span * 0.5f) < 26f);
                     if (!p.nearValley)
                         for (int gz = 0; gz < ZG; gz++)
                             for (int gx = 0; gx < ZG; gx++)
@@ -342,6 +343,8 @@ namespace FoxLife
                     return rd < 1.2f || hash < 0.5f ? Surf.Dirt : Surf.Gravel;
                 }
                 if (Island.StreamDist(wx, wz) < (tY < 0.4f ? 4f : 2.2f)) return Surf.Pebble;
+                // тропинки к хуторам и домам — узкие, утоптанные
+                if (tY > 0.1f && WorldGraph.LaneDist(wx, wz) < 0.85f) return hash < 0.55f ? Surf.Dirt : Surf.Gravel;
             }
             if (tY > -0.1f && Island.RiverDist(wx, wz) < Island.RiverHalf(wz) + 0.6f) return Surf.Pebble; // горная часть реки: галечное дно
             float snow = Island.SnowLine + (Mathf.PerlinNoise(wx * 0.05f, wz * 0.05f) - 0.5f) * 5f;
@@ -606,7 +609,7 @@ namespace FoxLife
         public IslandFoliage foliage;
 
         /// <summary>Сколько страниц земли и кусков сейчас в памяти (для журнала автотеста).</summary>
-        public string Stats => $"страниц {pages.Count}, кусков {chunks.Count}, радиус {radius:0} м, растений {(foliage != null ? foliage.TileCount : 0)} плиток, кусок в среднем {(meshCount > 0 ? meshWatch.ElapsedMilliseconds / (float)meshCount : 0):0} мс";
+        public string Stats => $"страниц {pages.Count}, кусков {chunks.Count}, радиус {radius:0} м, растений {(foliage != null ? foliage.TileCount : 0)} плиток, кусок в среднем {(meshCount > 0 ? meshWatch.ElapsedMilliseconds / (float)meshCount : 0):0} мс, средний вид {mids.Count} плиток";
 
         /// <summary>Земля готова: страницы можно считать, куски — строить.</summary>
         bool ready;
@@ -702,8 +705,11 @@ namespace FoxLife
         {
             foreach (var c in chunks.Values) KillMeshes(c);
             chunks.Clear();
+            foreach (var m in mids.Values) KillMeshes(m);
+            mids.Clear();
             if (lodRoot != null) KillMeshes(lodRoot.gameObject);
             KillMeshes(brooks);
+            KillMask();
             pages.Clear();
         }
 
@@ -731,13 +737,16 @@ namespace FoxLife
                 streamTimer = 0.25f;
                 var cam = Game.I.cam;
                 focus = cam.target;
-                radius = Mathf.Clamp(140f - cam.dist * 0.2f, 70f, 130f); // с высоты подробности не видны — там дальний вид
+                float dr = GfxSettings.Detail; // дальность подробной земли — из настроек графики
+                radius = Mathf.Clamp(dr + 40f - cam.dist * 0.2f, dr * 0.6f, dr * 1.3f); // с высоты подробности не видны — там дальний вид
                 Shader.SetGlobalVector(DetailId, new Vector4(focus.x, focus.z, radius - 10f, foliage != null ? foliage.NearRadius : 0f));
                 // далёкие куски убираем
                 var gone = new List<Vector2Int>();
                 foreach (var kv in chunks) if (ChunkDist(kv.Key.x, kv.Key.y) > radius + 24f) gone.Add(kv.Key);
-                foreach (var k in gone) { KillMeshes(chunks[k]); chunks.Remove(k); }
+                // клетку снимаем с маски в том же кадре, когда удаляем сетку: на её месте сразу виден средний или дальний вид
+                foreach (var k in gone) { KillMeshes(chunks[k]); chunks.Remove(k); Mark(0, MinX + k.x * S, MinZ + k.y * S, Chunk * S, false); }
                 Wanted();
+                PlanMid();
             }
             // новые куски, ближние — первыми, пока в кадре есть ~10 мс (кадры не проседают)
             var budget = System.Diagnostics.Stopwatch.StartNew();
@@ -749,6 +758,7 @@ namespace FoxLife
                 MeshChunk(k.x, k.y, Mathf.Min(NX, k.x + Chunk), Mathf.Min(NZ, k.y + Chunk));
                 if (budget.ElapsedMilliseconds > 10) break;
             }
+            UpdateMid(budget);
             // неправленые страницы вдали выгружаем: их можно посчитать заново
             cleanTimer -= Time.unscaledDeltaTime;
             if (cleanTimer <= 0f)
@@ -815,6 +825,7 @@ namespace FoxLife
             if (chunks.TryGetValue(key, out var old) && old != null) KillMeshes(old);
             var go = MeshHeights(x0, z0, x1, z1);
             chunks[key] = go;
+            Mark(0, MinX + x0 * S, MinZ + z0 * S, Chunk * S, true); // здесь теперь подробная земля: упрощённые виды прячутся
             if (go != null)
             {
                 go.AddComponent<MeshCollider>().sharedMesh = go.GetComponent<MeshFilter>().sharedMesh;
@@ -913,8 +924,7 @@ namespace FoxLife
                             int nx = x + N[f].x, nz = z + N[f].z;
                             if ((uint)nx < (uint)NX && (uint)nz < (uint)NZ && TopV(nx, nz) >= wt) shore = true;
                         }
-                        // глубокое море — дальним видом (иначе прямоугольники воды другого цвета); вблизи берега и в озере — прозрачная вода
-                        if (dpt < 6 || IslandLakeOrRiver(x, z)) WaterQuad(origin + new Vector3(x + 0.5f, wt, z + 0.5f) * S, shore, Mathf.Clamp01(dpt / 6f));
+                        WaterQuad(origin + new Vector3(x + 0.5f, wt, z + 0.5f) * S, shore, Mathf.Clamp01(dpt / 6f));
                     }
                     else
                     {

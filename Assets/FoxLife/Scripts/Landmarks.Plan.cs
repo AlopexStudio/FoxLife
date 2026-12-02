@@ -7,9 +7,9 @@ namespace FoxLife
     public partial class Landmarks
     {
         static Vector2 Nudge(Vector2 p, float r, int seed, float search = 30f)
-            => Best(p, search, seed, q => Land(q, r) && DryOfRiver(q, r) && !Overlaps(q, r) ? -(q - p).magnitude : -9999f, 120);
+            => Best(p, search, seed, q => Land(q, r) && DryOfRiver(q, r) && !Overlaps(q, r) && !OnWay(q, r) ? -(q - p).magnitude : -9999f, 120);
 
-        static bool Ok(Vector2 p, float r) => Land(p, r) && DryOfRiver(p, r) && !Overlaps(p, r);
+        static bool Ok(Vector2 p, float r) => Land(p, r) && DryOfRiver(p, r) && !Overlaps(p, r) && !OnWay(p, r);
 
         /// <summary>Идём от точки в сторону dir, пока не дойдём до моря (возвращает последнюю точку на суше).</summary>
         static Vector2 WalkToSea(Vector2 from, Vector2 dir, float max = 500f)
@@ -51,6 +51,7 @@ namespace FoxLife
             {
                 var sp = sq + Dir(i * 60f + 25f + Hs(i, 3, 3) * 14f) * (9.5f + Hs(i, 4, 4) * 2f);
                 float yaw = FaceYaw((sq - sp).normalized) + 180f; int si = i;
+                if (OnWay(sp, 1.8f)) continue;
                 Add(sp, 1.8f, l => Props.MarketStall(l.root, V(sp.x, G(sp), sp.y), yaw, si));
             }
             var tower = Nudge(sq + new Vector2(-4f, SquareR + 5.5f), 5f, 12, 12f);
@@ -58,7 +59,8 @@ namespace FoxLife
             var hall = Nudge(sq + new Vector2(-(SquareR + 10f), -3f), 9f, 13, 15f);
             Add(hall, 10f, l => l.DomeHall(hall, FaceYaw((sq - hall).normalized)));
             var bt = Nudge(sq + new Vector2(8f, -(SquareR + 11f)), 4f, 14, 15f);
-            Add(bt, 4f, l => l.BalloonTower(bt));
+            Add(bt, 4f, l => l.BalloonTower(bt, false));
+            Port("Хартбрук", bt);
 
             // улицы: лучи от площади и кольцо
             streets.Clear(); segA = segB = null;
@@ -106,7 +108,7 @@ namespace FoxLife
                 var p = sq + Dir(a + Hs((int)a, 6, 6) * 6f) * (SquareR + 6.5f);
                 if (!Ok(p, 4.2f) || StreetDist(p.x, p.y) < 4.5f) continue;
                 float yaw = FaceYaw((sq - p).normalized); int sd = seed++;
-                Add(p, 4.2f, l => l.House(p, yaw, sd, HouseKind.Shop));
+                AddHome(p, 4.2f, yaw, sd, HouseKind.Shop);
             }
             // дома вдоль улиц
             foreach (var s in streets)
@@ -127,7 +129,7 @@ namespace FoxLife
                             if (!Ok(c, 4.3f) || StreetDist(c.x, c.y) < 4.4f) continue;
                             float yaw = FaceYaw(-n) + (Hs(seed, (int)u, 10) - 0.5f) * 6f; int sd = seed++;
                             var kind = dc < 60f && Hs(sd, 1, 12) < 0.45f ? HouseKind.Shop : HouseKind.Town;
-                            Add(c, 4.3f, l => l.House(c, yaw, sd, kind));
+                            AddHome(c, 4.3f, yaw, sd, kind);
                         }
                     }
                     carry = 0;
@@ -139,8 +141,8 @@ namespace FoxLife
                 var c = sq + Dir(Hs(i, 71, 1) * 360f) * (SquareR + 8f + Mathf.Sqrt(Hs(i, 71, 2)) * 70f);
                 float sdist = StreetDist(c.x, c.y);
                 if (sdist < 5.5f || sdist > 22f || !Ok(c, 4.3f)) continue;
-                float yaw = Hs(i, 71, 3) * 360f; int sd = seed++;
-                Add(c, 4.3f, l => l.House(c, yaw, sd, HouseKind.Town));
+                float yaw = FaceYaw(StreetDir(c)) + (Hs(i, 71, 3) - 0.5f) * 20f; int sd = seed++;
+                AddHome(c, 4.3f, yaw, sd, HouseKind.Town);
             }
             // фонари вдоль улиц
             int lamps = 0;
@@ -155,7 +157,20 @@ namespace FoxLife
                 }
         }
 
-        public void BalloonTower(Vector2 p)
+        /// <summary>Направление к ближайшей улице столицы.</summary>
+        static Vector2 StreetDir(Vector2 p)
+        {
+            const float e = 2f;
+            var g = new Vector2(StreetDist(p.x + e, p.y) - StreetDist(p.x - e, p.y), StreetDist(p.x, p.y + e) - StreetDist(p.x, p.y - e));
+            return g.sqrMagnitude < 1e-6f ? Vector2.down : -g.normalized;
+        }
+
+        public void BalloonTower(Vector2 p) => BalloonTower(p, true);
+
+        /// <summary>Высота площадки башни воздушных шаров (корзина садится сюда).</summary>
+        static float TowerTop(Vector2 p) => Ground(p, 6f, 6f, 0, out _) + 14.4f;
+
+        public void BalloonTower(Vector2 p, bool withBalloon)
         {
             float y0 = Ground(p, 6f, 6f, 0, out float low), found = y0 - low + 0.5f;
             var v = new Vox(V(-3.5f, -found - 0.5f, -3.5f), V(3.5f, 17f, 3.5f), 0.25f, 81);
@@ -174,6 +189,7 @@ namespace FoxLife
             // флажки на растяжках
             for (int i = 0; i < 8; i++) v.Box(V(-2.4f + i * 0.65f, 13.4f, -2.65f), V(-2.15f + i * 0.65f, 13.9f, -2.45f), Pick(new[] { H("#E8504A"), H("#F6D365"), H("#5FB3C9"), H("#F27C9B") }, i, 3));
             Mesh(v, "Башня воздушных шаров", V(p.x, y0, p.y), 0);
+            if (!withBalloon) return;
             var b = Balloon(V(p.x, y0 + 14.4f, p.y), 5);
             if (b != null) b.AddComponent<Bob>().Set(0.35f, 0.5f, 1.5f, 5);
         }
@@ -207,7 +223,7 @@ namespace FoxLife
                     var c = p - dir * (11f + Hs(seed, j, 3) * 5f) + perp * (j * 10.5f + (Hs(seed, j, 4) - 0.5f) * 3f);
                     if (!Ok(c, 4.3f)) continue;
                     float yaw = FaceYaw(dir); int sd = seed++;
-                    Add(c, 4.3f, l => l.House(c, yaw, sd, Hs(sd, 2, 2) < 0.5f ? HouseKind.Shop : HouseKind.Town));
+                    AddHome(c, 4.3f, yaw, sd, Hs(sd, 2, 2) < 0.5f ? HouseKind.Shop : HouseKind.Town);
                 }
             }
             // парусники в заливе и в море
@@ -239,7 +255,7 @@ namespace FoxLife
             Add(lh, 5f, l => l.Lighthouse(lh));
             Spots["маяк"] = lh; Spots["сваи"] = shoreAt(Island.Settlements[4].c);
             var kp = Best(lh, 30f, 22, q => Land(q, 8f) && !Overlaps(q, 4.5f) && (q - lh).magnitude > 9f ? -Mathf.Abs((q - lh).magnitude - 13f) : -9999f);
-            Add(kp, 4.5f, l => l.House(kp, FaceYaw((lh - kp).normalized) + 90f, 2201, HouseKind.Keeper));
+            AddHome(kp, 4.5f, FaceYaw((lh - kp).normalized) + 90f, 2201, HouseKind.Keeper);
 
             var c = Island.Settlements[4].c;
             var shore = WalkToSea(c, Vector2.right, 500f);
@@ -251,7 +267,7 @@ namespace FoxLife
                 float h = G(p);
                 if (h > -0.3f || h < -2.2f || Overlaps(p, 4f)) continue;
                 float yaw = FaceYaw(-dir) + (Hs(seed, j, 3) - 0.5f) * 40f; int sd = seed++;
-                Add(p, 4f, l => l.House(p, yaw, sd, HouseKind.Stilt));
+                AddHome(p, 4f, yaw, sd, HouseKind.Stilt);
             }
             // рыбацкие домики на берегу
             for (int j = -2; j <= 2; j++)
@@ -259,7 +275,7 @@ namespace FoxLife
                 var p = shore - dir * (10f + Hs(seed, j, 5) * 8f) + perp * (j * 12f + 5f + (Hs(seed, j, 6) - 0.5f) * 5f);
                 if (!Ok(p, 4f)) continue;
                 float yaw = FaceYaw(dir) + (Hs(seed, j, 7) - 0.5f) * 30f; int sd = seed++;
-                Add(p, 4f, l => l.House(p, yaw, sd, HouseKind.Keeper));
+                AddHome(p, 4f, yaw, sd, HouseKind.Keeper);
             }
         }
 
@@ -271,7 +287,7 @@ namespace FoxLife
             var b = Nudge(fc + new Vector2(14f, 6f), 9f, 51, 25f);
             Spots["ферма"] = b;
             Add(b, 10f, l => l.Barn(b, FaceYaw((fc - b).normalized)));
-            Ring(fc, 5, 16f, 34f, 52, 4.5f, (p, yaw, sd) => Add(p, 4.5f, l => l.House(p, yaw, sd, HouseKind.Farm)));
+            Ring(fc, 5, 16f, 34f, 52, 4.5f, (p, yaw, sd) => AddHome(p, 4.5f, yaw, sd, HouseKind.Farm));
             for (int i = 0; i < 9; i++)
             {
                 var p = Best(Island.FieldsC, 150f, 60 + i, q => Land(q, 10f) && Island.ZoneAt(q.x, q.y) == Zone.Fields && !Overlaps(q, 5f) ? Hs(Mathf.RoundToInt(q.x), i, Mathf.RoundToInt(q.y)) : -9999f, 30);
@@ -299,7 +315,7 @@ namespace FoxLife
         static void PlanBlossom()
         {
             var bc = Island.Settlements[2].c;
-            Ring(bc, 6, 13f, 34f, 81, 4.5f, (p, yaw, sd) => Add(p, 4.5f, l => l.House(p, yaw, sd, HouseKind.Cottage)));
+            Ring(bc, 6, 13f, 34f, 81, 4.5f, (p, yaw, sd) => AddHome(p, 4.5f, yaw, sd, HouseKind.Cottage));
             var s = Best(Island.BlossomC, 130f, 31, q => Land(q, 20f) && Island.ZoneAt(q.x, q.y) == Zone.Blossom && !Overlaps(q, 11f) ? G(q) : -9999f, 400);
             Add(s, 11f, l => l.GiantBlossom(s, 31));
             Spots["сакура"] = s;
@@ -314,7 +330,7 @@ namespace FoxLife
         static void PlanFrost()
         {
             var fc = Island.Settlements[3].c;
-            Ring(fc, 6, 11f, 30f, 91, 4.8f, (p, yaw, sd) => Add(p, 4.8f, l => l.House(p, yaw, sd, HouseKind.Chalet)));
+            Ring(fc, 6, 11f, 30f, 91, 4.8f, (p, yaw, sd) => AddHome(p, 4.8f, yaw, sd, HouseKind.Chalet));
             Ring(fc, 3, 32f, 46f, 92, 4.5f, (p, yaw, sd) => Add(p, 4.5f, l => l.HotSpring(p, sd)));
             var o = Best(Island.FrostC, 220f, 41, q => Island.MountainMask(q.x, q.y) > 0.5f && Island.CoastDist(q.x, q.y) > 25f ? G(q) : -9999f, 700);
             Add(o, 5f, l => l.Observatory(o));
@@ -348,6 +364,7 @@ namespace FoxLife
                 float y = Mathf.Round(G(p) * 4f) / 4f + 7.5f + Hs(sd, 1, 1) * 3f;
                 decks.Add(V(p.x, y, p.y));
                 Add(p, 7f, l => l.TreeHouse(p, sd, out _));
+                WorldGraph.Homes.Add(new WorldGraph.Home { p = p, door = p, kind = HouseKind.Cottage }); // домик на дереве — тоже жилой
             }
             for (int i = 0; i < decks.Count; i++)
             {
@@ -373,6 +390,7 @@ namespace FoxLife
                 if (!Ok(p, 5.5f) || Island.ZoneAt(p.x, p.y) != Zone.Mosslight) continue;
                 int sd = seed + i; placed++;
                 Add(p, 5.5f, l => l.MushroomHouse(p, sd));
+                WorldGraph.Homes.Add(new WorldGraph.Home { p = p, door = p, kind = HouseKind.Cottage });
             }
             for (int i = 0, placed = 0; i < 60 && placed < 4; i++)
             {
@@ -380,6 +398,7 @@ namespace FoxLife
                 if (!Ok(p, 6f) || Island.ZoneAt(p.x, p.y) != Zone.Mosslight) continue;
                 int sd = seed + 100 + i; placed++; float yaw = Hs(sd, 1, 1) * 360f;
                 Add(p, 6f, l => l.Burrow(p, yaw, sd));
+                WorldGraph.Homes.Add(new WorldGraph.Home { p = p, door = p, kind = HouseKind.Cottage });
             }
             var cave = Best(mc, 100f, 55, q =>
             {
@@ -436,7 +455,7 @@ namespace FoxLife
                 var p = shore - dir * (10f + Hs(seed, j, 1) * 4f) + perp * (j * 7.5f + (Hs(seed, j, 2) - 0.5f) * 2.5f);
                 if (j == 0 || G(p) < 0.3f || Overlaps(p, 2.8f)) continue;
                 float yaw = FaceYaw(dir) + (Hs(seed, j, 3) - 0.5f) * 16f; int sd = seed++;
-                Add(p, 2.8f, l => l.House(p, yaw, sd, HouseKind.Beach));
+                AddHome(p, 2.8f, yaw, sd, HouseKind.Beach);
             }
             var cols = new[] { "#E8504A", "#5FB3C9", "#F6D365", "#F27C9B", "#7FC97F" };
             for (int j = 0; j < 7; j++)
@@ -466,22 +485,7 @@ namespace FoxLife
                 var s = spots[i]; int sd = 1200 + i;
                 Add(s.p, 0f, l => l.SkyIslet(V(s.p.x, s.h, s.p.y), s.r, sd, s.house));
             }
-            var routes = new (Vector2 c, float r, float h, float sp)[]
-            {
-                (Island.CapitalC, 180f, 72f, 3f), (Island.LakeC, 200f, 88f, -2.5f), (Island.FieldsC, 150f, 64f, 2.8f),
-                (Island.ElderC + new Vector2(-50f, -40f), 170f, 92f, -3.2f), (Island.SunC + new Vector2(-40f, 50f), 150f, 70f, 2.4f),
-            };
-            for (int i = 0; i < routes.Length; i++)
-            {
-                var rt = routes[i]; int sd = 1300 + i; float ph = i * 1.3f;
-                Add(rt.c, 0f, l =>
-                {
-                    var go = l.Balloon(V(rt.c.x, rt.h, rt.c.y), sd);
-                    if (go == null) return;
-                    var d = go.AddComponent<Drift>();
-                    d.center = V(rt.c.x, rt.h, rt.c.y); d.radius = rt.r; d.speed = rt.sp; d.phase = ph; d.bob = 2.5f;
-                });
-            }
+            // воздушные шары летают рейсами между причальными башнями — см. PlanBalloons
         }
     }
 }

@@ -59,6 +59,30 @@ float3 FoxDepthBias(float3 wp, float layer)
     return wp + toCam / max(d, 1e-3) * layer * (0.0012 + d * 0.00035);
 }
 
+// Маска подробностей (клетки 16 м, задаёт VoxelTerrain): r — там стоит подробная земля, g — средний вид,
+// b — настоящие деревья. Упрощённые виды рисуются только там, где более подробного ещё (или уже) нет:
+// ни дыр при подгрузке, ни двух видов сразу.
+TEXTURE2D(_FoxLodMask); SAMPLER(sampler_FoxLodMask);
+float4 _FoxLodMaskST; // xy — 1/размер мира, zw — сдвиг (x0, z0 в долях)
+
+half4 FoxLodMask(float2 xz)
+{
+    if (_FoxLodMaskST.x <= 0) return 0;
+    float2 uv = xz * _FoxLodMaskST.xy + _FoxLodMaskST.zw;
+    if (uv.x < 0 || uv.y < 0 || uv.x > 1 || uv.y > 1) return 0;
+    return SAMPLE_TEXTURE2D_LOD(_FoxLodMask, sampler_FoxLodMask, uv, 0);
+}
+
+// mode: 1 — дальний вид (нет ни подробной земли, ни среднего вида), 2 — дальний лес (нет настоящих деревьев),
+// 3 — средний вид (нет подробной земли)
+void FoxLodClip(float mode, float3 wp)
+{
+    if (mode <= 0) return;
+    half4 m = FoxLodMask(wp.xz);
+    half c = mode > 2.5 ? m.r : (mode > 1.5 ? m.b : max(m.r, m.g));
+    if (c > 0.5) discard;
+}
+
 half3 FoxSafeNormal(float3 n)
 {
     float l = length(n);

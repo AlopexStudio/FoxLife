@@ -38,6 +38,8 @@ namespace FoxLife
                     if (close) continue;
                     hamlets.Add(c);
                     PlanHamlet(c, zone, seed); seed += 50;
+                    WorldGraph.AddNode(WorldGraph.NodeKind.Hamlet, "хутор (" + Island.ZoneNames[zone] + ")", c);
+                    WorldGraph.AddLane("к хутору", c); // хутор — у тропинки к ближайшей дороге
                 }
             // особые места
             var circle = Best(Island.M(0.30f, 0.20f), 140f, 5101, q => (Island.ZoneAt(q.x, q.y) == Zone.Meadow || Island.ZoneAt(q.x, q.y) == Zone.Blossom || Island.ZoneAt(q.x, q.y) == Zone.Birchwood) && Ok(q, 9f) ? G(q) : -9999f);
@@ -45,12 +47,15 @@ namespace FoxLife
             var circle2 = Best(Island.M(0.70f, 0.62f), 120f, 5102, q => Island.ZoneAt(q.x, q.y) == Zone.Highlands && Ok(q, 9f) ? G(q) : -9999f);
             Add(circle2, 10f, l => l.StoneCircle(circle2, 5102));
             Spots["круг"] = circle;
+            Sight("Каменный круг", circle); Sight("Каменный круг на нагорье", circle2);
             var chapel = Best(Island.M(0.40f, 0.43f), 90f, 5103, q => Ok(q, 8f) && Island.RoadDist(q.x, q.y) > 8f ? -Island.RoadDist(q.x, q.y) : -9999f);
             Add(chapel, 8f, l => l.Chapel(chapel, FaceYaw(RoadDir(chapel))));
             Spots["часовня"] = chapel;
+            Sight("Часовня", chapel);
             var tower = Best(Island.M(0.66f, 0.36f), 110f, 5104, q => Ok(q, 7f) && Island.ZoneAt(q.x, q.y) != Zone.Mosslight ? G(q) : -9999f);
             Add(tower, 6f, l => l.WizardTower(tower));
             Spots["башня"] = tower;
+            Sight("Башня волшебника", tower);
             // стоянки с костром: в перелесках, у воды
             for (int i = 0; i < 4; i++)
             {
@@ -58,6 +63,7 @@ namespace FoxLife
                 var camp = Best(Island.M(0.2f + i * 0.2f, 0.45f + (i % 2) * 0.2f), 160f, sd, q => Ok(q, 7f) && Island.ZoneAt(q.x, q.y) != Zone.Capital && Island.ValleyWeight(q.x, q.y) == 0f
                     ? -Mathf.Min(Island.StreamDist(q.x, q.y), Island.LakeDist(q.x, q.y) * 60f) * 0.2f + Mathf.PerlinNoise(q.x * 0.011f + 31f, q.y * 0.011f + 7f) * 20f : -9999f);
                 Add(camp, 6f, l => l.Campsite(camp, sd));
+                Sight("Стоянка", camp);
                 if (i == 0) Spots["стоянка"] = camp;
             }
             // рыбацкие хижины по берегу озера
@@ -69,7 +75,7 @@ namespace FoxLife
                 p = Best(p, 25f, 5300 + i, q => Ok(q, 4.5f) && Island.LakeDist(q.x, q.y) < 1.3f ? -Island.LakeDist(q.x, q.y) : -9999f);
                 if (Overlaps(p, 4.5f)) continue;
                 var toLake = (Island.LakeC - p).normalized; int sd = 5300 + i;
-                Add(p, 4.5f, l => l.House(p, FaceYaw(toLake), sd, HouseKind.Keeper));
+                AddHome(p, 4.5f, FaceYaw(toLake), sd, HouseKind.Keeper);
                 var pier = p + toLake * 6f;
                 Add(pier + toLake * 6f, 1.5f, l => l.Pier(pier, toLake, 12f, 2f, false));
             }
@@ -96,6 +102,15 @@ namespace FoxLife
                 Add(sp, 2f, l => Props.FoxStatue(l.root, V(sp.x, G(sp) - 0.1f, sp.y), yaw, reading));
             }
             PlanTram();
+            PlanBalloons();
+            PlanSprings();
+        }
+
+        /// <summary>Достопримечательность: место в графе и тропинка к ней от дороги.</summary>
+        static void Sight(string name, Vector2 p)
+        {
+            WorldGraph.AddNode(WorldGraph.NodeKind.Landmark, name, p);
+            WorldGraph.AddLane("к месту «" + name + "»", p);
         }
 
         static float Slope(Vector2 p)
@@ -122,7 +137,7 @@ namespace FoxLife
                 var p = i == 0 ? c : c + Dir(Hs(seed, i, 2) * 360f) * (11f + Hs(seed, i, 3) * 6f);
                 if (!Ok(p, 4.6f)) continue;
                 float yaw = FaceYaw(face) + (Hs(seed, i, 4) - 0.5f) * 50f; int sd = seed + i;
-                Add(p, 4.6f, l => l.House(p, yaw, sd, kind));
+                AddHome(p, 4.6f, yaw, sd, kind);
                 homes.Add(p);
             }
             if (homes.Count == 0) return;
@@ -306,92 +321,234 @@ namespace FoxLife
             Mesh(v, "Указатель", V(p.x, Mathf.Round(G(p) * 4f) / 4f, p.y), yaw);
         }
 
-        // ================= трамвай =================
+        // ================= пути: мосты, тропинки к домам, места в графе =================
 
-        static readonly List<Vector3[]> tramLines = new List<Vector3[]>();
-
-        /// <summary>Ось дороги: точка мира, которую шум дороги (как в Island.RoadDist) переносит на ломаную.</summary>
-        static Vector2 RoadAxis(Vector2 c)
+        /// <summary>
+        /// После плана: мосты там, где дороги и тропинки пересекают воду, тропинки к домам, до которых не доходит
+        /// ни одна дорога, и места графа мира (поселения, ориентиры).
+        /// </summary>
+        static void PlanWays()
         {
-            var q = c;
-            for (int it = 0; it < 5; it++)
-                q = c - new Vector2((Mathf.PerlinNoise(q.x * 0.02f + 2f, q.y * 0.02f) - 0.5f) * 7f, (Mathf.PerlinNoise(q.x * 0.02f, q.y * 0.02f + 8f) - 0.5f) * 7f);
-            return q;
-        }
-
-        static void PlanTram()
-        {
-            tramLines.Clear();
-            foreach (int ri in new[] { 0, 1 })
+            // дорога, которая никуда не ведёт, — ведёт к хутору: ставим его в конце
+            foreach (var (ri, end) in WorldGraph.DeadEnds())
             {
-                var r = Island.Roads[ri];
-                var pts = new List<Vector3>();
-                for (int i = 0; i + 1 < r.Length; i++)
+                int sd = 5900 + ri * 50;
+                var c = Best(end, 35f, sd, q => Ok(q, 14f) ? -(q - end).magnitude - Slope(q) * 4f : -9999f, 120);
+                if (!Ok(c, 14f)) continue;
+                var zone = Island.ZoneAt(c.x, c.y);
+                PlanHamlet(c, zone, sd);
+                WorldGraph.AddNode(WorldGraph.NodeKind.Hamlet, "хутор в конце дороги «" + Island.RoadNames[ri] + "»", c);
+                WorldGraph.AddLane("к хутору", c);
+            }
+            WorldGraph.AddNode(WorldGraph.NodeKind.Village, "Лисья Долина", Island.ValleyC);
+            for (int i = 0; i < Island.Settlements.Length; i++)
+                WorldGraph.AddNode(i == 0 ? WorldGraph.NodeKind.Town : WorldGraph.NodeKind.Village, Island.Settlements[i].name, Island.Settlements[i].c);
+            foreach (var kv in Spots)
+                if (!kv.Key.StartsWith("станция") && kv.Key != "рельсы на склоне") WorldGraph.AddNode(WorldGraph.NodeKind.Landmark, kv.Key, kv.Value);
+            // к достопримечательностям вдали от дорог — тропинки (кроме тех, что на воде: руины на острове озера)
+            WorldGraph.BuildLaneGrid();
+            foreach (var kv in new List<KeyValuePair<string, Vector2>>(Spots))
+            {
+                var p = kv.Value;
+                if (kv.Key.StartsWith("станция") || kv.Key == "рельсы на склоне" || Island.LakeDist(p.x, p.y) < 1.3f || G(p) < 0.3f) continue;
+                if (WorldGraph.PathDist(p.x, p.y) > 20f && WorldGraph.AddLane("к месту «" + kv.Key + "»", p) != null) WorldGraph.BuildLaneGrid();
+            }
+            // тропинки к домам: ближние к путям — первыми, чтобы дальние могли примкнуть к ним
+            WorldGraph.BuildLaneGrid();
+            var order = new List<WorldGraph.Home>();
+            foreach (var h in WorldGraph.Homes) if (h.kind != HouseKind.Stilt) order.Add(h);
+            var dist = new Dictionary<WorldGraph.Home, float>();
+            foreach (var h in order) dist[h] = WorldGraph.PathDist(h.door.x, h.door.y);
+            order.Sort((a, b) => dist[a].CompareTo(dist[b]));
+            foreach (var h in order)
+            {
+                if (WorldGraph.PathDist(h.door.x, h.door.y) < 14f) continue;
+                if (WorldGraph.AddLane("к дому", h.door) != null) WorldGraph.BuildLaneGrid();
+            }
+            // мосты
+            var bridges = new List<Vector2>();
+            void Cross(Vector2[] line, float width)
+            {
+                float run = -1f; Vector2 a = Vector2.zero, dirA = Vector2.zero;
+                for (int i = 0; i + 1 < line.Length; i++)
                 {
-                    float len = (r[i + 1] - r[i]).magnitude;
-                    for (float d = 0; d < len; d += 1.5f)
+                    float len = (line[i + 1] - line[i]).magnitude;
+                    var dir = (line[i + 1] - line[i]) / Mathf.Max(0.01f, len);
+                    for (float d = 0; d < len; d += 1f)
                     {
-                        var c = RoadAxis(Vector2.Lerp(r[i], r[i + 1], d / len));
-                        float h = Mathf.Max(0.6f, Mathf.Round(G(c) * 4f) / 4f);
-                        pts.Add(V(c.x, h, c.y));
+                        var q = WorldGraph.RoadAxis(line[i] + dir * d);
+                        bool wet = G(q) < 0.05f || Island.StreamDist(q.x, q.y) < 2.2f || Island.RiverDist(q.x, q.y) < Island.RiverHalf(q.y) + 0.6f;
+                        if (wet && Island.ValleyWeight(q.x, q.y) > 0.3f) wet = false; // в долине свои мостики
+                        if (wet && run < 0) { run = 0; a = q; dirA = dir; }
+                        else if (wet) run += 1f;
+                        else if (run >= 0)
+                        {
+                            var c = (a + q) * 0.5f; float L = (q - a).magnitude;
+                            run = -1f;
+                            if (L > 45f) continue; // это уже не речка
+                            bool near = false;
+                            foreach (var b in bridges) if ((b - c).magnitude < 14f) near = true;
+                            if (near || StreetDist(c.x, c.y, 6f) < 5f) continue;
+                            bridges.Add(c);
+                            float yaw = Mathf.Atan2(dirA.x, dirA.y) * Mathf.Rad2Deg, bl = L + 7f, bw = width;
+                            Add(c, 2f, l => l.Bridge(c, yaw, bl, bw));
+                        }
                     }
                 }
-                // рельсы не повторяют каждую ступеньку земли: сглаживаем, но не ниже земли
-                var ys = new float[pts.Count];
-                for (int i = 0; i < pts.Count; i++)
-                {
-                    float s = 0, mx = 0; int n = 0;
-                    for (int k = Mathf.Max(0, i - 4); k <= Mathf.Min(pts.Count - 1, i + 4); k++) { s += pts[k].y; n++; }
-                    for (int k = Mathf.Max(0, i - 1); k <= Mathf.Min(pts.Count - 1, i + 1); k++) mx = Mathf.Max(mx, pts[k].y);
-                    ys[i] = Mathf.Max(s / n, mx - 0.15f);
-                }
-                for (int i = 0; i < pts.Count; i++) pts[i] = V(pts[i].x, ys[i] + 0.04f, pts[i].z);
-                if (pts.Count < 4) continue;
-                var line = pts.ToArray();
-                tramLines.Add(line);
-                int seed = 6000 + ri;
-                Add(new Vector2(line[0].x, line[0].z), 0f, l => l.TramLine(line, seed));
             }
+            foreach (var r in Island.Roads) Cross(r, 5f);
+            foreach (var l in WorldGraph.Lanes) Cross(l.p, 3f);
         }
 
-        public void TramLine(Vector3[] line, int seed)
+        // ================= трамвай =================
+
+        /// <summary>Трамвайные линии из графа мира: пути, перроны станций, вагончики.</summary>
+        static void PlanTram()
+        {
+            int seed = 6000;
+            foreach (var line in WorldGraph.Trams)
+            {
+                var ln = line; int sd = seed++;
+                // пути — кусками по ~120 м (свои сетки; ближние к камере собираются первыми)
+                for (int a = 0; a < ln.pts.Length - 1; a += 80)
+                {
+                    int i0 = a, i1 = Mathf.Min(ln.pts.Length - 1, a + 80);
+                    var mid = ln.pts[(i0 + i1) / 2];
+                    Add(new Vector2(mid.x, mid.z), 0f, l => l.Rails(ln, i0, i1));
+                }
+                foreach (var st in ln.stations)
+                {
+                    var s = st;
+                    var side = new Vector2(s.dir.y, -s.dir.x); // справа по ходу
+                    var p0 = new Vector2(s.pos.x, s.pos.z);
+                    if (!Land(p0 + side * 3.6f, 1f) || Overlaps(p0 + side * 3.6f, 3f)) side = -side;
+                    var pc = p0 + side * 3.6f;
+                    Add(pc, 3.5f, l => l.TramStop(s, side, ln.color));
+                    WorldGraph.AddNode(WorldGraph.NodeKind.Station, s.name + " (" + ln.name + ")", pc);
+                }
+                var s0 = ln.stations[ln.stations.Count / 2];
+                Spots["станция " + ln.name] = new Vector2(s0.pos.x, s0.pos.z);
+                int cars = Mathf.Clamp(Mathf.RoundToInt(ln.Length / 450f), 1, 3);
+                for (int k = 0; k < cars; k++)
+                {
+                    float ph = k / (float)cars; int cs = sd * 10 + k;
+                    Add(new Vector2(ln.pts[0].x, ln.pts[0].z), 0f, l => l.TramCarOn(ln, cs, ph));
+                }
+            }
+            // самое крутое место путей — для снимка автотеста
+            float steep = 0; Vector2 sp = Island.CapitalC;
+            foreach (var ln in WorldGraph.Trams)
+                for (int i = 4; i + 4 < ln.pts.Length; i++)
+                {
+                    float g = Mathf.Abs(ln.pts[i + 4].y - ln.pts[i - 4].y);
+                    if (g > steep && Island.ValleyWeight(ln.pts[i].x, ln.pts[i].z) < 0.1f) { steep = g; sp = new Vector2(ln.pts[i].x, ln.pts[i].z); }
+                }
+            Spots["рельсы на склоне"] = sp;
+        }
+
+        /// <summary>Коробка, повёрнутая как угодно (рельсы и шпалы на уклоне лежат вдоль склона).</summary>
+        static void OBox(List<Vector3> v, List<Vector3> n, List<Color32> c, List<int> t, Vector3 center, Vector3 size, Quaternion q, Color col)
+        {
+            Vector3 hx = q * Vector3.right * size.x * 0.5f, hy = q * Vector3.up * size.y * 0.5f, hz = q * Vector3.forward * size.z * 0.5f;
+            void Face(Vector3 nrm, Vector3 a, Vector3 b, Vector3 cc, Vector3 d, Color fc)
+            {
+                int i0 = v.Count;
+                v.Add(a); v.Add(b); v.Add(cc); v.Add(d);
+                for (int k = 0; k < 4; k++) { n.Add(nrm.normalized); c.Add(fc); }
+                if (Vector3.Dot(Vector3.Cross(b - a, cc - a), nrm) > 0) { t.Add(i0); t.Add(i0 + 1); t.Add(i0 + 2); t.Add(i0); t.Add(i0 + 2); t.Add(i0 + 3); }
+                else { t.Add(i0); t.Add(i0 + 2); t.Add(i0 + 1); t.Add(i0); t.Add(i0 + 3); t.Add(i0 + 2); }
+            }
+            var o = center;
+            Color top = Color.Lerp(col, Color.white, 0.06f), side = col * 0.9f; side.a = 1f;
+            Face(hy, o + hy - hx - hz, o + hy - hx + hz, o + hy + hx + hz, o + hy + hx - hz, top);
+            Face(-hy, o - hy - hx - hz, o - hy + hx - hz, o - hy + hx + hz, o - hy - hx + hz, side);
+            Face(hx, o + hx - hy - hz, o + hx + hy - hz, o + hx + hy + hz, o + hx - hy + hz, side);
+            Face(-hx, o - hx - hy - hz, o - hx - hy + hz, o - hx + hy + hz, o - hx + hy - hz, side);
+            Face(hz, o + hz - hx - hy, o + hz + hx - hy, o + hz + hx + hy, o + hz - hx + hy, col);
+            Face(-hz, o - hz - hx - hy, o - hz - hx + hy, o - hz + hx + hy, o - hz + hx - hy, col);
+        }
+
+        /// <summary>Кусок путей: щебёночная насыпь, шпалы и рельсы по уклону; над водой — каменный мост на опорах.</summary>
+        public void Rails(WorldGraph.TramLine line, int i0, int i1)
         {
             var v = new List<Vector3>(); var n = new List<Vector3>(); var c = new List<Color32>(); var t = new List<int>();
-            var rail = H("#8E959C"); var sleeper = H("#7A5534"); var post = StoneDark;
-            for (int i = 0; i + 1 < line.Length; i++)
+            var rail = H("#8E959C"); var sleeper = H("#7A5534"); var ballast = H("#A39A8E"); var post = StoneDark;
+            for (int i = i0; i < i1; i++)
             {
-                var a = line[i]; var b = line[i + 1];
-                var d = b - a; float yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
-                var side = Quaternion.Euler(0, yaw, 0) * Vector3.right;
+                var a = line.pts[i]; var b = line.pts[i + 1];
+                var d = b - a; float len = d.magnitude;
+                if (len < 0.01f) continue;
+                var q = Quaternion.LookRotation(d / len, Vector3.up);
                 var mid = (a + b) * 0.5f;
-                float len = new Vector2(d.x, d.z).magnitude;
-                // шпала
-                IslandFoliage.Box(v, n, c, t, a + Vector3.down * 0.02f, V(2.1f, 0.12f, 0.35f), yaw, sleeper);
-                foreach (var sx in new[] { -0.72f, 0.72f })
-                {
-                    var p0 = a + side * sx + Vector3.up * 0.1f;
-                    IslandFoliage.Box(v, n, c, t, (p0 + b + side * sx + Vector3.up * 0.1f) * 0.5f - Vector3.up * 0.0f, V(0.14f, 0.14f, len + 0.05f), yaw, rail);
-                }
-                // над водой и ямами — опоры
                 float gh = G(mid.x, mid.z);
-                if (mid.y - gh > 0.8f && i % 3 == 0)
-                    IslandFoliage.Box(v, n, c, t, V(mid.x, Mathf.Min(gh, -2.5f), mid.z), V(1.6f, mid.y - Mathf.Min(gh, -2.5f) - 0.05f, 0.6f), yaw, post);
+                bool water = gh < 0.2f || mid.y - gh > 1.2f;
+                // насыпь из щебня (над водой — каменный настил)
+                OBox(v, n, c, t, mid + q * new Vector3(0, -0.12f, 0), new Vector3(water ? 3.2f : 2.8f, 0.3f, len + 0.08f), q, water ? Stone : ballast);
+                // шпала
+                OBox(v, n, c, t, a + q * new Vector3(0, 0.06f, 0), new Vector3(2.1f, 0.12f, 0.35f), Quaternion.LookRotation(d / len, Vector3.up), sleeper);
+                foreach (var sx in new[] { -0.72f, 0.72f })
+                    OBox(v, n, c, t, mid + q * new Vector3(sx, 0.18f, 0), new Vector3(0.14f, 0.14f, len + 0.04f), q, rail);
+                // опоры моста
+                if (water && i % 4 == 0)
+                {
+                    float foot = Mathf.Min(gh, -2.5f);
+                    IslandFoliage.Box(v, n, c, t, V(mid.x, foot, mid.z), V(2.2f, mid.y - 0.27f - foot, 0.9f), Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, post);
+                }
+                if (water)
+                    foreach (var sx in new[] { -1.55f, 1.55f })
+                        OBox(v, n, c, t, mid + q * new Vector3(sx, 0.35f, 0), new Vector3(0.12f, 0.6f, len + 0.04f), q, White);
             }
-            // наклонные рельсы: коробки ставятся горизонтально, поэтому на подъёмах чуть «ступенчато» — издалека незаметно
+            if (v.Count == 0) return;
             var mesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32, name = "vox" };
             mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetColors(c); mesh.SetTriangles(t, 0); mesh.RecalculateBounds();
+            mesh.UploadMeshData(true);
             var go = new GameObject("Трамвайные пути");
             go.transform.SetParent(root, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = mat; mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            // вагончик
+        }
+
+        /// <summary>Остановка: перрон вдоль путей, навес со скамейкой, столб с табличкой цвета линии и фонарём.</summary>
+        public void TramStop(WorldGraph.Station s, Vector2 side, Color lineCol)
+        {
+            var right = new Vector2(s.dir.y, -s.dir.x);
+            float yaw = Mathf.Atan2(s.dir.x, s.dir.y) * Mathf.Rad2Deg + (Vector2.Dot(side, right) > 0 ? 0f : 180f); // пути — по локальной −X
+            var pc = new Vector2(s.pos.x, s.pos.z) + side * 3.6f;
+            float y0 = s.pos.y;
+            float low = Mathf.Min(G(pc), G(pc + s.dir * 6f), G(pc - s.dir * 6f));
+            float found = Mathf.Max(0.5f, y0 - low + 0.6f);
+            var v = new Vox(V(-2.4f, -found - 0.5f, -6.5f), V(2.2f, 3.6f, 6.5f), 0.125f, 61);
+            // перрон: каменное основание, светлая плитка, жёлтая полоса у края
+            v.Box(V(-1.95f, -found, -6f), V(1.7f, 0.32f, 6f), Stone);
+            v.Box(V(-1.95f, 0.32f, -6f), V(1.7f, 0.45f, 6f), q => q.x < -1.7f ? H("#F2CF5B") : (Mathf.FloorToInt(q.z * 2f) + Mathf.FloorToInt(q.x * 2f) & 1) == 0 ? H("#E6DDCF") : H("#D9CFBF"));
+            // навес
+            foreach (var sz in new[] { -2.6f, 2.6f })
+            {
+                v.Box(V(-1.0f, 0.45f, sz - 0.1f), V(-0.8f, 2.7f, sz + 0.1f), H("#3E4A45"));
+                v.Box(V(1.35f, 0.45f, sz - 0.1f), V(1.55f, 2.9f, sz + 0.1f), H("#3E4A45"));
+            }
+            v.Box(V(1.4f, 0.45f, -2.6f), V(1.55f, 2.6f, 2.6f), q => q.y > 1.4f && q.y < 2.3f ? Glass : Wood);
+            v.Shape(V(-1.3f, 2.6f, -3f), V(1.8f, 3.2f, 3f), q => q.y < 2.7f + (q.x + 1.3f) * 0.12f, q => lineCol);
+            v.Box(V(0.7f, 0.45f, -1.6f), V(1.3f, 0.9f, 1.6f), WoodLight); // скамейка
+            v.Box(V(1.2f, 0.9f, -1.6f), V(1.35f, 1.4f, 1.6f), WoodLight);
+            // столб с табличкой цвета линии и фонарём
+            v.Box(V(-1.2f, 0.45f, 4.6f), V(-1.0f, 3.1f, 4.8f), H("#3E4A45"));
+            v.Box(V(-1.25f, 2.3f, 4.2f), V(-0.95f, 2.9f, 5.2f), lineCol);
+            v.Box(V(-1.27f, 2.45f, 4.4f), V(-0.93f, 2.75f, 5.0f), White);
+            v.Ball(V(-1.1f, 3.25f, 4.7f), 0.2f, Lamp);
+            Mesh(v, "Остановка «" + s.name + "»", V(pc.x, y0, pc.y), yaw);
+        }
+
+        public void TramCarOn(WorldGraph.TramLine line, int seed, float phase)
+        {
             var car = TramCar(seed);
-            if (car != null) { var m = car.AddComponent<TramMover>(); m.line = line; m.phase = Hs(seed, 1, 1); }
+            if (car == null) return;
+            var m = car.AddComponent<TramMover>(); m.line = line; m.phase = phase;
         }
 
         GameObject TramCar(int seed)
         {
-            var body = seed % 2 == 0 ? H("#C94A3F") : H("#3D7FA6"); var cream = H("#F4E8D2");
+            var body = seed % 3 == 0 ? H("#C94A3F") : seed % 3 == 1 ? H("#3D7FA6") : H("#4E8F55"); var cream = H("#F4E8D2");
             var v = new Vox(V(-1.5f, 0f, -4f), V(1.5f, 3.9f, 4f), 0.125f, seed);
             v.Box(V(-1.2f, 0.1f, -3.3f), V(1.2f, 0.5f, 3.3f), H("#3E4A45"));
             foreach (var sz in new[] { -2.4f, 2.4f }) foreach (var sx in new[] { -0.75f, 0.75f }) v.Seg(V(sx - 0.1f, 0.35f, sz), V(sx + 0.1f, 0.35f, sz), 0.33f, H("#2E3236"));
@@ -406,36 +563,166 @@ namespace FoxLife
             return Mesh(v, "Трамвай", Vector3.zero, 0);
         }
 
-        /// <summary>Вагончик ездит туда-обратно по линии, с остановками на концах.</summary>
+        /// <summary>
+        /// Вагончик ходит по линии туда и обратно и стоит на каждой станции (плавно разгоняется и тормозит).
+        /// Позже лисички будут садиться на станциях — расписание считается от времени, поэтому его легко предсказать.
+        /// </summary>
         public class TramMover : MonoBehaviour
         {
-            public Vector3[] line; public float phase; float[] acc; float total;
-            const float Speed = 6f, Stop = 8f;
+            public WorldGraph.TramLine line; public float phase;
+            const float Speed = 7f, Dwell = 10f;
+            float[] stops; float cycle;
             void Start()
             {
-                acc = new float[line.Length];
-                for (int i = 1; i < line.Length; i++) acc[i] = acc[i - 1] + (line[i] - line[i - 1]).magnitude;
-                total = acc[line.Length - 1];
+                var l = new List<float>();
+                foreach (var s in line.stations) l.Add(s.s);
+                for (int i = l.Count - 2; i >= 0; i--) l.Add(l[i]); // обратно
+                stops = l.ToArray();
+                cycle = 0;
+                for (int i = 0; i + 1 < stops.Length; i++) cycle += Dwell + Leg(i);
             }
+            float Leg(int i) => Mathf.Abs(stops[i + 1] - stops[i]) / Speed + 3f;
             void Update()
             {
-                if (acc == null || total < 1f) return;
-                float cyc = total / Speed * 2f + Stop * 2f;
-                float t = Mathf.Repeat(Time.time + phase * cyc, cyc);
-                float s;
-                if (t < Stop) s = 0;
-                else if (t < Stop + total / Speed) s = (t - Stop) * Speed;
-                else if (t < Stop * 2f + total / Speed) s = total;
-                else s = total - (t - Stop * 2f - total / Speed) * Speed;
-                int i = System.Array.BinarySearch(acc, s);
-                if (i < 0) i = Mathf.Clamp(~i, 1, line.Length - 1); else i = Mathf.Clamp(i, 1, line.Length - 1);
-                float k = Mathf.InverseLerp(acc[i - 1], acc[i], s);
-                var p = Vector3.Lerp(line[i - 1], line[i], k);
-                int j0 = Mathf.Max(0, i - 3), j1 = Mathf.Min(line.Length - 1, i + 2);
-                var d = line[j1] - line[j0]; d.y = 0;
-                transform.position = p + Vector3.up * 0.15f;
-                if (d.sqrMagnitude > 1e-4f) transform.rotation = Quaternion.LookRotation(d);
+                if (stops == null || stops.Length < 2 || cycle <= 0) return;
+                float t = Mathf.Repeat(Time.time + phase * cycle, cycle), s = stops[0], sgn = 1f;
+                for (int i = 0; i + 1 < stops.Length; i++)
+                {
+                    sgn = Mathf.Sign(stops[i + 1] - stops[i]);
+                    if (t < Dwell) { s = stops[i]; break; }
+                    t -= Dwell;
+                    float L = Leg(i);
+                    if (t < L) { float u = t / L; s = Mathf.Lerp(stops[i], stops[i + 1], u * u * (3f - 2f * u)); break; }
+                    t -= L; s = stops[i + 1];
+                }
+                var p = line.At(s, out _);
+                var a = line.At(s - 3.5f, out _); var b = line.At(s + 3.5f, out _);
+                var d = (b - a) * sgn;
+                transform.position = p + Vector3.up * 0.25f;
+                if (d.sqrMagnitude > 1e-4f) transform.rotation = Quaternion.LookRotation(d.normalized, Vector3.up); // и наклон вдоль склона
             }
+        }
+
+        // ================= воздушные шары =================
+
+        static readonly List<(string name, Vector2 p)> ports = new List<(string, Vector2)>();
+
+        /// <summary>Причальная башня воздушных шаров: место в графе.</summary>
+        static void Port(string name, Vector2 p)
+        {
+            ports.Add((name, p));
+            WorldGraph.AddNode(WorldGraph.NodeKind.BalloonPort, name, p);
+        }
+
+        /// <summary>
+        /// Причальные башни в деревнях и кольцевой рейс шаров через них (по кругу вокруг острова). Шары на кольце
+        /// разнесены по времени: у одной башни никогда не стоят два шара сразу.
+        /// </summary>
+        static void PlanBalloons()
+        {
+            foreach (int si in new[] { 1, 2, 3, 4, 5, 6 })
+            {
+                var c = Island.Settlements[si].c; float r = Island.Settlements[si].r;
+                var p = Best(c, r + 30f, 7700 + si, q => Ok(q, 4.5f) && (q - c).magnitude > r * 0.5f ? -(q - c).magnitude * 0.2f - Slope(q) * 3f : -9999f, 200);
+                if (!Ok(p, 4.5f)) continue;
+                var pp = p;
+                Add(pp, 4.5f, l => l.BalloonTower(pp, false));
+                Port(Island.Settlements[si].name, pp);
+                WorldGraph.AddLane("к причалу шаров", pp);
+            }
+            if (ports.Count < 2) return;
+            var mid = Island.M(0.5f, 0.5f);
+            ports.Sort((a, b) => Mathf.Atan2(a.p.y - mid.y, a.p.x - mid.x).CompareTo(Mathf.Atan2(b.p.y - mid.y, b.p.x - mid.x)));
+            var docks = new Vector3[ports.Count];
+            for (int i = 0; i < ports.Count; i++) docks[i] = V(ports[i].p.x, TowerTop(ports[i].p), ports[i].p.y);
+            for (int i = 0; i < ports.Count; i++)
+            {
+                int j = (i + 1) % ports.Count;
+                WorldGraph.Balloons.Add(new WorldGraph.BalloonRoute { from = ports[i].name, to = ports[j].name, a = docks[i], b = docks[j] });
+            }
+            int n = Mathf.Min(4, ports.Count - 1);
+            for (int k = 0; k < n; k++)
+            {
+                float ph = k / (float)n; int sd = 1300 + k;
+                Add(ports[0].p, 0f, l =>
+                {
+                    var go = l.Balloon(docks[0], sd);
+                    if (go == null) return;
+                    var s = go.AddComponent<BalloonShuttle>(); s.docks = docks; s.phase = ph;
+                });
+            }
+            Spots["причал шаров"] = ports[0].p;
+        }
+
+        /// <summary>Шар летит по кольцу причалов: стоит у башни, поднимается, летит, опускается на следующую.</summary>
+        public class BalloonShuttle : MonoBehaviour
+        {
+            public Vector3[] docks; public float phase;
+            const float Speed = 7f, Dwell = 14f;
+            float cycle;
+            float Leg(int i) { var a = docks[i]; var b = docks[(i + 1) % docks.Length]; return new Vector2(b.x - a.x, b.z - a.z).magnitude / Speed + 16f; }
+            void Start() { for (int i = 0; i < docks.Length; i++) cycle += Dwell + Leg(i); }
+            void Update()
+            {
+                if (docks == null || docks.Length < 2 || cycle <= 0) return;
+                float t = Mathf.Repeat(Time.time + phase * cycle, cycle);
+                Vector3 p = docks[0]; float bob = 0f;
+                for (int i = 0; i < docks.Length; i++)
+                {
+                    if (t < Dwell) { p = docks[i]; break; }
+                    t -= Dwell;
+                    float L = Leg(i);
+                    if (t < L)
+                    {
+                        var a = docks[i]; var b = docks[(i + 1) % docks.Length];
+                        float u = t / L, e = u * u * (3f - 2f * u);
+                        float lift = 28f + new Vector2(b.x - a.x, b.z - a.z).magnitude * 0.04f;
+                        p = Vector3.Lerp(a, b, e);
+                        p.y += lift * Mathf.Pow(Mathf.Sin(Mathf.PI * Mathf.Clamp01(u * 1.15f - 0.075f)), 0.6f);
+                        bob = Mathf.Sin(Mathf.PI * u);
+                        break;
+                    }
+                    t -= L;
+                }
+                p.y += Mathf.Sin(Time.time * 0.5f + phase * 9f) * 0.4f * bob;
+                transform.position = p;
+                transform.rotation = Quaternion.Euler(0, Time.time * 2f + phase * 90f, 0);
+            }
+        }
+
+        // ================= родники =================
+
+        /// <summary>У каждой реки и ручья — родник: кольцо замшелых камней и чаша, из которой бежит вода.</summary>
+        static void PlanSprings()
+        {
+            var src = new List<(string, Vector2)> { ("Родник Морозных пиков", Island.River[0]) };
+            for (int i = 0; i < Island.Streams.Length; i++)
+                if (Island.StreamSource[i] > 0f) src.Add(("Родник: " + Island.StreamNames[i], Island.Streams[i][0]));
+            int seed = 7900;
+            foreach (var (name, p0) in src)
+            {
+                var p = p0; int sd = seed++;
+                Add(p, 3f, l => l.Spring(p, sd));
+                WorldGraph.AddNode(WorldGraph.NodeKind.Spring, name, p);
+                if (sd == 7900 + 4) Spots["родник"] = p;
+            }
+            if (!Spots.ContainsKey("родник")) Spots["родник"] = Island.Streams[3][0];
+        }
+
+        public void Spring(Vector2 p, int seed)
+        {
+            float y0 = Mathf.Round(G(p) * 4f) / 4f;
+            var v = new Vox(V(-3.5f, -1.5f, -3.5f), V(3.5f, 2f, 3.5f), 0.25f, seed);
+            var moss = H("#6F9E5B"); var water = Vox.Glow(H("#9FD8F0"), 0.92f);
+            for (int i = 0; i < 8; i++)
+            {
+                var a = Dir(i * 45f + Hs(seed, i, 1) * 20f) * (2.2f + Hs(seed, i, 2) * 0.6f);
+                float r = 0.5f + Hs(seed, i, 3) * 0.45f;
+                v.Ball(V(a.x, r * 0.5f - 0.2f, a.y), new Vector3(r, r * 0.8f, r), q => q.y > r * 0.35f ? moss : Hs(Mathf.FloorToInt(q.x * 4), Mathf.FloorToInt(q.y * 4), Mathf.FloorToInt(q.z * 4)) < 0.5f ? Stone : StoneDark);
+            }
+            v.Cyl(V(0, -1f, 0), 1.3f, 1.25f, q => q.y > 0f && q.x * q.x + q.z * q.z < 1.0f ? water : StoneDark);
+            v.Erase(V(-0.9f, 0.1f, -0.9f), V(0.9f, 0.5f, 0.9f));
+            Mesh(v, "Родник", V(p.x, y0, p.y), Hs(seed, 9, 9) * 360f);
         }
     }
 }

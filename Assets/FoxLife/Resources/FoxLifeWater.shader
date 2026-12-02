@@ -9,6 +9,8 @@ Shader "FoxLife/Water"
         _Sky ("Sky reflection", Color) = (0.82, 0.92, 1, 1)
         _Foam ("Foam", Color) = (1, 1, 1, 1)
         _Pixel ("Pixel size", Float) = 0.125
+        _LodClip ("Far view clip", Float) = 0
+        _Horizon ("Horizon sea", Float) = 0
     }
     SubShader
     {
@@ -26,7 +28,7 @@ Shader "FoxLife/Water"
             #include "FoxLit.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 half4 _Shallow, _Deep, _Sky, _Foam;
-                float _Pixel;
+                float _Pixel, _LodClip, _Horizon;
             CBUFFER_END
             struct Attributes { float4 positionOS : POSITION; half4 color : COLOR; };
             struct Varyings { float4 positionCS : SV_POSITION; float3 wp : TEXCOORD0; half4 col : COLOR; float fogCoord : TEXCOORD1; };
@@ -37,6 +39,15 @@ Shader "FoxLife/Water"
                 o.positionCS = TransformWorldToHClip(o.wp);
                 o.col = v.color;
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);
+                // море до горизонта: дальше плоскости отсечения не пропадает — прижимаем глубину к ней
+                if (_Horizon > 0.5 && o.positionCS.w > 0)
+                {
+                #if UNITY_REVERSED_Z
+                    o.positionCS.z = max(o.positionCS.z, o.positionCS.w * 1e-6);
+                #else
+                    o.positionCS.z = min(o.positionCS.z, o.positionCS.w * (1 - 1e-6));
+                #endif
+                }
                 return o;
             }
             float H(float2 p, float t)
@@ -46,6 +57,7 @@ Shader "FoxLife/Water"
             }
             half4 frag (Varyings i) : SV_Target
             {
+                FoxLodClip(_LodClip, i.wp);
                 float t = _Time.y;
                 // рябь берётся в центре «пикселя» — как у вокселей
                 float2 q = (floor(i.wp.xz / _Pixel) + 0.5) * _Pixel;
@@ -54,7 +66,11 @@ Shader "FoxLife/Water"
                 float3 n = normalize(float3(-(hx - h0) / e * 0.06, 1, -(hz - h0) / e * 0.06));
                 float depth = i.col.g, shore = i.col.r;
                 half4 c = lerp(_Shallow, _Deep, saturate(depth * 1.3));
-                float3 v = normalize(_WorldSpaceCameraPos - i.wp);
+                c.a = lerp(c.a, 1, saturate((depth - 0.8) * 5)); // глубоко — дна не видно: море везде одного цвета
+                float camDist = length(_WorldSpaceCameraPos - i.wp);
+                float3 v = (_WorldSpaceCameraPos - i.wp) / max(camDist, 1e-3);
+                // вдали рябь мельче пикселя экрана — сглаживаем, иначе море рябит
+                n = normalize(lerp(n, float3(0, 1, 0), saturate(camDist / 900)));
                 Light ml = GetMainLight();
                 float3 l = normalize(ml.direction);
                 float diff = saturate(dot(n, l)) * 0.35 + 0.65;
@@ -73,6 +89,8 @@ Shader "FoxLife/Water"
                 c.rgb = lerp(c.rgb, _Foam.rgb * min(light, 1.3), foam * 0.65);
                 c.a = max(c.a, foam * 0.9);
                 c.rgb = MixFog(c.rgb, i.fogCoord);
+                // у горизонта море тает в дымке (цвет тумана = цвет неба): края мира не видно ни под каким углом
+                c.rgb = lerp(c.rgb, unity_FogColor.rgb, smoothstep(2500, 16000, camDist) * _Horizon);
                 return c;
             }
             ENDHLSL

@@ -198,7 +198,7 @@ namespace FoxLife
             {
                 timer = 0.5f;
                 // вблизи — живность, с высоты её не видно
-                float radius = g.cam.dist > 160f ? 0f : 110f;
+                float radius = g.cam.dist > 160f || !GfxSettings.Fauna ? 0f : 110f;
                 var want = new HashSet<Vector2Int>();
                 int i0 = Mathf.FloorToInt((f.x - radius - Town.MinX) / Tile), i1 = Mathf.FloorToInt((f.x + radius - Town.MinX) / Tile);
                 int k0 = Mathf.FloorToInt((f.z - radius - Town.MinZ) / Tile), k1 = Mathf.FloorToInt((f.z + radius - Town.MinZ) / Tile);

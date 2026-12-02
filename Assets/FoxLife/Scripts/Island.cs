@@ -184,16 +184,22 @@ namespace FoxLife
         /// <summary>Ширина реки (половина): в горах узкая, к гавани — шире, у устья — эстуарий.</summary>
         public static float RiverHalf(float z) => Mathf.Lerp(3f, 7f, Mathf.InverseLerp(M(0, 0.2f).y, M(0, 0.78f).y, z));
 
-        // ручьи с гор в озеро и ручей Старолесья к морю
+        // ручьи: два с гор в озеро, ручей Старолесья к морю и Лисий ручей — с холмов через долину (там его русло
+        // ведёт Town.Creek, с прудом в парке) и дальше через Золотые поля к западному морю
         public static readonly Vector2[][] Streams =
         {
             new[] { M(0.42f, 0.15f), M(0.44f, 0.20f), M(0.465f, 0.255f), M(0.49f, 0.29f) },
             new[] { M(0.645f, 0.155f), M(0.62f, 0.21f), M(0.595f, 0.265f), M(0.565f, 0.295f) },
-            new[] { M(0.73f, 0.27f), M(0.79f, 0.30f), M(0.85f, 0.285f), M(0.905f, 0.265f) },
+            new[] { M(0.73f, 0.27f), M(0.79f, 0.30f), M(0.85f, 0.285f), M(0.905f, 0.265f), M(0.95f, 0.255f) },
+            new[] { new Vector2(-52f, 206f), new Vector2(-57f, 182f), new Vector2(-50f, 158f), new Vector2(-62f, 130f), new Vector2(-84f, 110f), new Vector2(-101f, 90f) },
+            new[] { new Vector2(-56f, -94f), new Vector2(-75f, -108f), new Vector2(-105f, -116f), new Vector2(-140f, -121f), new Vector2(-180f, -126f),
+                new Vector2(-225f, -136f), new Vector2(-270f, -150f), new Vector2(-320f, -163f), new Vector2(-370f, -176f), new Vector2(-404f, -185f) },
         };
+        public static readonly string[] StreamNames = { "Западный горный ручей", "Восточный горный ручей", "Ручей Старолесья", "Лисий ручей (верховье)", "Лисий ручей (низовье)" };
+        public static readonly string[] StreamMouths = { "озеро Мистмир", "озеро Мистмир", "море у Старолесья", "Лисья Долина", "западное море" };
 
-        // высота истоков ручьёв (над морем); к устью дно опускается под воду
-        static readonly float[] StreamSource = { 14f, 14f, 7f };
+        // высота истоков ручьёв (над морем); к устью дно опускается под воду. Низовье Лисьего ручья — на уровне моря
+        public static readonly float[] StreamSource = { 14f, 14f, 7f, 13f, -0.5f };
 
         public static Vector2 StreamP(float x, float z) => new Vector2(x + (Mathf.PerlinNoise(x * 0.02f + 5f, z * 0.02f) - 0.5f) * 14f, z);
 
@@ -268,9 +274,10 @@ namespace FoxLife
             new[] { new Vector2(-20f, -140f), M(0.27f, 0.70f), M(0.30f, 0.745f) },
             // из долины на запад и север — Вишнёвый Хутор
             new[] { new Vector2(-97f, -12f), M(0.12f, 0.43f), M(0.15f, 0.36f), M(0.20f, 0.30f) },
-            // озеро — Корни (Старолесье)
-            new[] { M(0.57f, 0.33f), M(0.64f, 0.29f), M(0.70f, 0.25f), M(0.76f, 0.22f) },
+            // от горной дороги южнее озера, через реку по мосту — к Корням (Старолесье)
+            new[] { M(0.50f, 0.41f), M(0.545f, 0.39f), M(0.575f, 0.345f), M(0.64f, 0.29f), M(0.70f, 0.25f), M(0.76f, 0.22f) },
         };
+        public static readonly string[] RoadNames = { "Восточный тракт", "Приморская дорога", "Лесная дорога", "Горная дорога", "Южный тракт", "Хрустальная тропа", "Вишнёвая дорога", "Корневая дорога" };
 
         public static float RoadDist(float x, float z)
         {
@@ -334,6 +341,9 @@ namespace FoxLife
             // дороги: мягче, без ухабов
             float rd = RoadDist(x, z);
             if (rd < 8f && h > 0.3f) h = Mathf.Lerp(Mathf.Round(h * 2f) / 2f, h, Smooth(2f, 8f, rd));
+            // рельсы трамвая: под ними ровное полотно по плавному профилю — насыпь или выемка (над водой — мост)
+            float tr = WorldGraph.RailDist(x, z, out float ry);
+            if (tr < 7f && (h > 0.2f || ry - 0.15f < h)) h = Mathf.Lerp(ry - 0.15f, h, Smooth(2.4f, 7f, tr));
             return h;
         }
 

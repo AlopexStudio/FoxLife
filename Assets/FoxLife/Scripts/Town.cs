@@ -204,7 +204,10 @@ namespace FoxLife
             new Line(0.9f, true, P(27, 18), P(18, 26), P(10, 33), P(8, 36)),
         };
 
-        public static readonly Line Creek = new Line(1.25f, false, P(-94, 66), P(-80, 52), P(-66, 38), P(-54, 26), P(-43, 16), P(-37, 8), P(-34, 0), P(-33, -6), P(-32, -14), P(-31, -21), P(-30, -27));
+        // Лисий ручей: сбегает с холмов севернее долины (Island.Streams[3]), через пруд в парке, дальше на юго-запад —
+        // за край долины, через Золотые поля к морю (Island.Streams[4])
+        public static readonly Line Creek = new Line(1.25f, false, P(-104, 100), P(-99, 80), P(-94, 66), P(-80, 52), P(-66, 38), P(-54, 26), P(-43, 16), P(-37, 8), P(-34, 0), P(-33, -6), P(-32, -14), P(-31, -21), P(-30, -27),
+            P(-30.5f, -33), P(-32, -40), P(-35, -50), P(-40, -62), P(-46, -74), P(-52, -86), P(-58, -98));
         public static readonly Vector2 PondCenter = new Vector2(-30f, -30f);
         public static float PondDist(float x, float z) => new Vector2(x - PondCenter.x, (z - PondCenter.y) * 1.2f).magnitude;
         public const float PondR = 4f;

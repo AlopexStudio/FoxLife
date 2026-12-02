@@ -226,6 +226,9 @@ namespace FoxLife
             sun.shadowNormalBias = 0.15f;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
             RenderSettings.skybox = null;
+            RenderSettings.sun = sun;
+            GfxSettings.Load();
+            GfxSettings.Apply(); // тени, сглаживание и разрешение — как выбрал игрок
             // тени и огни настраиваются в ассете URP (Settings/FoxURP): дальность теней 45 м, Forward+
         }
 
@@ -574,7 +577,7 @@ namespace FoxLife
             if (weather != null) weather.ApplySky(sun, camera3d, ref bg);
             RenderSettings.fogDensity += dusk * 0.004f;
             // с высоты туман реже: остров виден целиком
-            RenderSettings.fogDensity *= Mathf.Clamp(60f / (cam.dist + 20f), 0.02f, 1f);
+            RenderSettings.fogDensity *= Mathf.Clamp(60f / (cam.dist + 20f), 0.02f, 1f) / GfxSettings.View; // дальше обзор — реже дымка
             RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, new Color(1f, 0.72f, 0.55f), dusk * 0.5f);
             camera3d.backgroundColor = bg;
             SeasonFX(day, dusk);

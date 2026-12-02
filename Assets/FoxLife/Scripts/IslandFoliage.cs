@@ -381,7 +381,7 @@ namespace FoxLife
             {
                 timer = 0.4f;
                 var f = g.cam.target;
-                float radius = Mathf.Clamp(g.cam.dist * 3.2f, 140f, 320f);
+                float radius = Mathf.Clamp(g.cam.dist * 3.2f, 140f, 320f) * GfxSettings.Trees;
                 // настоящие деревья плитками 64 м: до (радиус − полдиагонали плитки) они точно стоят
                 NearRadius = Mathf.Max(0f, radius - 46f);
                 wanted.Clear();
@@ -396,12 +396,13 @@ namespace FoxLife
                 wanted.Sort((a, b) => Dist(a, f).CompareTo(Dist(b, f)));
                 var gone = new List<Vector2Int>();
                 foreach (var kv in tiles) if (Dist(kv.Key, f) > radius + 60f) gone.Add(kv.Key);
-                foreach (var k in gone) { VoxelTerrain.KillMeshes(tiles[k]); tiles.Remove(k); }
+                foreach (var k in gone) { VoxelTerrain.KillMeshes(tiles[k]); tiles.Remove(k); VoxelTerrain.Mark(2, Town.MinX + k.x * Tile, Town.MinZ + k.y * Tile, Tile, false); }
             }
             foreach (var t in wanted)
             {
                 if (tiles.ContainsKey(t)) continue;
                 tiles[t] = BuildTile(t);
+                VoxelTerrain.Mark(2, Town.MinX + t.x * Tile, Town.MinZ + t.y * Tile, Tile, true); // здесь настоящие деревья: дальний лес прячется
                 break; // одна плитка за кадр
             }
         }
