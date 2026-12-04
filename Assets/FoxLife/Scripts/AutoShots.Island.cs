@@ -83,6 +83,10 @@ namespace FoxLife
                     ("9a_spring", Spot("родник"), 28f, 35f, 0f),
                     ("9b_creek_outflow", new Vector2(-150f, -121f), 70f, 40f, 0f),
                     ("9b2_valley_creek", new Vector2(-40f, -62f), 45f, 45f, 0f),
+                    ("9b3_creek_north", new Vector2(-78f, 50f), 55f, 42f, 200f),
+                    ("9b4_creek_valley", new Vector2(-45f, 5f), 130f, 62f, 0f),
+                    ("9f_tunnel", Spot("тоннель"), 22f, 18f, Landmarks.TunnelYaw),
+                    ("9g_crossing", Spot("переезд"), 30f, 35f, 40f),
                     ("9c_horizon_sw", new Vector2(Island.X0 + 40f, Island.Z0 + 60f), 60f, 6f, 225f),
                     ("9c2_horizon_ne", new Vector2(Island.X1 - 60f, Island.Z1 - 40f), 80f, 8f, 45f),
                     ("9d_lod_ground", Island.M(0.45f, 0.5f), 40f, 10f, 30f),
@@ -102,6 +106,17 @@ namespace FoxLife
                     foreach (var l in desc.Split((char)10)) if (l.Trim().Length > 0) log.WriteLine("ГРАФ " + l.Trim());
                     foreach (var l in WorldGraph.Check()) log.WriteLine("ГРАФ проблема: " + l);
                     log.WriteLine($"ГРАФ картинка за {(Time.realtimeSinceStartup - t0g):0.0} с");
+                    for (float d = 0; d < Town.Creek.Length; d += 8f)
+                    {
+                        var cp = Town.Creek.PointAt(d);
+                        log.WriteLine($"РУЧЕЙ {d:0}: {cp.x:0},{cp.y:0} уровень {Town.CreekLevel(d):0.00} земля {Town.Height(cp.x, cp.y):0.00} вокселы {g.house.terrain.HeightAt(cp.x, cp.y):0.00} природа {Town.Natural(cp.x, cp.y):0.00}");
+                    }
+                    foreach (var wy in Island.Waterways)
+                    {
+                        var sbw = new System.Text.StringBuilder($"РЕКА {wy.name}: {wy.p.Length} точек, исток {wy.p[0].x:0},{wy.p[0].y:0} ур. {wy.surf[0]:0.0}, устье {wy.p[wy.p.Length - 1].x:0},{wy.p[wy.p.Length - 1].y:0} ур. {wy.surf[wy.surf.Length - 1]:0.0}; ");
+                        for (int i = 0; i < wy.p.Length; i += Mathf.Max(1, wy.p.Length / 6)) sbw.Append($" [{wy.p[i].x:0},{wy.p[i].y:0} ур {wy.surf[i]:0.0} земля {Town.Height(wy.p[i].x, wy.p[i].y):0.0}]");
+                        log.WriteLine(sbw.ToString());
+                    }
                     // поперечный разрез у рельсов: высота земли по обе стороны и расстояние до рельсов
                     foreach (var tl in WorldGraph.Trams)
                         for (int si = 1; si < 6; si++)

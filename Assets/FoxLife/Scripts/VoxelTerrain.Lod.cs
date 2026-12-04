@@ -91,7 +91,7 @@ namespace FoxLife
                     float fall = Mathf.Clamp01((y0 - y1) * 1.2f); // перекат — светлее (пена)
                     var col = new Color32((byte)(fall * 220), 70, 0, 255);
                     for (int k2 = 0; k2 < 4; k2++) c.Add(col);
-                    t.Add(q); t.Add(q + 2); t.Add(q + 1); t.Add(q); t.Add(q + 3); t.Add(q + 2);
+                    t.Add(q); t.Add(q + 1); t.Add(q + 2); t.Add(q); t.Add(q + 2); t.Add(q + 3); // по часовой, если смотреть сверху (иначе лента не видна)
                 }
             }
             foreach (var w in Island.Waterways)
@@ -99,7 +99,8 @@ namespace FoxLife
                 var acc = new float[w.p.Length];
                 for (int i = 1; i < acc.Length; i++) acc[i] = acc[i - 1] + (w.p[i] - w.p[i - 1]).magnitude;
                 var ww = w;
-                Ribbon(w.p, i => ww.surf[i] - 0.05f, i => ww.HalfAt(acc[i]) + 0.4f);
+                Ribbon(w.p, i => Mathf.Min(ww.surf[i] - 0.05f, Town.Height(ww.p[i].x, ww.p[i].y) + 0.5f), // не висит над землёй
+                       i => ww.HalfAt(acc[i]) + 0.4f);
             }
             // ручей долины в горах — тоже лентой (в низине он вокселной водой)
             var cp = new List<Vector2>(); var cs = new List<float>();

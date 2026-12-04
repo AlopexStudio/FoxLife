@@ -75,7 +75,7 @@ namespace FoxLife
                 if (Slope(p) > 2.5f) continue; // на круче хижина встала бы на высокий постамент
                 if (Overlaps(p, 4.5f)) continue;
                 var toLake = (Island.LakeC - p).normalized; int sd = 5300 + i;
-                AddHome(p, 4.5f, FaceYaw(toLake), sd, HouseKind.Keeper);
+                AddHome(p, 4.5f, FaceYaw(-toLake), sd, HouseKind.Keeper);
                 var pier = p + toLake * 6f;
                 Add(pier + toLake * 6f, 1.5f, l => l.Pier(pier, toLake, 12f, 2f, false));
             }
@@ -328,6 +328,11 @@ namespace FoxLife
         /// После плана: мосты там, где дороги и тропинки пересекают воду, тропинки к домам, до которых не доходит
         /// ни одна дорога, и места графа мира (поселения, ориентиры).
         /// </summary>
+        /// <summary>Точки только для снимков автотеста (не места на карте).</summary>
+        public static float TunnelYaw;
+
+        static bool IsTechSpot(string k) => k == "рельсы на склоне" || k == "тоннель" || k == "переезд";
+
         static readonly List<(string name, Vector2 p)> pendingLanes = new List<(string, Vector2)>();
         public static float LanesMs;
 
@@ -354,13 +359,13 @@ namespace FoxLife
             for (int i = 0; i < Island.Settlements.Length; i++)
                 WorldGraph.AddNode(i == 0 ? WorldGraph.NodeKind.Town : WorldGraph.NodeKind.Village, Island.Settlements[i].name, Island.Settlements[i].c);
             foreach (var kv in Spots)
-                if (!kv.Key.StartsWith("станция") && kv.Key != "рельсы на склоне") WorldGraph.AddNode(WorldGraph.NodeKind.Landmark, kv.Key, kv.Value);
+                if (!kv.Key.StartsWith("станция") && !IsTechSpot(kv.Key)) WorldGraph.AddNode(WorldGraph.NodeKind.Landmark, kv.Key, kv.Value);
             // к достопримечательностям вдали от дорог — тропинки (кроме тех, что на воде: руины на острове озера)
             WorldGraph.BuildLaneGrid();
             foreach (var kv in new List<KeyValuePair<string, Vector2>>(Spots))
             {
                 var p = kv.Value;
-                if (kv.Key.StartsWith("станция") || kv.Key == "рельсы на склоне" || Island.LakeDist(p.x, p.y) < 1.3f || G(p) < 0.3f) continue;
+                if (kv.Key.StartsWith("станция") || IsTechSpot(kv.Key) || Island.LakeDist(p.x, p.y) < 1.3f || G(p) < 0.3f) continue;
                 if (WorldGraph.PathDist(p.x, p.y) > 20f && WorldGraph.AddLane("к месту «" + kv.Key + "»", p) != null) WorldGraph.BuildLaneGrid();
             }
             // тропинки к домам: ближние к путям — первыми, чтобы дальние могли примкнуть к ним
@@ -386,7 +391,9 @@ namespace FoxLife
                 {
                     var q = line[i];
                     bool wet = i < line.Length - 1 && Island.ValleyWeight(q.x, q.y) < 0.3f && Island.CoastDist(q.x, q.y) > 0f
-                        && (G(q) < -0.15f || (Island.WaterNear(q.x, q.y, out float hw, out _, out _, out float wt) < hw + 0.4f && wt > 30f) || Island.RiverDist(q.x, q.y) < Island.RiverHalf(q.y) + 0.5f);
+                        && Island.CoastDist(q.x, q.y) > 6f
+                        && ((Island.WaterNear(q.x, q.y, out float hw, out _, out _, out float wt) < hw + 0.4f && wt > 30f) || Island.RiverDist(q.x, q.y) < Island.RiverHalf(q.y) + 0.5f
+                            || (Island.LakeDist(q.x, q.y) < 1.0f && G(q) < -0.15f));
                     if (wet && start < 0) start = i;
                     if (!wet && start >= 0)
                     {
@@ -435,15 +442,34 @@ namespace FoxLife
                 foreach (var st in ln.stations)
                 {
                     var s = st;
-                    var side = new Vector2(s.dir.y, -s.dir.x); // справа по ходу
-                    var p0 = new Vector2(s.pos.x, s.pos.z);
-                    bool valley = Island.ValleyWeight(p0.x, p0.y) > 0.5f;
+                    bool valley = Island.ValleyWeight(s.pos.x, s.pos.z) > 0.5f;
                     float off = valley ? 2.4f : 3.6f;
-                    if (valley ? Town.LotIdAt(p0.x + side.x * off, p0.y + side.y * off) >= 0 : (!Land(p0 + side * off, 1f) || OverlapsSites(p0 + side * off, 3f))) side = -side;
-                    var pc = p0 + side * off;
+                    // место для перрона: рядом с заданным, по земле, не на дороге и не на постройке
+                    Vector2 side = Vector2.zero, pc = Vector2.zero; bool found = false;
+                    foreach (float dl in new[] { 0f, 6f, -6f, 12f, -12f, 18f, -18f, 24f, -24f, 32f, -32f })
+                    {
+                        float ss = Mathf.Clamp(s.s + dl, 6f, ln.Length - 6f);
+                        var pp = ln.At(ss, out var dd3); var dd = new Vector2(dd3.x, dd3.z).normalized;
+                        if (ln.ModeAt(ss) != 0) continue;
+                        foreach (float sg in new[] { 1f, -1f })
+                        {
+                            var sd2 = new Vector2(dd.y, -dd.x) * sg; var c2 = new Vector2(pp.x, pp.z) + sd2 * off;
+                            var e1 = c2 + dd * 6.5f; var e2 = c2 - dd * 6.5f; // перрон длиной 12 м — оба конца не на дороге
+                            bool good = valley ? Town.LotIdAt(c2.x, c2.y) < 0 : Land(c2, 1f) && !OverlapsSites(c2, 3f) && Island.RoadDist(c2.x, c2.y) > 5.5f && Island.RoadDist(e1.x, e1.y) > 3f && Island.RoadDist(e2.x, e2.y) > 3f;
+                            if (!good) continue;
+                            s.s = ss; s.pos = pp; s.dir = dd; side = sd2; pc = c2; found = true; break;
+                        }
+                        if (found) break;
+                    }
+                    if (!found) { side = new Vector2(s.dir.y, -s.dir.x); pc = new Vector2(s.pos.x, s.pos.z) + side * off; }
                     if (valley) AddWay(pc, 1f, l => l.ValleyStop(s, side, ln.color)); // в долине — столбик с табличкой у мостовой
-                    else AddWay(pc, 3.5f, l => l.TramStop(s, side, ln.color));
+                    else
+                    {
+                        Add(pc, 2.6f, l => l.TramStop(s, side, ln.color)); // перрон — препятствие и для тропинок (по всей длине)
+                        Add(pc + s.dir * 4.5f, 2.4f, null); Add(pc - s.dir * 4.5f, 2.4f, null);
+                    }
                     WorldGraph.AddNode(WorldGraph.NodeKind.Station, s.name + " (" + ln.name + ")", pc);
+                    pendingLanes.Add(("к станции «" + s.name + "»", pc + s.dir * 7.6f + side * 0.6f)); // к перрону — тропинка от дороги (с торца)
                 }
                 var s0 = ln.stations[ln.stations.Count / 2];
                 Spots["станция " + ln.name] = new Vector2(s0.pos.x, s0.pos.z);
@@ -463,6 +489,17 @@ namespace FoxLife
                     if (g > steep && Island.ValleyWeight(ln.pts[i].x, ln.pts[i].z) < 0.1f) { steep = g; sp = new Vector2(ln.pts[i].x, ln.pts[i].z); }
                 }
             Spots["рельсы на склоне"] = sp;
+            foreach (var ln in WorldGraph.Trams)
+                for (int i = 1; i < ln.pts.Length; i++)
+                {
+                    if (!Spots.ContainsKey("тоннель") && ln.mode[i] == 2 && ln.mode[i - 1] != 2)
+                    {
+                        var td = new Vector2(ln.pts[i].x - ln.pts[i - 1].x, ln.pts[i].z - ln.pts[i - 1].z).normalized;
+                        Spots["тоннель"] = new Vector2(ln.pts[i - 1].x, ln.pts[i - 1].z) - td * 6f;
+                        TunnelYaw = Mathf.Atan2(td.x, td.y) * Mathf.Rad2Deg; // камера смотрит вдоль путей — в тоннель
+                    }
+                    if (!Spots.ContainsKey("переезд") && ln.inValley[i]) Spots["переезд"] = new Vector2(ln.pts[i].x, ln.pts[i].z);
+                }
         }
 
         /// <summary>Коробка, повёрнутая как угодно (рельсы и шпалы на уклоне лежат вдоль склона).</summary>
@@ -503,9 +540,9 @@ namespace FoxLife
                 var q = Quaternion.LookRotation(d / len, Vector3.up);
                 var mid = (a + b) * 0.5f;
                 int m0 = line.mode[i], m1 = line.mode[i + 1];
-                if (m0 != 2 && m1 == 2) { TunnelPortal(a, d / len); continue; }
-                if (m0 == 2 && m1 != 2) { TunnelPortal(b, -d / len); continue; }
-                if (m0 == 2) continue; // в тоннеле
+                if (m0 != 2 && m1 == 2) TunnelPortal(b, d / len); // рельсы — до самого входа
+                if (m0 == 2 && m1 != 2) TunnelPortal(a, -d / len);
+                if (m0 == 2 && m1 == 2) continue; // в тоннеле
                 bool valley = line.inValley[i] && line.inValley[i + 1];
                 float gh = G(mid.x, mid.z);
                 bool bridge = !valley && (m0 == 1 || m1 == 1 || gh < 0.2f || mid.y - gh > 1.2f);
@@ -540,11 +577,11 @@ namespace FoxLife
             var flat = new Vector2(dir.x, dir.z).normalized;
             float yaw = Mathf.Atan2(flat.x, flat.y) * Mathf.Rad2Deg;
             var v = new Vox(V(-4f, -1f, -1f), V(4f, 7f, 5f), 0.25f, 71);
-            v.Shape(V(-3.6f, -0.5f, -0.6f), V(3.6f, 6.4f, 1.2f), q => q.y < 6.2f - Mathf.Abs(q.x) * 0.35f,
+            v.Shape(V(-3.6f, -0.5f, -1.0f), V(3.6f, 6.4f, 1.2f), q => q.y < 6.2f - Mathf.Abs(q.x) * 0.35f,
                 q => new Vector2(q.x, q.y - 2.3f).magnitude < 2.3f || (Mathf.Abs(q.x) < 2.3f && q.y < 2.3f) ? (Color?)null
                     : ((Mathf.FloorToInt(q.y * 2f) + Mathf.FloorToInt(q.x * 1.3f)) & 1) == 0 ? Stone : StoneDark);
             v.Box(V(-0.4f, 4.3f, -0.7f), V(0.4f, 5f, 1.2f), Cream); // замковый камень
-            v.Box(V(-2.4f, -0.5f, 3.5f), V(2.4f, 4.8f, 4f), H("#1E1C24")); // темнота внутри
+            v.Shape(V(-2.35f, -0.5f, -0.9f), V(2.35f, 4.7f, -0.3f), q => new Vector2(q.x, q.y - 2.3f).magnitude < 2.3f || (Mathf.Abs(q.x) < 2.3f && q.y < 2.3f), q => H("#121016")); // проём — темнота (тоннель уходит в гору)
             v.Box(V(-2.6f, -0.5f, 1.2f), V(-2.3f, 4.6f, 4f), StoneDark); v.Box(V(2.3f, -0.5f, 1.2f), V(2.6f, 4.6f, 4f), StoneDark);
             v.Box(V(-2.6f, 4.3f, 1.2f), V(2.6f, 4.8f, 4f), StoneDark);
             Mesh(v, "Вход в тоннель", V(p.x, p.y - 0.1f, p.z), yaw);

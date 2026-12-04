@@ -29,7 +29,7 @@ namespace FoxLife
                     hi = Mathf.Max(hi, h); low = Mathf.Min(low, h);
                 }
             // на склоне дом врезается в гору, а не стоит на высокой тумбе
-            return Mathf.Round(Mathf.Lerp(low, hi, 0.55f) * 4f) / 4f;
+            return Mathf.Round(Mathf.Lerp(low, hi, 0.5f) * 4f) / 4f;
         }
 
         static Color Pick(Color[] a, int seed, int salt) => a[(int)(Hs(seed, salt, 5) * a.Length) % a.Length];

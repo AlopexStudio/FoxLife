@@ -196,8 +196,8 @@ namespace FoxLife
             new Line(0.8f, true, P(-24.5f, -14), P(-24, -18), P(-22.5f, -20.5f)),
             new Line(0.8f, true, P(-24, -18), P(-28, -19), P(-31.5f, -19.5f), P(-36, -20), P(-40, -22)),
             new Line(0.8f, true, P(-22.5f, -25), P(-24, -29), P(-25.5f, -34)),
-            // лесная тропа к роднику
-            new Line(0.9f, true, P(-72, -6), P(-78, 6), P(-74, 20), P(-82, 34), P(-78, 50), P(-86, 64)),
+            // лесная тропа к водопаду, где ручей сбегает с гор в долину (в гору не лезет — там нет пути)
+            new Line(0.9f, true, P(-72, -6), P(-78, 6), P(-74, 20), P(-79, 31), P(-75, 38)),
             // переулок от главной улицы на площадь Часов
             new Line(1.5f, false, P(8.5f, -6.2f), P(9.5f, -8.4f), P(10.5f, -10.5f)),
             // тропа к мельнице
@@ -384,7 +384,8 @@ namespace FoxLife
                         if (d < best) { best = d; bc = q; bd = (s.p[i + 1] - s.p[i]).normalized; }
                     }
                 if (best > 0.8f) continue;
-                bridges.Add(new BridgeDef { c = bc, yaw = Mathf.Atan2(bd.x, bd.y) * Mathf.Rad2Deg, length = s.footpath ? 7.5f : 8.5f, width = s.footpath ? 1.8f : 3.4f, wooden = s.footpath, y = 0.05f });
+                CreekDistT(bc.x, bc.y, out float bt);
+                bridges.Add(new BridgeDef { c = bc, yaw = Mathf.Atan2(bd.x, bd.y) * Mathf.Rad2Deg, length = s.footpath ? 7.5f : 8.5f, width = s.footpath ? 1.8f : 3.4f, wooden = s.footpath, y = Mathf.Max(0.05f, CreekLevel(bt) + 0.1f) });
             }
             return bridges;
         }
@@ -793,9 +794,8 @@ namespace FoxLife
                 Props.Tent(root, OnLot(13, -70.5f, -27f), -20f, "#7FA36B");
                 Block(-72, -29, 3, 3);
             }
-            // родник у лесной тропы
-            Props.Rock(root, At(-86f, 63f), 3, 2.5f);
-            Props.Rock(root, At(-90f, 60f), 4, 1.8f);
+            // лесная тропа выходит к ручью: валуны — в стороне, не на тропе
+            Props.Rock(root, At(-95f, 57f), 3, 2.0f);
         }
 
         // ================= постройки и жители =================

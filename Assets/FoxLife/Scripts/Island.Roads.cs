@@ -36,6 +36,7 @@ namespace FoxLife
         static float RoadCost(int i0, int k0, int i1, int k1, float len)
         {
             if (Routes.Coast(i1, k1) < 2f) return float.PositiveInfinity;
+            if (LakeDist(Routes.X(i1), Routes.Z(k1)) < 1.08f) return float.PositiveInfinity; // через озеро дорог нет
             float gr = Routes.Grade(i0, k0, i1, k1, len);
             float c = len * (1f + 6f * gr + 600f * Mathf.Max(0f, gr - 0.08f) * Mathf.Max(0f, gr - 0.08f));
             if (Routes.Wet(i1, k1)) c += len * 12f;
@@ -85,13 +86,6 @@ namespace FoxLife
                         for (int k = Mathf.Max(0, i - 3); k <= Mathf.Min(pts.Length - 1, i + 3); k++) { s += raw[k]; c++; }
                         y[i] = s / c;
                     }
-                    // уклон не круче 12 %: где земля круче — небольшая насыпь или выемка (до ~4 м)
-                    const float g = 0.12f * 3f;
-                    for (int pass = 0; pass < 4; pass++)
-                    {
-                        for (int i = 1; i < pts.Length; i++) y[i] = Mathf.Clamp(y[i], y[i - 1] - g, y[i - 1] + g);
-                        for (int i = pts.Length - 2; i >= 0; i--) y[i] = Mathf.Clamp(y[i], y[i + 1] - g, y[i + 1] + g);
-                    }
                     // через воду — мостом: высота ровно между сухими берегами (с запасом на склоны русла), не ниже воды + 1,2 м
                     for (int i = 0; i < pts.Length;)
                     {
@@ -100,9 +94,16 @@ namespace FoxLife
                         if (!w) { i++; continue; }
                         int j = i;
                         while (j < pts.Length) { int cj = Routes.Cell(pts[j], out int kj); if (!(Routes.Wet(cj, kj) || WaterNear(pts[j].x, pts[j].y, out float wj) < wj + 1.5f)) break; j++; }
-                        int a = Mathf.Max(0, i - 2), b = Mathf.Min(pts.Length - 1, j + 1);
+                        int a = Mathf.Max(0, i - 3), b = Mathf.Min(pts.Length - 1, j + 2);
                         for (int k = a + 1; k < b; k++) y[k] = Mathf.Max(Mathf.Lerp(y[a], y[b], (k - a) / (float)(b - a)), 1.0f);
                         i = j + 1;
+                    }
+                    // уклон не круче 12 %: где земля круче — небольшая насыпь или выемка (до ~4 м)
+                    const float g = 0.16f * 3f; // где круче — лучше чуть круче, чем глубокая выемка
+                    for (int pass = 0; pass < 4; pass++)
+                    {
+                        for (int i = 1; i < pts.Length; i++) y[i] = Mathf.Clamp(y[i], y[i - 1] - g, y[i - 1] + g);
+                        for (int i = pts.Length - 2; i >= 0; i--) y[i] = Mathf.Clamp(y[i], y[i + 1] - g, y[i + 1] + g);
                     }
                     list.Add(pts); ys.Add(y); names.Add(d.name);
                 }

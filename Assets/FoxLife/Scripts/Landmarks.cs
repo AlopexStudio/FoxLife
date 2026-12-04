@@ -56,6 +56,7 @@ namespace FoxLife
         /// <summary>Жилой дом: место в плане и в графе мира (дверь — на стороне лица, −Z).</summary>
         static void AddHome(Vector2 p, float r, float yaw, int seed, HouseKind kind)
         {
+            if (kind != HouseKind.Stilt && Slope(p) > 2.2f) return; // на круче дом стоял бы на высоком постаменте
             Add(p, r, l => l.House(p, yaw, seed, kind));
             var face = new Vector2(-Mathf.Sin(yaw * Mathf.Deg2Rad), -Mathf.Cos(yaw * Mathf.Deg2Rad));
             WorldGraph.Homes.Add(new WorldGraph.Home { p = p, yaw = yaw, kind = kind, door = p + face * (r * 0.75f + 1.2f) });

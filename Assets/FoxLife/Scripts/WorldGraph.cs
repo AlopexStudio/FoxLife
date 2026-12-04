@@ -32,6 +32,13 @@ namespace FoxLife
             public int[] mode;        // 0 — по земле, 1 — виадук, 2 — тоннель
             public bool[] inValley;   // по улицам долины (рельсы вровень с мостовой)
             public float Length => acc[acc.Length - 1];
+            /// <summary>Способ в точке s: 0 — по земле, 1 — виадук, 2 — тоннель.</summary>
+            public int ModeAt(float s)
+            {
+                int i = System.Array.BinarySearch(acc, Mathf.Clamp(s, 0, Length));
+                if (i < 0) i = ~i;
+                return mode[Mathf.Clamp(i, 0, mode.Length - 1)];
+            }
             /// <summary>Точка линии на расстоянии s от начала и направление движения.</summary>
             public Vector3 At(float s, out Vector3 dir)
             {
@@ -80,8 +87,9 @@ namespace FoxLife
             float gr = Routes.Grade(i0, k0, i1, k1, len);
             float c = len * (1f + 15f * gr + 1500f * Mathf.Max(0f, gr - 0.06f) * Mathf.Max(0f, gr - 0.06f)); // круче — выемка, насыпь или тоннель
             if (Routes.Wet(i1, k1)) c += len * 10f;
-            if (Routes.Valley(i1, k1) > 0.5f) c += len * 30f;
-            if (Island.RoadDist(x, z) < 5f) c += len * 1.5f;
+            if (Routes.Valley(i1, k1) > 0.5f) c += len * 30f; // мимо Лисьей Долины, не по её улицам
+            if (Island.LakeDist(x, z) < 1.08f) return float.PositiveInfinity;
+            if (Island.RoadDist(x, z) < 8f) c += len * 4f; // не вдоль дороги (пересекать можно)
             if ((new Vector2(x, z) - Island.Settlements[0].c).magnitude < 50f) c += len * 20f; // центр столицы с площадью — в обход
             return c;
         }
@@ -92,6 +100,9 @@ namespace FoxLife
         static Leg Find(params Vector2[] p) => new Leg { p = p, find = true };
         static Leg Fixed(params Vector2[] p) => new Leg { p = p, find = false };
 
+        /// <summary>Остановка «Лисья Долина» — у восточного выезда из долины, рядом с Восточным трактом.</summary>
+        public static readonly Vector2 ValleyStop = new Vector2(178f, -32f);
+
         static void EnsureRails()
         {
             if (trams != null || railsBuilding) return;
@@ -100,24 +111,17 @@ namespace FoxLife
             try
             {
                 var S = Island.Settlements;
-                // долина: от южного выезда по улице к площади Часов, по главной улице — к восточному выезду
-                var valley = new List<Vector2>();
-                var south = Town.Streets[2].p;
-                for (int i = south.Length - 1; i >= 1; i--) valley.Add(south[i]);
-                // между площадью Часов и библиотекой (не задевая площадь) — на главную улицу
-                valley.Add(new Vector2(22f, -17f)); valley.Add(new Vector2(22.5f, -10f)); valley.Add(new Vector2(23f, -6.2f));
-                foreach (var q in Town.Streets[0].p) if (q.x > 24f) valley.Add(q);
+                // мимо Лисьей Долины (не по жилым улицам): остановка у восточного выезда, к ней от долины — дорога
                 list.Add(MakeLine("Красная линия", new Color(0.79f, 0.29f, 0.25f), new[]
                     {
-                        Find(S[1].c, new Vector2(12f, -85f)),
-                        Fixed(valley.ToArray()),
-                        Find(new Vector2(137f, -8f), M(0.47f, 0.605f)),
+                        Find(S[1].c, ValleyStop),
+                        Find(ValleyStop, M(0.47f, 0.605f)),
                         Fixed(M(0.47f, 0.605f), M(0.495f, 0.625f), M(0.53f, 0.63f), M(0.555f, 0.62f)), // южнее площади, через реку — виадуком
                         Find(M(0.555f, 0.62f), S[5].c),
                     },
-                    ("Пшеничная Горка", S[1].c), ("Лисья Долина", new Vector2(28f, -5f)), ("Луговая", M(0.40f, 0.565f)),
+                    ("Пшеничная Горка", S[1].c), ("Лисья Долина", ValleyStop), ("Луговая", M(0.40f, 0.565f)),
                     ("Хартбрук", S[0].c), ("Вересковая", M(0.68f, 0.70f)), ("Ракушечный Причал", S[5].c)));
-                list.Add(MakeLine("Синяя линия", new Color(0.24f, 0.5f, 0.65f), new[] { Find(M(0.565f, 0.55f), M(0.70f, 0.49f)), Find(M(0.70f, 0.49f), S[4].c) },
+                list.Add(MakeLine("Синяя линия", new Color(0.24f, 0.5f, 0.65f), new[] { Find(M(0.565f, 0.55f), S[4].c) }, // остановки — по пути, без крюков
                     ("Хартбрук-Восточная", M(0.565f, 0.55f)), ("Мшистый лес", M(0.70f, 0.49f)), ("Деревня на Сваях", S[4].c)));
             }
             catch (System.Exception e) { Debug.LogWarning("WorldGraph rails: " + e); }
@@ -127,7 +131,7 @@ namespace FoxLife
                 for (int i = 0; i + 1 < t.pts.Length; i++)
                 {
                     var a = t.pts[i]; var b = t.pts[i + 1];
-                    railGrid.Add(new Vector2(a.x, a.z), new Vector2(b.x, b.z), a.y, b.y, 0, 0, Mathf.Max(t.mode[i], t.mode[i + 1]));
+                    railGrid.Add(new Vector2(a.x, a.z), new Vector2(b.x, b.z), a.y, b.y, 0, 0, Mathf.Min(t.mode[i], t.mode[i + 1])); // кусок у входа в тоннель — ещё выемка
                 }
             railsBuilding = false;
         }
@@ -165,9 +169,10 @@ namespace FoxLife
             for (int i = 0; i < n; i++)
             {
                 var q = route[i];
-                bool inValley = fixedPt[i] && Island.ValleyWeight(q.x, q.y) > 0.995f; // по улице долины — вровень с мостовой (на краю долины — плавно)
-                nat[i] = inValley ? Town.Height(q.x, q.y) : Routes.Nat(q.x, q.y);
-                lockY[i] = inValley;
+                // через дорогу — переезд вровень с дорогой (рельсы не режут дорогу канавой)
+                bool cross = Island.RoadDist(q.x, q.y, out float roadY) < 3.2f;
+                nat[i] = cross ? roadY : Routes.Nat(q.x, q.y);
+                lockY[i] = cross;
             }
             // сглаживание окном ~15 м и уклон не круче 6 %
             for (int i = 0; i < n; i++)
@@ -212,7 +217,7 @@ namespace FoxLife
             {
                 if (lockY[i]) continue;
                 float d = y[i] - nat[i];
-                mode[i] = d < -5f ? 2 : (d > 3.5f || nat[i] < 0.2f) ? 1 : 0;
+                mode[i] = d < -4f ? 2 : (d > 3f || nat[i] < 0.2f) ? 1 : 0;
             }
             // короткие тоннели и виадуки — это просто выемка или насыпь
             for (int pass = 0; pass < 2; pass++)
@@ -222,6 +227,13 @@ namespace FoxLife
                     if ((mode[i] == 2 && j - i < 10) || (mode[i] == 1 && j - i < 5)) for (int k = i; k < j; k++) mode[k] = 0;
                     i = j;
                 }
+            // у входа в тоннель выемка заходит на пару метров внутрь: за порталом — проём, а не стенка земли
+            for (int i = 0; i < n;)
+            {
+                int j = i; while (j < n && mode[j] == mode[i]) j++;
+                if (mode[i] == 2) { mode[i] = 0; if (i + 1 < j) mode[i + 1] = 0; mode[j - 1] = 0; if (j - 2 > i) mode[j - 2] = 0; }
+                i = j;
+            }
             var line = new TramLine { name = name, color = col, pts = new Vector3[n], acc = new float[n], mode = mode, inValley = lockY };
             for (int i = 0; i < n; i++) line.pts[i] = new Vector3(route[i].x, y[i], route[i].y);
             for (int i = 1; i < n; i++) line.acc[i] = line.acc[i - 1] + (line.pts[i] - line.pts[i - 1]).magnitude;
@@ -317,7 +329,9 @@ namespace FoxLife
             if (Routes.Coast(i1, k1) < 1f) return float.PositiveInfinity;
             float gr = Routes.Grade(i0, k0, i1, k1, len);
             float c = len * (1f + 4f * gr + 120f * Mathf.Max(0f, gr - 0.3f) * Mathf.Max(0f, gr - 0.3f));
+            if (gr > 0.7f) return float.PositiveInfinity; // по обрыву тропинок нет
             if (Routes.Wet(i1, k1)) c += len * 8f;
+            if (RailDist(x, z, out float lry, out int lm) < 4f && (lm != 0 || Mathf.Abs(lry - Routes.NatAt(i1, k1)) > 0.8f)) c += len * 30f; // через выемку или насыпь рельсов — в обход
             bool blocked = Routes.Blocked(i1, k1) || Routes.Blocked((i0 + i1) / 2, (k0 + k1) / 2) || Routes.Blocked((i0 + i1 + 1) / 2, (k0 + k1 + 1) / 2);
             if (blocked && (new Vector2(x, z) - laneFrom).sqrMagnitude > 36f) c += len * 60f; // в обход построек (и шагом через клетку — тоже)
             if (Routes.Valley(i1, k1) > 0.6f) c += len * 15f;
@@ -370,7 +384,7 @@ namespace FoxLife
             for (int i = 0; i + 1 < pts.Length; i++)
             {
                 float gr = Mathf.Abs(Routes.Nat(pts[i + 1].x, pts[i + 1].y) - Routes.Nat(pts[i].x, pts[i].y)) / Mathf.Max(0.1f, (pts[i + 1] - pts[i]).magnitude);
-                if (gr > 0.3f) lane.stairs.Add(i); // круто — ступеньки
+                if (gr > 0.25f) lane.stairs.Add(i); // круто — ступеньки
             }
             Lanes.Add(lane);
             return lane;

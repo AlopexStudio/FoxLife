@@ -54,7 +54,7 @@ namespace FoxLife
                     Routes.CostFn cost = (i0, k0, i1, k1, len) =>
                     {
                         float x1 = Routes.X(i1), z1 = Routes.Z(k1);
-                        float h0 = MapHeight(Routes.X(i0), Routes.Z(k0)), h1 = MapHeight(x1, z1);
+                        float h0 = NatForWater(Routes.X(i0), Routes.Z(k0)), h1 = NatForWater(x1, z1);
                         if (def.goal != 2 && CoastDist(x1, z1) < 4f) return float.PositiveInfinity; // в море не уходим, если течём в озеро
                         float rise = h1 - h0;
                         return len + Mathf.Max(0f, rise) * 80f + Mathf.Max(0f, h1) * 0.05f * len;
@@ -74,7 +74,7 @@ namespace FoxLife
                     bool seaLevel = !def.spring;
                     for (int i = 0; i < n; i++)
                     {
-                        float nat = MapHeight(pts[i].x, pts[i].y) - 0.35f;
+                        float nat = NatForWater(pts[i].x, pts[i].y) - 0.35f;
                         float s = seaLevel ? WaterLevel : Mathf.Max(WaterLevel, nat);
                         if (i > 0) s = Mathf.Min(s, w.surf[i - 1]); // вода не течёт в гору
                         w.surf[i] = s;
@@ -87,12 +87,19 @@ namespace FoxLife
             }
             catch (System.Exception e) { Debug.LogWarning("FoxLife: реки: " + e); }
             ways = list;
-            wgrid = new SegGrid(112f);
+            wgrid = new SegGrid(66f);
             for (int i = 0; i < ways.Count; i++) wgrid.AddLine(ways[i].p, ways[i].surf, i);
             waysBuilding = false;
         }
 
         public const float WaterLevel = -0.25f;
+
+        /// <summary>Земля без рек и дорог: карта острова, у долины — вперемешку с её рельефом (как в Island.Height).</summary>
+        static float NatForWater(float x, float z)
+        {
+            float w = ValleyWeight(x, z), m = MapHeight(x, z);
+            return w > 0.001f ? Mathf.Lerp(m, Town.ValleyHeight(x, z), w) : m;
+        }
 
         /// <summary>Ближайшая река или ручей (кроме нижней реки и ручья долины): расстояние до оси, ширина, уровень воды, дно.</summary>
         public static float WaterNear(float x, float z, out float half, out float surf, out float bed) => WaterNear(x, z, out half, out surf, out bed, out _);
@@ -121,11 +128,12 @@ namespace FoxLife
         static float CarveWater(float x, float z, float h)
         {
             float d = WaterNear(x, z, out float half, out float surf, out float bed);
-            if (d > 110f) return h;
+            if (d > 64f) return h;
             float e = Mathf.Max(0f, d - half);
-            // склоны долины пологие (до ~17 % на краю): дороги и тропинки спускаются к воде без обрывов
-            float bank = bed + Smooth(0f, 2.5f, e) * 0.9f + e * 0.07f + e * e * 0.0008f;
-            return Mathf.Min(h, bank);
+            // русло с пологими берегами у воды, дальше — склоны ущелья: горы и холмы вокруг остаются на месте
+            // (широкая вырезка срезала середину горной цепи), на краю вырезка плавно сходит на нет
+            float bank = bed + Smooth(0f, 2.5f, e) * 0.9f + e * 0.1f + e * e * 0.012f;
+            return Mathf.Lerp(Mathf.Min(h, bank), h, Smooth(45f, 64f, d));
         }
     }
 }

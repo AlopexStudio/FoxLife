@@ -268,7 +268,7 @@ namespace FoxLife
             if (Routes.NoWays) return h; // природная высота для прокладки путей
             // дорога идёт по земле: выравниваем только поперёк (высота дороги — сама земля, сглаженная вдоль)
             float rd = RoadDist(x, z, out float ryd);
-            if (rd < 12f && h > 0.1f && Mathf.Abs(ryd - h) < 4.5f)
+            if (rd < 12f && h > 0.1f && Mathf.Abs(ryd - h) < 2.6f && WaterNear(x, z, out float rwh) > rwh + 5f && RiverDist(x, z) > RiverHalf(z) + 5f)
             {
                 float reach = 2.2f + Mathf.Abs(ryd - h) * 1.4f + 1.2f; // откосы насыпи и выемки ~1 : 1,4
                 if (rd < reach) h = Mathf.Lerp(ryd, h, Smooth(1.7f, reach, rd));
@@ -305,8 +305,9 @@ namespace FoxLife
             if (rd < 170f)
             {
                 float half = RiverHalf(z), bed = RiverBed(x, z), e = Mathf.Max(0, rd - half);
-                float bank = bed + (bed < 0 ? Smooth(0, 3f, e) * 1.6f : 0) + e * 0.08f + e * e * 0.0012f; // пологая речная долина
-                h = Mathf.Min(h, bank);
+                float far = Mathf.Max(0f, e - 50f);
+                float bank = bed + (bed < 0 ? Smooth(0, 3f, e) * 1.6f : 0) + e * 0.08f + e * e * 0.0012f + far * far * 0.004f; // пологая речная долина
+                h = Mathf.Lerp(Mathf.Min(h, bank), h, Smooth(140f, 170f, rd)); // на краю — плавно, без стены
             }
             return CarveWater(x, z, h); // ручьи и верховье реки — по своим руслам (Island.Water.cs)
         }
