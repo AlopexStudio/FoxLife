@@ -5,6 +5,8 @@ Shader "FoxLife/VoxelColor"
     {
         _Glossiness ("Smoothness", Range(0,1)) = 0.06
         _LodClip ("Far view (clip near camera)", Float) = 0
+        _TopTex ("Top colors of a terrain chunk", 2D) = "white" {}
+        _TopOrigin ("Chunk corner (x, z) and 1/size", Vector) = (0, 0, 1, 0)
     }
     SubShader
     {
@@ -15,6 +17,7 @@ Shader "FoxLife/VoxelColor"
         CBUFFER_START(UnityPerMaterial)
             half _Glossiness;
             float _LodClip;
+            float4 _TopOrigin;
         CBUFFER_END
         ENDHLSL
 
@@ -34,7 +37,7 @@ Shader "FoxLife/VoxelColor"
             #pragma multi_compile_fog
             #include "FoxLit.hlsl"
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; float2 uv : TEXCOORD0; };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -42,7 +45,10 @@ Shader "FoxLife/VoxelColor"
                 float3 positionWS : TEXCOORD0;
                 float3 normalWS : TEXCOORD1;
                 float fogCoord : TEXCOORD2;
+                float top : TEXCOORD3;   // 1 — слитая верхняя грань земли: цвет воксела берём из текстуры куска
             };
+
+            TEXTURE2D(_TopTex); SAMPLER(sampler_TopTex);
 
             Varyings vert (Attributes v)
             {
@@ -51,6 +57,7 @@ Shader "FoxLife/VoxelColor"
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.color = v.color;
+                o.top = v.uv.x;
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);
                 return o;
             }
@@ -60,7 +67,17 @@ Shader "FoxLife/VoxelColor"
             half4 frag (Varyings i) : SV_Target
             {
                 FoxLodClip(_LodClip, i.positionWS); // упрощённые виды — только там, где нет более подробного
-                half3 c = SRGBToLinear(i.color.rgb);
+                half3 c;
+                if (i.top > 0.5)
+                {
+                    // верх куска земли: грань слита из многих столбиков, цвет каждого 25-см воксела — из текстуры куска
+                    // (пиксель на столбик), а в цвете вершины — только тень угла, с тем же прохладным оттенком
+                    float2 uv = (i.positionWS.xz - _TopOrigin.xy) * _TopOrigin.z;
+                    half3 baseC = SAMPLE_TEXTURE2D_LOD(_TopTex, sampler_TopTex, saturate(uv), 0).rgb;
+                    half ao = SRGBToLinear(i.color.rrr).r;
+                    c = baseC * pow(max(ao, 1e-3), half3(1.2, 1.04, 0.82));
+                }
+                else c = SRGBToLinear(i.color.rgb);
                 // трава (зелёный цвет) меняется со временем года, снег ложится на всё, что смотрит вверх
                 half grass = saturate((c.g - max(c.r, c.b) * 1.05) * 12);
                 half lum = dot(c, half3(0.3, 0.59, 0.11));
