@@ -253,7 +253,8 @@ namespace FoxLife
             }
             // улицы, дороги, тропинки
             foreach (var s in Town.Streets) cv.Poly(s.p, s.half * 2f, s.footpath ? LaneC : RoadC, 0.9f);
-            foreach (var s in Landmarks.Streets) cv.Poly(s, 6f, new Color(0.78f, 0.7f, 0.6f), 0.9f);
+            for (int si = 0; si < Landmarks.Plazas.Count; si++) cv.Fill(Landmarks.Plazas[si], Landmarks.PlazaCobble[si] ? new Color(0.86f, 0.8f, 0.7f) : new Color(0.55f, 0.78f, 0.45f), 0.95f);
+            for (int si = 0; si < Landmarks.Streets.Count; si++) cv.Poly(Landmarks.Streets[si], Landmarks.StreetHalf[si] * 2f, Landmarks.StreetDirt[si] ? LaneC : new Color(0.78f, 0.7f, 0.6f), 0.95f);
             foreach (var r in Island.Roads) cv.Poly(r, 4.2f, RoadEdge, 1f, 0, 1.6f);
             foreach (var r in Island.Roads) cv.Poly(r, 3.2f, RoadC, 1f, 0, 1f);
             foreach (var l in WorldGraph.Lanes) cv.Poly(l.p, 1.4f, LaneC, 1f, 0, 1f);

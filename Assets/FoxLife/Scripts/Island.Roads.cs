@@ -23,6 +23,9 @@ namespace FoxLife
             ("Корневая дорога", new[] { M(0.56f, 0.38f), Settlements[6].c }, 3),
         };
 
+        /// <summary>Въезд в поселение (доля радиуса): столица и три деревни с улицами.</summary>
+        static readonly float[] TownGate = { 0.9f, 1.2f, 1.2f, 1.2f };
+
         static Vector2[][] roads; static float[][] roadY;
         static string[] roadNames;
         static SegGrid rgrid;
@@ -58,11 +61,13 @@ namespace FoxLife
                 {
                     var via = (Vector2[])d.via.Clone();
                     for (int i = 0; i < via.Length; i++)
-                        if (via[i] == Settlements[0].c && via.Length > 1)
-                        {
-                            var nb = via[i == 0 ? 1 : i - 1];
-                            via[i] = Settlements[0].c + (nb - Settlements[0].c).normalized * 52f; // в столице — на кольцевую улицу, не на площадь
-                        }
+                        for (int si = 0; si < TownGate.Length; si++)
+                            if (via[i] == Settlements[si].c && via.Length > 1)
+                            {
+                                // в столицу и деревни дорога приходит к въезду, дальше — улицы поселения (Landmarks.Towns)
+                                var nb = via[i == 0 ? 1 : i - 1];
+                                via[i] = Settlements[si].c + (nb - Settlements[si].c).normalized * Settlements[si].r * TownGate[si];
+                            }
                     if (d.join >= 0 && d.join < list.Count)
                     {
                         // начало — на уже проложенной дороге, в ближайшей к цели точке
@@ -77,7 +82,7 @@ namespace FoxLife
                         if (path.Count > 0) leg.RemoveAt(0);
                         path.AddRange(leg);
                     }
-                    var pts = Routes.Resample(Routes.Smooth(Routes.Simplify(Routes.NoZigzag(path), 2f), 3), 3f);
+                    var pts = SquareCrossings(Routes.Resample(Routes.Smooth(Routes.Simplify(Routes.NoZigzag(path), 2f), 3), 3f));
                     // высота — природная, сглаженная вдоль пути (без ухабов, но и без насыпей)
                     var raw = new float[pts.Length]; var y = new float[pts.Length];
                     for (int i = 0; i < pts.Length; i++) raw[i] = Routes.Nat(pts[i].x, pts[i].y);
@@ -115,6 +120,74 @@ namespace FoxLife
             for (int i = 0; i < roads.Length; i++) rgrid.AddLine(roads[i], roadY[i], i);
             roadsBuilding = false;
             Routes.BuildMs += sw.ElapsedMilliseconds;
+        }
+
+        static bool RoadWet(Vector2 q)
+        {
+            int ci = Routes.Cell(q, out int ck);
+            return Routes.Wet(ci, ck) || WaterNear(q.x, q.y, out float wh) < wh + 1.5f;
+        }
+
+        /// <summary>Длина воды по прямой через точку c в направлении n (в обе стороны до сухого, не дальше max).</summary>
+        static float WetSpan(Vector2 c, Vector2 n, float max, out float back, out float fwd)
+        {
+            back = fwd = max;
+            for (float t = 0.5f; t <= max; t += 0.5f) if (!RoadWet(c - n * t)) { back = t; break; }
+            for (float t = 0.5f; t <= max; t += 0.5f) if (!RoadWet(c + n * t)) { fwd = t; break; }
+            return back + fwd;
+        }
+
+        /// <summary>
+        /// Через реку и ручей дорога идёт поперёк воды, а не наискосок: настоящий мост ставят по кратчайшему пути
+        /// через русло. Отрезок дороги у воды заменяем прямым подходом поперёк течения, концы плавно сводим.
+        /// </summary>
+        public static Vector2[] SquareCrossings(Vector2[] pts)
+        {
+            var list = new List<Vector2>(pts);
+            for (int i = 1; i < list.Count - 1; i++)
+            {
+                if (!RoadWet(list[i])) continue;
+                int j = i; while (j < list.Count - 1 && RoadWet(list[j])) j++;
+                if (j >= list.Count - 1 || i < 2) { i = j; continue; }
+                var a = list[i - 1]; var b = list[j];
+                if ((b - a).magnitude > 40f) { i = j; continue; } // озеро, широкая вода — как есть
+                var c0 = (a + b) * 0.5f;
+                var road = (b - a).normalized;
+                float ra = Mathf.Atan2(road.x, road.y) * Mathf.Rad2Deg;
+                // середина русла по линии дороги
+                WetSpan(c0, road, 30f, out float bk, out float fw); var c = c0 + road * (fw - bk) * 0.5f;
+                float bestA = ra, bestL = float.MaxValue;
+                for (float da = -60f; da <= 60.1f; da += 5f)
+                {
+                    float an = (ra + da) * Mathf.Deg2Rad; var n = new Vector2(Mathf.Sin(an), Mathf.Cos(an));
+                    float L = WetSpan(c, n, 30f, out float b0, out float f0) + Mathf.Abs(da) * 0.02f;
+                    if (L < bestL) { bestL = L; bestA = ra + da; }
+                }
+                float ba = bestA * Mathf.Deg2Rad; var dir = new Vector2(Mathf.Sin(ba), Mathf.Cos(ba));
+                WetSpan(c, dir, 30f, out float back, out float fwd);
+                c += dir * (fwd - back) * 0.5f; float half = (fwd + back) * 0.5f;
+                float reach = half + 9f; // прямой подход по обе стороны
+                // у начала и конца пути (дверь дома, причал) не выпрямляем — прямой подход прошёл бы сквозь постройку
+                if ((list[0] - c).magnitude < reach + 10f || (list[list.Count - 1] - c).magnitude < reach + 10f) { i = j; continue; }
+                // выкидываем точки ближе reach + 6 к середине, вставляем прямой отрезок
+                int s = i - 1, e = j;
+                while (s > 1 && (list[s] - c).magnitude < reach + 6f) s--;
+                while (e < list.Count - 2 && (list[e] - c).magnitude < reach + 6f) e++;
+                var mid = new List<Vector2>();
+                for (float t = -reach; t <= reach + 0.01f; t += 3f) mid.Add(c + dir * t);
+                list.RemoveRange(s + 1, e - s - 1);
+                list.InsertRange(s + 1, mid);
+                // плавные сопряжения: точки между старой дорогой и прямым подходом
+                var A = list[s]; var A1 = mid[0];
+                var B1 = mid[mid.Count - 1]; var B = list[s + 1 + mid.Count];
+                var inA = new List<Vector2> { Vector2.Lerp(A, A1 - dir * 3f, 0.5f), A1 - dir * 3f * 0.4f };
+                var inB = new List<Vector2> { B1 + dir * 3f * 0.4f, Vector2.Lerp(B1 + dir * 3f, B, 0.5f) };
+                if ((A1 - A).magnitude > 4f) { list.InsertRange(s + 1, inA); mid.InsertRange(0, inA); }
+                int endIdx = list.IndexOf(B1);
+                if ((B - B1).magnitude > 4f && endIdx >= 0) list.InsertRange(endIdx + 1, inB);
+                i = endIdx >= 0 ? endIdx + 1 : s + mid.Count;
+            }
+            return list.ToArray();
         }
 
         /// <summary>Расстояние до оси ближайшей дороги (до ~24 м; дальше — 999) и высота дороги там.</summary>

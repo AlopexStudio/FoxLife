@@ -387,7 +387,7 @@ namespace FoxLife
             order.Sort((a, b) => dist[a].CompareTo(dist[b]));
             foreach (var h in order)
             {
-                if (WorldGraph.PathDist(h.door.x, h.door.y) < 14f) continue;
+                if (WorldGraph.PathDist(h.door.x, h.door.y) < 14f || AtStreet(h.door)) continue;
                 var outDir = h.door - h.p;
                 if (WorldGraph.AddLane("к дому", h.door, outDir.sqrMagnitude > 0.01f ? outDir : Vector2.zero) != null) WorldGraph.BuildLaneGrid();
             }
@@ -750,7 +750,16 @@ namespace FoxLife
             foreach (int si in new[] { 1, 2, 3, 4, 5, 6 })
             {
                 var c = Island.Settlements[si].c; float r = Island.Settlements[si].r;
-                var p = Best(c, r + 30f, 7700 + si, q => Ok(q, 4.5f) && (q - c).magnitude > r * 0.5f ? -(q - c).magnitude * 0.2f - Slope(q) * 3f : -9999f, 200);
+                // в деревнях с улицами — на окраине у улицы, а не посреди домов
+                bool streetsHere = si <= 3;
+                var p = Best(c, r * 2f + 30f, 7700 + si, q =>
+                {
+                    if (!Ok(q, 4.5f) || (q - c).magnitude < r * 0.5f) return -9999f;
+                    if (!streetsHere) return -(q - c).magnitude * 0.2f - Slope(q) * 3f;
+                    float e = StreetEdge(q, 20f, -1, out _, out _, out _);
+                    if (e < 3f || e > 16f) return -9999f;
+                    return -Mathf.Abs((q - c).magnitude - r * 1.3f) * 0.3f - e * 0.2f - Slope(q) * 3f;
+                }, 300);
                 if (!Ok(p, 4.5f)) continue;
                 var pp = p;
                 Add("BalloonTower", pp, 4.5f, l => l.BalloonTower(pp, false));

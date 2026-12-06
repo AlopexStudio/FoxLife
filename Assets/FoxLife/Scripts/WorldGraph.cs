@@ -387,7 +387,7 @@ namespace FoxLife
             if ((join - end).magnitude < 6f) path.Add(join);
             if (outDir != Vector2.zero) path.Insert(0, door);
             if (started) path.Insert(0, inside);
-            var pts = Routes.Resample(Routes.Smooth(path, 2), 2f);
+            var pts = Island.SquareCrossings(Routes.Resample(Routes.Smooth(path, 2), 2f)); // ручей — поперёк, мостик прямой
             var lane = new Lane { name = name, p = pts };
             for (int i = 0; i + 1 < pts.Length; i++)
             {

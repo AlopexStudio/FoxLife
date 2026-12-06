@@ -97,10 +97,10 @@ namespace FoxLife
         {
             public const int G = 17;
             public float x0, z0;
-            public bool roads, capital;
+            public bool roads, town;
             public readonly float[] river = new float[G * G], riverHalf = new float[G * G], snow = new float[G * G];
             public readonly float[] road = new float[G * G], water = new float[G * G], waterH = new float[G * G], lane = new float[G * G];
-            public readonly float[] street = new float[G * G], valley = new float[G * G];
+            public readonly float[] street = new float[G * G], streetDirt = new float[G * G], valley = new float[G * G];
 
             public float Get(float[] a, float wx, float wz)
             {
@@ -112,9 +112,9 @@ namespace FoxLife
                 return a0 + (a1 - a0) * tz;
             }
 
-            public void Fill(float px, float pz, bool roadsNear, bool hasCapital)
+            public void Fill(float px, float pz, bool roadsNear, bool hasTown)
             {
-                x0 = px; z0 = pz; roads = roadsNear; capital = hasCapital;
+                x0 = px; z0 = pz; roads = roadsNear; town = hasTown;
                 for (int gz = 0; gz < G; gz++)
                     for (int gx = 0; gx < G; gx++)
                     {
@@ -130,7 +130,7 @@ namespace FoxLife
                             waterH[i] = wh;
                             lane[i] = WorldGraph.LaneDist(x, z);
                         }
-                        if (capital) street[i] = Landmarks.StreetDist(x, z, 3f);
+                        if (town) { street[i] = Landmarks.StreetEdge(x, z, 3f, out bool sd); streetDirt[i] = sd ? 1f : 0f; }
                         valley[i] = Island.ValleyWeight(x, z);
                     }
             }
@@ -149,9 +149,8 @@ namespace FoxLife
                 p.filled = true;
                 int i0 = (i / Chunk) * Chunk, k0 = (k / Chunk) * Chunk;
                 {
-                    bool capital = false;
-                    foreach (var zb in p.zone) if (zb == (byte)Zone.Capital) { capital = true; break; }
-                    nodeBuf.Fill(MinX + i0 * S, MinZ + k0 * S, p.roadNear || p.nearValley, capital);
+                    bool town = Landmarks.TownNear(MinX + i0 * S, MinZ + k0 * S, Chunk * S);
+                    nodeBuf.Fill(MinX + i0 * S, MinZ + k0 * S, p.roadNear || p.nearValley, town);
                     nodes = nodeBuf;
                 }
                 try
@@ -415,13 +414,16 @@ namespace FoxLife
         static Surf IslandSurf(Zone zn, float wx, float wz, float tY, float slope, float hash, int x, int z, bool roadNear = false)
         {
             if (tY < -0.3f) return Surf.Sand;
-            if (zn == Zone.Capital && tY > 0.1f)
+            if (tY > 0.1f && (nodes != null ? nodes.town : Landmarks.TownNear(wx, wz, 0f)))
             {
-                // столица: площадь и мощёные улицы
-                if (Landmarks.InPlaza(wx, wz)) return Surf.Plaza;
-                if (RiverD(wx, wz) < RiverH(wx, wz) + 2.2f && tY > -0.3f) return Surf.Curb; // каменные набережные
-                float sdc = nodes != null && nodes.capital ? nodes.Get(nodes.street, wx, wz) : Landmarks.StreetDist(wx, wz, 3f);
-                if (sdc < 2.4f) return sdc < 2f ? Surf.Road : Surf.Curb;
+                // поселения: площадь (в деревне — луг), мощёные улицы столицы, грунтовые деревенские
+                if (Landmarks.PlazaAt(wx, wz, out bool cobble)) return cobble ? Surf.Plaza : hash < 0.22f ? Surf.Wild : Surf.Grass;
+                if (zn == Zone.Capital && RiverD(wx, wz) < RiverH(wx, wz) + 2.2f && tY > -0.3f) return Surf.Curb; // каменные набережные
+                float se; bool dirt;
+                if (nodes != null && nodes.town) { se = nodes.Get(nodes.street, wx, wz); dirt = nodes.Get(nodes.streetDirt, wx, wz) > 0.5f; }
+                else se = Landmarks.StreetEdge(wx, wz, 3f, out dirt);
+                if (dirt) { if (se < 0.15f) return se < -0.45f || hash < 0.55f ? Surf.Dirt : Surf.Gravel; }
+                else if (se < 0.4f) return se < 0f ? Surf.Road : Surf.Curb;
             }
             if (roadNear && zn != Zone.Sea && zn != Zone.Lake)
             {
@@ -470,6 +472,18 @@ namespace FoxLife
             }
             float meadow = Mathf.PerlinNoise(wx * 0.11f + 40f, wz * 0.11f + 9f);
             return meadow > 0.58f && Hash(x, 77, z) < (meadow - 0.58f) * 0.5f ? Surf.Wild : Surf.Grass;
+        }
+
+        /// <summary>
+        /// Номер борозды на поле: у каждого поля свой наклон рядов (вдоль поля, а не по сторонам света),
+        /// ряды чуть изгибаются, как от настоящего плуга.
+        /// </summary>
+        static int Row(float wx, float wz, float width)
+        {
+            int id = Island.FieldCell(wx, wz, out _);
+            float a = Hash(id, 92, 3) * Mathf.PI;
+            float u = wx * Mathf.Cos(a) + wz * Mathf.Sin(a) + (Mathf.PerlinNoise(wx * 0.035f + id * 0.37f, wz * 0.035f) - 0.5f) * 5f;
+            return ((Mathf.FloorToInt(u / width) % 6) + 6) % 6;
         }
 
         bool NearPaint(int x, int z)
@@ -669,8 +683,8 @@ namespace FoxLife
                     }
                     case Surf.Wild: return Color.Lerp(Pick(x, 78, z, WildPink, WildYellow, WildWhite, WildBlue), GrassA, 0.35f);
                     case Surf.Beach: return Vary(Hash(x, 9, z) > 0.85f ? BeachB : BeachA, x, y, z, 0.025f);
-                    case Surf.Field: return Vary(((z >> 1) & 1) == 0 ? WheatA : WheatB, x, y, z, 0.035f);
-                    case Surf.Lavender: return (x >> 1) % 3 == 2 ? Vary(LavLeaf, x, y, z, 0.03f) : Vary(Hash(x, 5, z) > 0.5f ? LavA : LavB, x, y, z, 0.03f);
+                    case Surf.Field: return Vary((Row(wx, wz, 0.5f) & 1) == 0 ? WheatA : WheatB, x, y, z, 0.035f);
+                    case Surf.Lavender: return Row(wx, wz, 0.5f) % 3 == 2 ? Vary(LavLeaf, x, y, z, 0.03f) : Vary(Hash(x, 5, z) > 0.5f ? LavA : LavB, x, y, z, 0.03f);
                     case Surf.Blossom: return Hash(x, 12, z) < 0.45f ? Vary(Hash(x, 13, z) > 0.5f ? Pink : WildPink, x, y, z, 0.03f) : Vary(GrassC, x, y, z);
                     case Surf.Glow:
                     {
@@ -682,10 +696,10 @@ namespace FoxLife
                     case Surf.Sunflower:
                     {
                         // ряды подсолнухов: жёлтые шапки с тёмной серединкой, между рядами — листья
-                        if (((z >> 1) & 1) == 1) return Vary(LavLeaf, x, y, z, 0.03f);
+                        if ((Row(wx, wz, 0.5f) & 1) == 1) return Vary(LavLeaf, x, y, z, 0.03f);
                         return Hash(x, 17, z) > 0.7f ? Vary(SunCore, x, y, z, 0.03f) : Vary(SunPetal, x, y, z, 0.04f);
                     }
-                    case Surf.Plowed: return Vary(((x + (z >> 2)) % 3) == 0 ? SoilDark : Soil, x, y, z, 0.03f);
+                    case Surf.Plowed: return Vary(Row(wx, wz, 0.5f) % 3 == 0 ? SoilDark : Soil, x, y, z, 0.03f);
                     case Surf.Pebble: return Vary(Pick(x, 18, z, RockC, Gravel, GravelB, Sand), x, y, z, 0.03f);
                     case Surf.Dirt: return Vary(Hash(x, 19, z) > 0.8f ? GravelB : DirtA, x, y, z, 0.03f);
                     case Surf.Heather: { float hh = Hash(x, 20, z); return Vary(hh < 0.45f ? HeatherA : hh < 0.7f ? HeatherB : hh < 0.85f ? GrassB : HeatherLeaf, x, y, z, 0.035f); }

@@ -73,7 +73,17 @@ namespace FoxLife
         public void House(Vector2 p, float yaw, int seed, HouseKind kind)
         {
             if (Rec("House", p, yaw, seed, kind)) return;
-            float w, d; int floors;
+            HouseSize(kind, seed, out float w, out float d, out int floors);
+            var look = LookFor(kind, seed);
+            float y0, found;
+            if (kind == HouseKind.Stilt) { y0 = Mathf.Max(1.75f, Ground(p, w + 1f, d + 3f, yaw, out _) + 0.5f); found = 0; }
+            else { y0 = Ground(p, w + 1f, d + 1f, yaw, out float low); found = y0 - low + 0.8f; }
+            BuildHouseAt(p, yaw, seed, kind, w, d, floors, look, y0, found);
+        }
+
+        /// <summary>Размер дома (ширина по фасаду, глубина, этажи) — его знает и план (участок, место на улице), и сборка.</summary>
+        public static void HouseSize(HouseKind kind, int seed, out float w, out float d, out int floors)
+        {
             switch (kind)
             {
                 case HouseKind.Beach: w = 3.2f + Hs(seed, 1, 1) * 0.8f; d = 3f; floors = 1; break;
@@ -85,10 +95,10 @@ namespace FoxLife
             }
             if (d > w) { var t = w; w = d; d = t; }
             w = Mathf.Round(w * 4f) / 4f; d = Mathf.Round(d * 4f) / 4f;
-            var look = LookFor(kind, seed);
-            float y0, found;
-            if (kind == HouseKind.Stilt) { y0 = Mathf.Max(1.75f, Ground(p, w + 1f, d + 3f, yaw, out _) + 0.5f); found = 0; }
-            else { y0 = Ground(p, w + 1f, d + 1f, yaw, out float low); found = y0 - low + 0.8f; }
+        }
+
+        void BuildHouseAt(Vector2 p, float yaw, int seed, HouseKind kind, float w, float d, int floors, Look look, float y0, float found)
+        {
             float top = 0.5f + floors * 2.5f, roofH = (d * 0.5f + 0.4f) * look.pitch;
             float stiltDown = kind == HouseKind.Stilt ? y0 + 2.6f : 0f; // сваи до дна (на берегу уходят в землю)
             var v = new Vox(V(-w / 2 - 2f, -found - stiltDown - 0.5f, -d / 2 - 2.5f), V(w / 2 + 2f, top + roofH + 3f, d / 2 + 2.5f), 0.25f, seed);

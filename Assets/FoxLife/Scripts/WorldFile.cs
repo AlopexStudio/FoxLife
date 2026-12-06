@@ -30,8 +30,9 @@ namespace FoxLife
         // ================= данные =================
 
         [Serializable] public class ObjRec { public string k; public float[] f; public int[] i; }
-        [Serializable] public class SiteRec { public string kind; public float x, z, r, yaw; public bool way; public int home = -1; public List<ObjRec> objs = new List<ObjRec>(); }
-        [Serializable] public class PathRec { public string name; public float[] p; public float[] y; public int[] stairs; }
+        [Serializable] public class SiteRec { public string kind; public float x, z, r, yaw, bx, bz; public bool way; public int home = -1; public List<ObjRec> objs = new List<ObjRec>(); }
+        [Serializable] public class PathRec { public string name; public float[] p; public float[] y; public int[] stairs; public float half; public bool dirt; }
+        [Serializable] public class PlazaRec { public float[] p; public bool cobble; }
         [Serializable] public class StationRec { public string name; public float s, x, y, z, dx, dz; }
         [Serializable] public class TramRec { public string name; public float r, g, b; public float[] pts, acc; public int[] mode; public bool[] inValley; public List<StationRec> stations = new List<StationRec>(); }
         [Serializable] public class WayRec { public string name, mouth; public float[] p, surf; public float half0, half1, depth, length; public bool spring; }
@@ -59,6 +60,7 @@ namespace FoxLife
             public List<PathRec> roads = new List<PathRec>();
             public List<PathRec> lanes = new List<PathRec>();
             public List<PathRec> streets = new List<PathRec>();
+            public List<PlazaRec> plazas = new List<PlazaRec>();
             public List<TramRec> trams = new List<TramRec>();
             public List<WayRec> waterways = new List<WayRec>();
             public List<RiverRec> rivers = new List<RiverRec>();

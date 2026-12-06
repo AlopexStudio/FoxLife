@@ -49,130 +49,7 @@ namespace FoxLife
             }
         }
 
-        // ================= Хартбрук =================
-
-        static void PlanCapital()
-        {
-            var C = Island.Settlements[0].c;
-            Square = Best(C, 45f, 11, p => Land(p, 40f) && DryOfRiver(p, 30f) ? -(p - C).magnitude * 0.3f - Mathf.Abs(G(p) - G(C)) * 4f : -9999f);
-            var sq = Square;
-            Add("Fountain", sq, 4f, l => l.Fountain(sq));
-            for (int i = 0; i < 6; i++)
-            {
-                var sp = sq + Dir(i * 60f + 25f + Hs(i, 3, 3) * 14f) * (9.5f + Hs(i, 4, 4) * 2f);
-                float yaw = FaceYaw((sq - sp).normalized) + 180f; int si = i;
-                if (OnWay(sp, 1.8f)) continue;
-                Add("MarketStall", sp, 1.8f, l => l.PMarketStall(V(sp.x, G(sp), sp.y), yaw, si));
-            }
-            var tower = Nudge(sq + new Vector2(-4f, SquareR + 5.5f), 5f, 12, 12f);
-            float towerYaw = Q90(FaceYaw((sq - tower).normalized));
-            Add("ClockTower", tower, 5.5f, l => l.ClockTower(tower, towerYaw), towerYaw);
-            var hall = Nudge(sq + new Vector2(-(SquareR + 10f), -3f), 9f, 13, 15f);
-            float hallYaw = Q90(FaceYaw((sq - hall).normalized));
-            Add("DomeHall", hall, 10f, l => l.DomeHall(hall, hallYaw), hallYaw);
-            var bt = Nudge(sq + new Vector2(8f, -(SquareR + 11f)), 4f, 14, 15f);
-            Add("BalloonTower", bt, 4f, l => l.BalloonTower(bt, false));
-            Port("Хартбрук", bt);
-
-            // улицы: лучи от площади и кольцо
-            streets.Clear(); segA = segB = null;
-            for (int i = 0; i < 6; i++)
-            {
-                float a0 = 15f + i * 60f + (Hs(i, 5, 5) - 0.5f) * 36f;
-                var pts = new List<Vector2>();
-                float len = 80f + Hs(i, 6, 6) * 25f;
-                for (float r = SquareR - 2f; r <= len; r += 8f)
-                    pts.Add(sq + Dir(a0 + Mathf.Sin(r * 0.03f + i * 1.7f) * 24f + (Hs(i, (int)r, 7) - 0.5f) * 6f) * r);
-                streets.Add(pts.ToArray());
-            }
-            var ring = new List<Vector2>();
-            for (int i = 0; i <= 28; i++)
-            {
-                float a = i * 360f / 28f;
-                ring.Add(sq + Dir(a) * (52f + (Mathf.PerlinNoise(i * 0.4f, 3f) - 0.5f) * 10f));
-            }
-            streets.Add(ring.ToArray());
-
-            // мосты там, где улицы пересекают реку
-            var capBridges = new List<Vector2>();
-            for (int si = 0; si < streets.Count; si++)
-            {
-                var s = streets[si];
-                float best = 999f; Vector2 bp = Vector2.zero, bd = Vector2.zero;
-                for (int i = 0; i + 1 < s.Length; i++)
-                    for (float t = 0; t < 1f; t += 0.05f)
-                    {
-                        var q = Vector2.Lerp(s[i], s[i + 1], t);
-                        float rd = Island.RiverDist(q.x, q.y);
-                        if (rd < best) { best = rd; bp = q; bd = (s[i + 1] - s[i]).normalized; }
-                    }
-                if (best < Island.RiverHalf(bp.y) + 1f)
-                {
-                    float len = Island.RiverHalf(bp.y) * 2f + 10f, yaw = Mathf.Atan2(bd.x, bd.y) * Mathf.Rad2Deg;
-                    var b = bp;
-                    bool near = false;
-                    foreach (var o in capBridges) if ((o - b).magnitude < 16f) near = true;
-                    if (near) continue; // две улицы сходятся у реки — хватит одного моста
-                    capBridges.Add(b);
-                    BridgeSite(b, Dir(yaw), len, 5f);
-                }
-            }
-
-            // дома вокруг площади — лавки лицом к ней
-            int seed = 1000;
-            for (float a = 0; a < 360f; a += 21f)
-            {
-                var p = sq + Dir(a + Hs((int)a, 6, 6) * 6f) * (SquareR + 6.5f);
-                if (!Ok(p, 4.2f) || StreetDist(p.x, p.y) < 4.5f) continue;
-                float yaw = FaceYaw((sq - p).normalized); int sd = seed++;
-                AddHome(p, 4.2f, yaw, sd, HouseKind.Shop);
-            }
-            // дома вдоль улиц
-            foreach (var s in streets)
-            {
-                float carry = 0;
-                for (int i = 0; i + 1 < s.Length; i++)
-                {
-                    var a = s[i]; var b = s[i + 1]; var t = (b - a).normalized; float len = (b - a).magnitude;
-                    for (float u = carry; u < len; u += 9.5f + Hs(seed, i, 7) * 3f)
-                    {
-                        var q = a + t * u;
-                        foreach (var side in new[] { -1f, 1f })
-                        {
-                            var n = new Vector2(t.y, -t.x) * side;
-                            var c = q + n * (6.2f + Hs(seed, (int)u, 8) * 1.2f) + t * (Hs(seed, (int)u, 9) - 0.5f) * 2f;
-                            float dc = (c - sq).magnitude;
-                            if (dc < SquareR + 7f || dc > 98f) continue;
-                            if (!Ok(c, 4.3f) || StreetDist(c.x, c.y) < 4.4f) continue;
-                            float yaw = FaceYaw(-n) + (Hs(seed, (int)u, 10) - 0.5f) * 6f; int sd = seed++;
-                            var kind = dc < 60f && Hs(sd, 1, 12) < 0.45f ? HouseKind.Shop : HouseKind.Town;
-                            AddHome(c, 4.3f, yaw, sd, kind);
-                        }
-                    }
-                    carry = 0;
-                }
-            }
-            // дома во дворах между улицами: город плотный, а не «звезда» из рядов
-            for (int i = 0; i < 260; i++)
-            {
-                var c = sq + Dir(Hs(i, 71, 1) * 360f) * (SquareR + 8f + Mathf.Sqrt(Hs(i, 71, 2)) * 70f);
-                float sdist = StreetDist(c.x, c.y);
-                if (sdist < 5.5f || sdist > 22f || !Ok(c, 4.3f)) continue;
-                float yaw = FaceYaw(StreetDir(c)) + (Hs(i, 71, 3) - 0.5f) * 20f; int sd = seed++;
-                AddHome(c, 4.3f, yaw, sd, HouseKind.Town);
-            }
-            // фонари вдоль улиц
-            int lamps = 0;
-            foreach (var s in streets)
-                for (int i = 1; i < s.Length && lamps < 34; i += 2)
-                {
-                    var t = (s[Mathf.Min(s.Length - 1, i + 1)] - s[i - 1]).normalized;
-                    var lp = s[i] + new Vector2(t.y, -t.x) * 3.1f;
-                    if (!Land(lp, 3f) || !DryOfRiver(lp, 2f) || Overlaps(lp, 0.8f)) continue;
-                    float yaw = FaceYaw(-new Vector2(t.y, -t.x)); lamps++;
-                    Add("StreetLamp", lp, 0.8f, l => l.PStreetLamp(V(lp.x, G(lp), lp.y), yaw));
-                }
-        }
+        // Хартбрук и деревни — Landmarks.Towns.cs
 
         /// <summary>Направление к ближайшей улице столицы.</summary>
         static Vector2 StreetDir(Vector2 p)
@@ -296,11 +173,12 @@ namespace FoxLife
         static void PlanFields()
         {
             var fc = Island.Settlements[1].c;
-            var b = Nudge(fc + new Vector2(14f, 6f), 9f, 51, 25f);
-            Spots["ферма"] = b;
-            float barnYaw = Q90(FaceYaw((fc - b).normalized));
-            Add("Barn", b, 10f, l => l.Barn(b, barnYaw), barnYaw);
-            Ring(fc, 5, 16f, 34f, 52, 4.5f, (p, yaw, sd) => AddHome(p, 4.5f, yaw, sd, HouseKind.Farm));
+            var vil = PlanVillage(1, HouseKind.Farm, 52, 1.7f, HouseKind.Cottage, 0.3f);
+            if (NearStreetSpot(vil, 13f, 9f, 51, out var b, out float barnYaw))
+            {
+                Spots["ферма"] = b;
+                Add("Barn", b, 8f, l => l.Barn(b, barnYaw), barnYaw, BoxFor(barnYaw, 13f, 9f));
+            }
             for (int i = 0; i < 9; i++)
             {
                 var p = Best(Island.FieldsC, 150f, 60 + i, q => Land(q, 10f) && Island.ZoneAt(q.x, q.y) == Zone.Fields && !Overlaps(q, 5f) ? Hs(Mathf.RoundToInt(q.x), i, Mathf.RoundToInt(q.y)) : -9999f, 30);
@@ -328,7 +206,7 @@ namespace FoxLife
         static void PlanBlossom()
         {
             var bc = Island.Settlements[2].c;
-            Ring(bc, 6, 13f, 34f, 81, 4.5f, (p, yaw, sd) => AddHome(p, 4.5f, yaw, sd, HouseKind.Cottage));
+            PlanVillage(2, HouseKind.Cottage, 81, 1.7f, HouseKind.Farm, 0.2f);
             var s = Best(Island.BlossomC, 130f, 31, q => Land(q, 20f) && Island.ZoneAt(q.x, q.y) == Zone.Blossom && !Overlaps(q, 11f) ? G(q) : -9999f, 400);
             Add("GiantBlossom", s, 11f, l => l.GiantBlossom(s, 31));
             Spots["сакура"] = s;
@@ -343,7 +221,7 @@ namespace FoxLife
         static void PlanFrost()
         {
             var fc = Island.Settlements[3].c;
-            Ring(fc, 6, 11f, 30f, 91, 4.8f, (p, yaw, sd) => AddHome(p, 4.8f, yaw, sd, HouseKind.Chalet));
+            PlanVillage(3, HouseKind.Chalet, 91, 1.9f);
             Ring(fc, 3, 32f, 46f, 92, 4.5f, (p, yaw, sd) => Add("HotSpring", p, 4.5f, l => l.HotSpring(p, sd)));
             var o = Best(Island.FrostC, 220f, 41, q => Island.MountainMask(q.x, q.y) > 0.5f && Island.CoastDist(q.x, q.y) > 25f ? G(q) : -9999f, 700);
             Add("Observatory", o, 5f, l => l.Observatory(o));

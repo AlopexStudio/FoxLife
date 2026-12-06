@@ -99,7 +99,12 @@ namespace FoxLife
                 if (town) { hw = r * 0.85f + 0.5f; f = r * 0.75f + 1.5f; b = r * 0.75f + 1.5f; }
                 else if (h.kind == Landmarks.HouseKind.Beach) { hw = r + 1.5f; f = r + 2f; b = r + 1.5f; }
                 else { hw = r + 3f; f = r + 3.5f; b = r + 4f; }
-                if (kind == "House" || kind == "MushroomHouse" || kind == "Burrow" || kind == "TreeHouse") { }
+                if (h.site >= 0 && sites[h.site].box.x > 0f)
+                {
+                    // дом по сетке (улица поселения): двор по бокам и сад за домом, перед домом — до улицы
+                    Local(sites[h.site], h.yaw, out float lx, out float lz);
+                    hw = lx + (town ? 1.2f : 2.5f); f = lz + (town ? 3.5f : 5f); b = lz + (town ? 3.5f : 6f);
+                }
                 lots.Add(new Lot { home = hi, site = h.site, kind = kind == "House" ? "House:" + h.kind : kind, c = h.p, yaw = h.yaw, hw = hw, front = f, back = b, door = h.door });
             }
             for (int si = 0; si < sites.Count; si++)
@@ -178,13 +183,21 @@ namespace FoxLife
             foreach (var q in cs) { x0 = Mathf.Min(x0, q.x); z0 = Mathf.Min(z0, q.y); x1 = Mathf.Max(x1, q.x); z1 = Mathf.Max(z1, q.y); }
         }
 
+        /// <summary>Полуразмеры постройки-прямоугольника в её собственных осях (x — вдоль фасада, z — вглубь).</summary>
+        static void Local(Landmarks.Site s, float yaw, out float lx, out float lz)
+        {
+            bool rot = Mathf.Abs(Mathf.Sin(yaw * Mathf.Deg2Rad)) > 0.5f;
+            lx = rot ? s.box.y : s.box.x; lz = rot ? s.box.x : s.box.y;
+        }
+
         /// <summary>Самый маленький участок: дом и полметра вокруг, перед дверью — крыльцо.</summary>
         static void MinSize(Lot l, out float hw, out float front, out float back)
         {
             var s = Landmarks.Sites[l.site];
             float r = l.home >= 0 && WorldGraph.Homes[l.home].r > 0 ? WorldGraph.Homes[l.home].r : s.r;
             hw = r * 0.72f + 0.6f; back = r * 0.72f + 0.6f;
-            front = Mathf.Max(r * 0.72f + 0.6f, (l.door - l.c).magnitude + 0.4f);
+            if (s.box.x > 0f) { Local(s, l.yaw, out float lx, out float lz); hw = lx + 0.3f; back = lz + 0.3f; }
+            front = Mathf.Max(s.box.x > 0f ? back + 0.5f : r * 0.72f + 0.6f, (l.door - l.c).magnitude + 0.4f);
         }
 
         /// <summary>Участок задевает дорогу, рельсы (не тоннель) или воду — кроме полосы у калитки (там дорожка к улице).</summary>
@@ -195,7 +208,7 @@ namespace FoxLife
                 for (float lx = -l.hw; lx <= l.hw; lx += 2f)
                 {
                     var q = l.Local(lx, lz);
-                    if (Island.RoadDist(q.x, q.y) < 1.7f) n++;
+                    if (Island.RoadDist(q.x, q.y) < 1.7f || Landmarks.StreetEdge(q.x, q.y, 2f, out _) < 0.2f) n++;
                     else if (WorldGraph.RailDist(q.x, q.y, out _, out int m) < 2f && m != 2) n++;
                     else if (wetToo && Wet(q.x, q.y)) n++;
                 }
@@ -284,8 +297,16 @@ namespace FoxLife
                 // дверь: к пути, а не спиной
                 var face = (h.door - h.p).normalized;
                 var back = h.p - face * (r * 0.75f + 1.2f);
-                float pdDoor = WorldGraph.PathDist(h.door.x, h.door.y), pdBack = WorldGraph.PathDist(back.x, back.y);
-                if (pdDoor < 14f && pdBack + 2f < pdDoor) P(1, "дверь не к дороге", h.door, $"{name} в {Where(h.p)}: дверь смотрит от пути (у двери до пути {pdDoor:0.0} м, за домом {pdBack:0.0} м)");
+                // путь — дорога, тропинка, улица поселения или его площадь (лужайка): дома вокруг площади смотрят на неё
+                float Way(Vector2 q, Vector2 f)
+                {
+                    float d = WorldGraph.PathDist(q.x, q.y);
+                    d = Mathf.Min(d, Mathf.Max(0f, Landmarks.StreetEdge(q.x, q.y, 16f, out _)));
+                    for (float t = 0; t < d; t += 2f) if (Landmarks.PlazaAt(q.x + f.x * t, q.y + f.y * t, out _)) { d = t; break; }
+                    return d;
+                }
+                float pdDoor = Way(h.door, face), pdBack = Way(back, -face);
+                if (pdDoor > 5f && pdDoor < 14f && pdBack + 2f < pdDoor) P(1, "дверь не к дороге", h.door, $"{name} в {Where(h.p)}: дверь смотрит от пути (у двери до пути {pdDoor:0.0} м, за домом {pdBack:0.0} м)");
                 if (Wet(h.door.x, h.door.y)) P(2, "дверь в воду", h.door, $"{name} в {Where(h.p)}: дверь выходит в воду");
                 else
                 {
@@ -307,7 +328,7 @@ namespace FoxLife
                 {
                     var b = sites[j];
                     if (b.way || b.r < 1.2f || b.build == null || Floating.Contains(b.kind)) continue;
-                    float d = (a.p - b.p).magnitude, over = a.r + b.r - d;
+                    float over = Landmarks.SiteOverlap(a, b);
                     if (over > 1f) P(over > 3f ? 2 : 1, "налезают", (a.p + b.p) * 0.5f, $"{a.kind} в {Where(a.p)} и {b.kind} в {Where(b.p)} налезают на {over:0.0} м");
                 }
                 if (!a.kind.StartsWith("House") && Wet(a.p.x, a.p.y)) P(2, "в воде", a.p, $"{a.kind} в {Where(a.p)} стоит в воде");
@@ -519,7 +540,7 @@ namespace FoxLife
             sb.Append("\n],\n\"streets\":[\n");
             first = true;
             foreach (var s in Town.Streets) { if (!first) sb.Append(",\n"); first = false; sb.Append("{\"half\":").Append(F(s.half)).Append(",\"p\":"); Pts(sb, s.p); sb.Append('}'); }
-            foreach (var s in Landmarks.Streets) { if (!first) sb.Append(",\n"); first = false; sb.Append("{\"half\":3,\"p\":"); Pts(sb, s); sb.Append('}'); }
+            for (int si = 0; si < Landmarks.Streets.Count; si++) { if (!first) sb.Append(",\n"); first = false; sb.Append("{\"half\":").Append(F(Landmarks.StreetHalf[si])).Append(",\"dirt\":").Append(Landmarks.StreetDirt[si] ? "true" : "false").Append(",\"p\":"); Pts(sb, Landmarks.Streets[si]); sb.Append('}'); }
             sb.Append("\n],\n\"lanes\":[\n");
             for (int i = 0; i < WorldGraph.Lanes.Count; i++)
             {

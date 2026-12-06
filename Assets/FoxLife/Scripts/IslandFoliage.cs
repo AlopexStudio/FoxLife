@@ -107,7 +107,7 @@ namespace FoxLife
                             density *= Mathf.Lerp(0.25f, 1.6f, Mathf.PerlinNoise(x * 0.012f + 9f, z * 0.012f + 2f));
                             if (kind == null || Hs(hx, 24, hz) > density * 1.6f * (step * step / 16f) * 0.55f) continue;
                             if (Island.RiverDist(x, z) < 12f || Island.LakeDist(x, z) < 1.1f || !Landmarks.Free(x, z)) continue;
-                            if (zone == Zone.Capital && Landmarks.StreetDist(x, z, 5f) < 4.5f) continue;
+                            if (Landmarks.StreetEdge(x, z, 5f, out _) < 2.5f || Landmarks.PlazaAt(x, z, out _)) continue;
                             float sc = 0.8f + Hs(hx, 25, hz) * 0.45f, yaw = Hs(hx, 26, hz) * 90f, r = Hs(hx, 27, hz);
                             var p = new Vector3(x, Mathf.Round(h * 4f) / 4f - 0.1f, z);
                             switch (kind.Value)
@@ -478,12 +478,15 @@ namespace FoxLife
                     }
                     else if (zone == Zone.Fields)
                     {
-                        Island.FieldCell(x, z, out float border);
-                        if (border < 1.6f) { density = 0.4f; float rr = Hs(hx, 9, hz); kind = rr < 0.55f ? Kind.Bush : rr < 0.8f ? Kind.Tree : Kind.Birch; }
+                        // поля чистые; по межам — живые изгороди (кусты сплошной полосой, изредка дерево)
+                        int fid = Island.FieldCell(x, z, out float border);
+                        if (border < 1.6f && !Landmarks.NearHamlet(x, z)) continue; // межи — отдельным проходом ниже
+                        if (VoxelTerrain.Hash(fid, 91, 7) < 0.8f) continue; // пашня, пшеница, лаванда, подсолнухи — без деревьев
+                        else if (kind == Kind.Tree || kind == Kind.Birch) density *= 0.25f; // пастбище: редкие одинокие деревья
                     }
                     if (kind == null || Hs(hx, 4, hz) > density * 1.6f) continue;
                     if ((kind != Kind.Reed && (rvd < 12f || ld < 1.1f)) || Island.CoastDist(x, z) < (kind == Kind.Palm || kind == Kind.Rock ? 2f : 6f) || !Landmarks.Free(x, z)) continue;
-                    if (zone == Zone.Capital && Landmarks.StreetDist(x, z, 5f) < 4.5f) continue;
+                    if (Landmarks.StreetEdge(x, z, 5f, out _) < (kind == Kind.Flowers ? 0.3f : 2.5f) || Landmarks.PlazaAt(x, z, out bool pc) && (pc || kind != Kind.Flowers)) continue;
                     float y = Mathf.Round(h * 4f) / 4f; // верх столбика земли (правки игрока тут, вдали от долины, не учитываем)
                     var arr = protos[kind.Value];
                     var mesh = arr[(int)(Hs(hx, 5, hz) * arr.Length) % arr.Length];
@@ -491,6 +494,28 @@ namespace FoxLife
                     if (kind == Kind.Flowers || kind == Kind.Reed) y -= 0.05f; else if (kind == Kind.Rock) y -= 0.3f;
                     var m = Matrix4x4.TRS(new Vector3(x - x0, y, z - z0), Quaternion.Euler(0, Hs(hx, 7, hz) * 360f, 0), Vector3.one * sc);
                     if (!parts.TryGetValue(kind.Value, out var l)) parts[kind.Value] = l = new List<CombineInstance>();
+                    l.Add(new CombineInstance { mesh = mesh, transform = m });
+                }
+            // живые изгороди по межам полей: кусты через ~2 м сплошной полосой, изредка дерево, кое-где проход
+            for (int gx = 0; gx < Tile / 2; gx++)
+                for (int gz = 0; gz < Tile / 2; gz++)
+                {
+                    int hx = t.x * 32 + gx, hz = t.y * 32 + gz;
+                    float x = x0 + gx * 2f + 0.4f + Hs(hx, 21, hz) * 1.2f, z = z0 + gz * 2f + 0.4f + Hs(hx, 22, hz) * 1.2f;
+                    if (Island.ZoneAt(x, z) != Zone.Fields || Island.ValleyWeight(x, z) > 0.7f) continue;
+                    Island.FieldCell(x, z, out float border);
+                    if (border > 0.75f || Mathf.PerlinNoise(x * 0.06f + 3f, z * 0.06f + 7f) < 0.22f) continue;
+                    float h = Town.Height(x, z);
+                    if (h < 0.3f || Landmarks.NearHamlet(x, z) || !Landmarks.Free(x, z)) continue;
+                    if (Island.RiverDist(x, z) < 12f || Island.LakeDist(x, z) < 1.1f || Island.StreamDist(x, z) < 3.5f || Island.CoastDist(x, z) < 6f) continue;
+                    if (Island.RoadDist(x, z) < 4.5f || WorldGraph.PathDist(x, z) < 2.2f || Landmarks.StreetEdge(x, z, 5f, out _) < 2.5f) continue;
+                    float rr = Hs(hx, 23, hz);
+                    var kind = rr < 0.9f ? Kind.Bush : rr < 0.97f ? Kind.Tree : Kind.Birch;
+                    var arr = protos[kind];
+                    var mesh = arr[(int)(Hs(hx, 24, hz) * arr.Length) % arr.Length];
+                    float sc = kind == Kind.Bush ? 0.95f + Hs(hx, 25, hz) * 0.4f : 0.85f + Hs(hx, 25, hz) * 0.35f;
+                    var m = Matrix4x4.TRS(new Vector3(x - x0, Mathf.Round(h * 4f) / 4f, z - z0), Quaternion.Euler(0, Hs(hx, 26, hz) * 360f, 0), Vector3.one * sc);
+                    if (!parts.TryGetValue(kind, out var l)) parts[kind] = l = new List<CombineInstance>();
                     l.Add(new CombineInstance { mesh = mesh, transform = m });
                 }
             if (parts.Count == 0) return null;

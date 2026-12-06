@@ -23,7 +23,25 @@ namespace FoxLife
         /// Место плана: что за постройка (<c>kind</c> — имя сборки), где, радиус, поворот (если известен), стоит ли на пути.
         /// Из этого списка собирается и игра (<see cref="BuildAll"/>), и карта острова (<see cref="WorldPlan"/>, <c>-foxmap</c>).
         /// </summary>
-        public struct Site { public string kind; public Vector2 p; public float r; public float yaw; public Action<Landmarks> build; public bool way; public int home; }
+        public struct Site { public string kind; public Vector2 p; public float r; public float yaw; public Action<Landmarks> build; public bool way; public int home; public Vector2 box; }
+
+        /// <summary>Насколько точка q дальше края постройки (прямоугольник box, если задан, иначе круг r); внутри — меньше нуля.</summary>
+        public static float SiteDist(in Site s, Vector2 q)
+        {
+            if (s.box.x <= 0f) return (q - s.p).magnitude - s.r;
+            float dx = Mathf.Abs(q.x - s.p.x) - s.box.x, dz = Mathf.Abs(q.y - s.p.y) - s.box.y;
+            return dx > 0 || dz > 0 ? new Vector2(Mathf.Max(dx, 0), Mathf.Max(dz, 0)).magnitude : Mathf.Max(dx, dz);
+        }
+
+        /// <summary>На сколько метров налезают друг на друга две постройки (0 — не налезают).</summary>
+        public static float SiteOverlap(in Site a, in Site b)
+        {
+            if (a.box.x > 0f && b.box.x > 0f)
+                return Mathf.Max(0f, Mathf.Min(a.box.x + b.box.x - Mathf.Abs(a.p.x - b.p.x), a.box.y + b.box.y - Mathf.Abs(a.p.y - b.p.y)));
+            if (a.box.x > 0f) return Mathf.Max(0f, b.r - SiteDist(a, b.p));
+            if (b.box.x > 0f) return Mathf.Max(0f, a.r - SiteDist(b, a.p));
+            return Mathf.Max(0f, a.r + b.r - (a.p - b.p).magnitude);
+        }
         static List<Site> sites;
         /// <summary>Мосты плана: середина, направление, длина, ширина (для карты и проверки «дорога через воду»).</summary>
         public static readonly List<(Vector2 c, Vector2 dir, float len, float width)> bridgeSpans = new List<(Vector2, Vector2, float, float)>();
@@ -70,6 +88,7 @@ namespace FoxLife
             if (sites != null) return;
             sites = new List<Site>();
             bridgeSpans.Clear();
+            ClearStreets();
             cells = new Dictionary<long, List<int>>();
             WorldGraph.Clear();
             if (WorldFile.Loaded)
@@ -154,7 +173,7 @@ namespace FoxLife
             Ensure();
             float best = 999f;
             if (!cells.TryGetValue(Key(Mathf.FloorToInt(x / 32f), Mathf.FloorToInt(z / 32f)), out var l)) return best;
-            foreach (int i in l) { var s = sites[i]; if (s.way || s.r <= 0.01f) continue; best = Mathf.Min(best, new Vector2(x - s.p.x, z - s.p.y).magnitude - s.r); }
+            foreach (int i in l) { var s = sites[i]; if (s.way || s.r <= 0.01f) continue; best = Mathf.Min(best, SiteDist(s, new Vector2(x, z))); }
             return best;
         }
 
@@ -166,16 +185,17 @@ namespace FoxLife
             foreach (int i in l)
             {
                 var s = sites[i];
-                if (s.way || s.r <= 0.01f || new Vector2(x - s.p.x, z - s.p.y).magnitude - s.r > -0.3f) continue;
+                if (s.way || s.r <= 0.01f || SiteDist(s, new Vector2(x, z)) > -0.3f) continue;
                 return s.kind + $" r={s.r:0.0} в {s.p.x:0},{s.p.y:0}";
             }
             return "";
         }
 
-        static void Add(string kind, Vector2 p, float r, Action<Landmarks> build, float yaw = float.NaN)
+        static void Add(string kind, Vector2 p, float r, Action<Landmarks> build, float yaw = float.NaN, Vector2 box = default)
         {
             int idx = sites.Count;
-            sites.Add(new Site { kind = kind, p = p, r = r, build = build, yaw = yaw, home = -1 });
+            if (box.x > 0f) r = Mathf.Max(r, box.magnitude);
+            sites.Add(new Site { kind = kind, p = p, r = r, build = build, yaw = yaw, home = -1, box = box });
             int c0x = Mathf.FloorToInt((p.x - r) / 32f), c1x = Mathf.FloorToInt((p.x + r) / 32f);
             int c0z = Mathf.FloorToInt((p.y - r) / 32f), c1z = Mathf.FloorToInt((p.y + r) / 32f);
             for (int i = c0x; i <= c1x; i++)
@@ -209,52 +229,20 @@ namespace FoxLife
             if (!cells.TryGetValue(Key(Mathf.FloorToInt(x / 32f), Mathf.FloorToInt(z / 32f)), out var l)) return best;
             foreach (int i in l)
             {
-                var s = sites[i];
-                best = Mathf.Min(best, new Vector2(x - s.p.x, z - s.p.y).magnitude - s.r);
+                best = Mathf.Min(best, SiteDist(sites[i], new Vector2(x, z)));
             }
             return best;
         }
 
-        // ---------- улицы и площадь столицы ----------
+        // ---------- улицы и площади поселений (данные и запросы — Landmarks.Towns.cs) ----------
 
         static readonly List<Vector2[]> streets = new List<Vector2[]>();
-        /// <summary>Улицы столицы (для карты).</summary>
+        /// <summary>Улицы поселений (оси).</summary>
         public static IReadOnlyList<Vector2[]> Streets { get { Ensure(); return streets; } }
         public static Vector2 Square;
         /// <summary>Главные ориентиры (для облёта в автотесте): имя → место.</summary>
         public static readonly Dictionary<string, Vector2> Spots = new Dictionary<string, Vector2>();
         public const float SquareR = 21f;
-
-        public static bool InPlaza(float x, float z)
-        {
-            Ensure();
-            float d = new Vector2(x - Square.x, z - Square.y).magnitude + (Mathf.PerlinNoise(x * 0.15f, z * 0.15f) - 0.5f) * 1.5f;
-            return d < SquareR;
-        }
-
-        /// <summary>Расстояние до ближайшей улицы столицы; дальше max — просто max (так в разы быстрее: отрезки отсекаются рамками).</summary>
-        public static float StreetDist(float x, float z, float max = 999f)
-        {
-            Ensure();
-            if (new Vector2(x - Square.x, z - Square.y).sqrMagnitude > 170f * 170f) return max;
-            if (segA == null)
-            {
-                var la = new List<Vector2>(); var lb = new List<Vector2>();
-                foreach (var s in streets) for (int i = 0; i + 1 < s.Length; i++) { la.Add(s[i]); lb.Add(s[i + 1]); }
-                segA = la.ToArray(); segB = lb.ToArray();
-            }
-            float d = max;
-            for (int i = 0; i < segA.Length; i++)
-            {
-                var a = segA[i]; var b = segB[i];
-                if (x < Mathf.Min(a.x, b.x) - d || x > Mathf.Max(a.x, b.x) + d || z < Mathf.Min(a.y, b.y) - d || z > Mathf.Max(a.y, b.y) + d) continue;
-                var ab = b - a; var p = new Vector2(x, z);
-                float k = Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(1e-4f, ab.sqrMagnitude));
-                d = Mathf.Min(d, (a + ab * k - p).magnitude);
-            }
-            return d;
-        }
-        static Vector2[] segA, segB;
 
         static bool Land(Vector2 p, float margin = 6f) => Island.CoastDist(p.x, p.y) > margin && G(p) > 0.4f && Island.LakeDist(p.x, p.y) > 1.1f;
         /// <summary>
@@ -265,7 +253,7 @@ namespace FoxLife
         {
             foreach (var h in WorldGraph.Homes)
             {
-                if (h.yawBox == null || h.kind == HouseKind.Stilt || h.kind == HouseKind.Beach) continue;
+                if (h.yawBox == null || h.kind == HouseKind.Stilt || h.kind == HouseKind.Beach || AtStreet(h.door)) continue;
                 var f = h.door - h.p;
                 var back = h.p - f;
                 float pf = WorldGraph.PathDist(h.door.x, h.door.y), pb = WorldGraph.PathDist(back.x, back.y);
@@ -280,6 +268,15 @@ namespace FoxLife
             }
         }
         public static int DoorsFixed;
+
+        /// <summary>Дверь выходит на улицу или площадь поселения — тропинка и разворот не нужны.</summary>
+        static bool AtStreet(Vector2 door)
+        {
+            if (StreetEdge(door, 12f, -1, out _, out _, out _) < 9f) return true;
+            for (int a = 0; a < 8; a++)
+                for (float t = 2f; t < 10f; t += 3f) { var q = door + Dir(a * 45f) * t; if (PlazaAt(q.x, q.y, out _)) return true; }
+            return false;
+        }
 
         /// <summary>Под постройкой нет воды (центр и кольцо на 0,7 радиуса).</summary>
         static bool DryRing(Vector2 p, float r)
@@ -335,7 +332,7 @@ namespace FoxLife
 
         static bool OverlapsSites(Vector2 p, float r)
         {
-            foreach (var s in sites) if ((s.p - p).sqrMagnitude < (s.r + r) * (s.r + r)) return true;
+            foreach (var s in sites) if ((s.p - p).sqrMagnitude < (s.r + r) * (s.r + r) && SiteDist(s, p) < r) return true;
             return false;
         }
 
