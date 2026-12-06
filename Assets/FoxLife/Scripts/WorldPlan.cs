@@ -29,13 +29,17 @@ namespace FoxLife
             public float yaw, hw, front, back;    // поворот, полуширина, глубина перед лицом (−Z) и за спиной
             public Vector2 door;
             public bool future;
+            public string use;                    // «жилой» или «общественный»: пустых декораций на острове нет
+            public int x0, z0, x1, z1;            // участок на сетке 1 м (ортогональный), если grid
+            public bool grid;
             /// <summary>Точка участка: lx — вправо, lz — назад (+Z постройки).</summary>
             public Vector2 Local(float lx, float lz)
             {
                 float s = Mathf.Sin(yaw * Mathf.Deg2Rad), co = Mathf.Cos(yaw * Mathf.Deg2Rad);
                 return c + new Vector2(lx * co + lz * s, -lx * s + lz * co);
             }
-            public Vector2[] Corners() => new[] { Local(-hw, -front), Local(hw, -front), Local(hw, back), Local(-hw, back) };
+            public Vector2[] Corners() => grid ? new[] { new Vector2(x0, z0), new Vector2(x1, z0), new Vector2(x1, z1), new Vector2(x0, z1) }
+                : new[] { Local(-hw, -front), Local(hw, -front), Local(hw, back), Local(-hw, back) };
         }
 
         public class Problem
@@ -69,10 +73,22 @@ namespace FoxLife
         static Vector2 Face(float yaw) => new Vector2(-Mathf.Sin(yaw * Mathf.Deg2Rad), -Mathf.Cos(yaw * Mathf.Deg2Rad));
         static float FaceYaw(Vector2 dir) => Mathf.Atan2(-dir.x, -dir.y) * Mathf.Rad2Deg;
 
+        /// <summary>Общественные постройки (остальные участки — жилые).</summary>
+        public static readonly HashSet<string> PublicKinds = new HashSet<string>
+            { "ClockTower", "DomeHall", "Lighthouse", "Barn", "Windmill", "Observatory", "Chapel" };
+
         static void MakeLots()
         {
             Landmarks.EnsurePlan();
             lots = new List<Lot>();
+            if (WorldFile.Loaded)
+            {
+                // участки — из карты мира
+                foreach (var r in WorldFile.Data.lots)
+                    lots.Add(new Lot { kind = r.kind, home = r.home, site = r.site, future = r.future, use = r.use, c = new Vector2(r.x, r.z), yaw = r.yaw, hw = r.hw, front = r.front, back = r.back,
+                        door = new Vector2(r.doorX, r.doorZ), x0 = r.x0, z0 = r.z0, x1 = r.x1, z1 = r.z1, grid = r.x1 > r.x0 });
+                return;
+            }
             var sites = Landmarks.Sites;
             for (int hi = 0; hi < WorldGraph.Homes.Count; hi++)
             {
@@ -93,20 +109,73 @@ namespace FoxLife
                 float yaw = s.yaw;
                 if (float.IsNaN(yaw))
                 {
-                    // поворот неизвестен — дверь к ближайшему пути
+                    // поворот неизвестен (круглая башня) — дверь к ближайшему пути, одна из четырёх сторон
                     float best = 1e9f; Vector2 bd = Vector2.down;
-                    for (int a = 0; a < 24; a++)
+                    for (int a = 0; a < 4; a++)
                     {
-                        var d = new Vector2(Mathf.Sin(a * 15f * Mathf.Deg2Rad), Mathf.Cos(a * 15f * Mathf.Deg2Rad));
+                        var d = new Vector2(Mathf.Sin(a * 90f * Mathf.Deg2Rad), Mathf.Cos(a * 90f * Mathf.Deg2Rad));
                         var q = s.p + d * (s.r + 6f);
                         float pd = WorldGraph.PathDist(q.x, q.y);
                         if (pd < best) { best = pd; bd = d; }
                     }
                     yaw = FaceYaw(bd);
                 }
+                yaw = Landmarks.Q90(yaw);
                 lots.Add(new Lot { site = si, kind = s.kind, c = s.p, yaw = yaw, hw = s.r + 2f, front = s.r + 3f, back = s.r + 2f, door = s.p + Face(yaw) * (s.r + 1.2f), future = true });
             }
             FitLots();
+            GridLots();
+            foreach (var l in lots)
+                l.use = l.future ? (PublicKinds.Contains(l.kind) ? "общественный" : "жилой")
+                    : l.home >= 0 && WorldGraph.Homes[l.home].kind == Landmarks.HouseKind.Shop ? "общественный" : "жилой";
+        }
+
+        /// <summary>
+        /// Участки — на сетку 1 м: поворот ортогональный, края округляются (но дом с крыльцом всегда внутри),
+        /// потом соседи, налезшие друг на друга после округления, делят полосу пополам.
+        /// </summary>
+        static void GridLots()
+        {
+            var keep = new RectInt[lots.Count];
+            for (int i = 0; i < lots.Count; i++)
+            {
+                var l = lots[i];
+                l.yaw = Landmarks.Q90(l.yaw);
+                Aabb(l.Corners(), out float ax0, out float az0, out float ax1, out float az1);
+                MinSize(l, out float mhw, out float mf, out float mb);
+                var m = new Lot { c = l.c, yaw = l.yaw, hw = mhw, front = mf, back = mb };
+                Aabb(m.Corners(), out float mx0, out float mz0, out float mx1, out float mz1);
+                l.x0 = Mathf.Min(Mathf.RoundToInt(ax0), Mathf.FloorToInt(mx0)); l.x1 = Mathf.Max(Mathf.RoundToInt(ax1), Mathf.CeilToInt(mx1));
+                l.z0 = Mathf.Min(Mathf.RoundToInt(az0), Mathf.FloorToInt(mz0)); l.z1 = Mathf.Max(Mathf.RoundToInt(az1), Mathf.CeilToInt(mz1));
+                keep[i] = new RectInt(Mathf.FloorToInt(mx0), Mathf.FloorToInt(mz0), Mathf.CeilToInt(mx1) - Mathf.FloorToInt(mx0), Mathf.CeilToInt(mz1) - Mathf.FloorToInt(mz0));
+                l.grid = true;
+            }
+            for (int i = 0; i < lots.Count; i++)
+                for (int j = i + 1; j < lots.Count; j++)
+                {
+                    Lot a = lots[i], b = lots[j];
+                    int ox = Mathf.Min(a.x1, b.x1) - Mathf.Max(a.x0, b.x0), oz = Mathf.Min(a.z1, b.z1) - Mathf.Max(a.z0, b.z0);
+                    if (ox <= 0 || oz <= 0) continue;
+                    // режем по той оси, где налезают меньше; граница — посередине, но не внутрь самих домов
+                    if (ox <= oz)
+                    {
+                        bool aLeft = a.c.x < b.c.x; var L = aLeft ? a : b; var R = aLeft ? b : a; var kL = aLeft ? keep[i] : keep[j]; var kR = aLeft ? keep[j] : keep[i];
+                        int cut = Mathf.Clamp(Mathf.RoundToInt((Mathf.Max(L.x0, R.x0) + Mathf.Min(L.x1, R.x1)) * 0.5f), kL.xMax, Mathf.Max(kL.xMax, kR.xMin));
+                        L.x1 = Mathf.Min(L.x1, cut); R.x0 = Mathf.Max(R.x0, cut);
+                    }
+                    else
+                    {
+                        bool aLow = a.c.y < b.c.y; var L = aLow ? a : b; var R = aLow ? b : a; var kL = aLow ? keep[i] : keep[j]; var kR = aLow ? keep[j] : keep[i];
+                        int cut = Mathf.Clamp(Mathf.RoundToInt((Mathf.Max(L.z0, R.z0) + Mathf.Min(L.z1, R.z1)) * 0.5f), kL.yMax, Mathf.Max(kL.yMax, kR.yMin));
+                        L.z1 = Mathf.Min(L.z1, cut); R.z0 = Mathf.Max(R.z0, cut);
+                    }
+                }
+        }
+
+        static void Aabb(Vector2[] cs, out float x0, out float z0, out float x1, out float z1)
+        {
+            x0 = z0 = float.MaxValue; x1 = z1 = float.MinValue;
+            foreach (var q in cs) { x0 = Mathf.Min(x0, q.x); z0 = Mathf.Min(z0, q.y); x1 = Mathf.Max(x1, q.x); z1 = Mathf.Max(z1, q.y); }
         }
 
         /// <summary>Самый маленький участок: дом и полметра вокруг, перед дверью — крыльцо.</summary>
@@ -261,14 +330,13 @@ namespace FoxLife
             foreach (var lot in L)
             {
                 int n = 0, wetN = 0, road = 0, rail = 0;
-                for (float lz = -lot.front + 1.5f; lz <= lot.back; lz += 2f)
-                    for (float lx = -lot.hw; lx <= lot.hw; lx += 2f)
-                    {
-                        var q = lot.Local(lx, lz); n++;
-                        if (Wet(q.x, q.y)) wetN++;
-                        if (Island.RoadDist(q.x, q.y) < 1.7f) road++;
-                        if (WorldGraph.RailDist(q.x, q.y, out _, out int m) < 2f && m != 2) rail++;
-                    }
+                foreach (var q in Samples(lot))
+                {
+                    n++;
+                    if (Wet(q.x, q.y)) wetN++;
+                    if (Island.RoadDist(q.x, q.y) < 1.7f) road++;
+                    if (WorldGraph.RailDist(q.x, q.y, out _, out int m) < 2f && m != 2) rail++;
+                }
                 if (n == 0) continue;
                 bool stilt = lot.home >= 0 && WorldGraph.Homes[lot.home].kind == Landmarks.HouseKind.Stilt;
                 if (!stilt && wetN > n * 0.2f) P(1, "участок в воде", lot.c, $"участок {LotName(lot)}: {wetN * 100 / n} % под водой");
@@ -351,6 +419,24 @@ namespace FoxLife
         public static string LotName(Lot l) => (l.kind.StartsWith("House:") ? "дома " + l.kind.Substring(6) : l.kind) + $" ({l.c.x:0},{l.c.y:0})";
 
         /// <summary>Насколько пересекаются участки (метры по самой узкой оси; 0 — не пересекаются).</summary>
+        /// <summary>Точки участка через 2 м, кроме полосы 1,5 м у калитки (там дорожка к улице).</summary>
+        static IEnumerable<Vector2> Samples(Lot l)
+        {
+            if (!l.grid)
+            {
+                for (float lz = -l.front + 1.5f; lz <= l.back; lz += 2f)
+                    for (float lx = -l.hw; lx <= l.hw; lx += 2f) yield return l.Local(lx, lz);
+                yield break;
+            }
+            var f = Face(l.yaw);
+            for (float z = l.z0 + 1f; z < l.z1; z += 2f)
+                for (float x = l.x0 + 1f; x < l.x1; x += 2f)
+                {
+                    float fromGate = f.y < -0.5f ? z - l.z0 : f.y > 0.5f ? l.z1 - z : f.x < -0.5f ? x - l.x0 : l.x1 - x;
+                    if (fromGate >= 1.5f) yield return new Vector2(x, z);
+                }
+        }
+
         static float ObbOverlap(Lot a, Lot b)
         {
             var ca = a.Corners(); var cb = b.Corners();
@@ -415,7 +501,7 @@ namespace FoxLife
             {
                 var l = Lots[i];
                 if (i > 0) sb.Append(",\n");
-                sb.Append("{\"kind\":").Append(Q(l.kind)).Append(",\"home\":").Append(l.home).Append(",\"site\":").Append(l.site).Append(",\"future\":").Append(l.future ? "true" : "false")
+                sb.Append("{\"kind\":").Append(Q(l.kind)).Append(",\"home\":").Append(l.home).Append(",\"site\":").Append(l.site).Append(",\"future\":").Append(l.future ? "true" : "false").Append(",\"use\":").Append(Q(l.use ?? ""))
                   .Append(",\"x\":").Append(F(l.c.x)).Append(",\"z\":").Append(F(l.c.y)).Append(",\"yaw\":").Append(F(l.yaw))
                   .Append(",\"hw\":").Append(F(l.hw)).Append(",\"front\":").Append(F(l.front)).Append(",\"back\":").Append(F(l.back))
                   .Append(",\"door\":[").Append(F(l.door.x)).Append(',').Append(F(l.door.y)).Append("],\"corners\":");

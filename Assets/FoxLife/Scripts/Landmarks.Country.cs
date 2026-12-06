@@ -48,7 +48,8 @@ namespace FoxLife
             Spots["круг"] = circle;
             Sight("Каменный круг", circle); Sight("Каменный круг на нагорье", circle2);
             var chapel = Best(Island.M(0.40f, 0.43f), 90f, 5103, q => Ok(q, 8f) && Island.RoadDist(q.x, q.y) > 8f ? -Island.RoadDist(q.x, q.y) : -9999f);
-            Add("Chapel", chapel, 8f, l => l.Chapel(chapel, FaceYaw(RoadDir(chapel))), FaceYaw(RoadDir(chapel)));
+            float chapelYaw = Q90(FaceYaw(RoadDir(chapel)));
+            Add("Chapel", chapel, 8f, l => l.Chapel(chapel, chapelYaw), chapelYaw);
             Spots["часовня"] = chapel;
             Sight("Часовня", chapel);
             var tower = Best(Island.M(0.66f, 0.36f), 110f, 5104, q => Ok(q, 7f) && Island.ZoneAt(q.x, q.y) != Zone.Mosslight ? G(q) : -9999f);
@@ -99,7 +100,7 @@ namespace FoxLife
                 var sp = mid + side;
                 if (!Ok(sp, 2f)) continue;
                 float yaw = FaceYaw(-side.normalized); bool reading = i % 2 == 0;
-                Add("FoxStatue", sp, 2f, l => Props.FoxStatue(l.root, V(sp.x, G(sp) - 0.1f, sp.y), yaw, reading));
+                Add("FoxStatue", sp, 2f, l => l.PFoxStatue(V(sp.x, G(sp) - 0.1f, sp.y), yaw, reading));
             }
             PlanTram();
             PlanBalloons();
@@ -151,7 +152,7 @@ namespace FoxLife
                 int sd = seed + 20; float r = Hs(seed, 7, 7);
                 if (r < 0.35f) Add("Beehives", xp, 2.5f, l => l.Beehives(xp, sd));
                 else if (r < 0.7f) Add("WoodPile", xp, 2.5f, l => l.WoodPile(xp, FaceYaw(face), sd));
-                else Add("Well", xp, 2.5f, l => Props.Well(l.root, V(xp.x, G(xp), xp.y), FaceYaw(face)));
+                else Add("Well", xp, 2.5f, l => l.PWell(V(xp.x, G(xp), xp.y), FaceYaw(face)));
             }
         }
 
@@ -159,6 +160,7 @@ namespace FoxLife
 
         public void Garden(Vector2 p, float yaw, int seed)
         {
+            if (Rec("Garden", p, yaw, seed)) return;
             float y0 = Ground(p, 8f, 6f, yaw, out float low);
             y0 = Mathf.Round((y0 + low) * 0.5f * 4f) / 4f;
             var v = new Vox(V(-4.5f, low - y0 - 0.5f, -3.5f), V(4.5f, 1.5f, 3.5f), 0.25f, seed);
@@ -196,6 +198,7 @@ namespace FoxLife
 
         public void Beehives(Vector2 p, int seed)
         {
+            if (Rec("Beehives", p, seed)) return;
             var v = new Vox(V(-2.5f, -0.5f, -1.5f), V(2.5f, 1.6f, 1.5f), 0.125f, seed);
             for (int i = 0; i < 3; i++)
             {
@@ -210,6 +213,7 @@ namespace FoxLife
 
         public void WoodPile(Vector2 p, float yaw, int seed)
         {
+            if (Rec("WoodPile", p, yaw, seed)) return;
             var v = new Vox(V(-1.8f, -0.5f, -1f), V(1.8f, 1.6f, 1f), 0.125f, seed);
             for (int row = 0; row < 4; row++)
                 for (int i = 0; i < 7 - row; i++)
@@ -222,6 +226,7 @@ namespace FoxLife
 
         public void StoneCircle(Vector2 p, int seed)
         {
+            if (Rec("StoneCircle", p, seed)) return;
             float y0 = Mathf.Round(G(p) * 4f) / 4f;
             var v = new Vox(V(-8f, -2f, -8f), V(8f, 5f, 8f), 0.25f, seed);
             for (int i = 0; i < 9; i++)
@@ -238,6 +243,7 @@ namespace FoxLife
 
         public void Campsite(Vector2 p, int seed)
         {
+            if (Rec("Campsite", p, seed)) return;
             float y0 = Mathf.Round(G(p) * 4f) / 4f;
             var v = new Vox(V(-3f, -0.5f, -3f), V(3f, 1.2f, 3f), 0.125f, seed);
             for (int i = 0; i < 8; i++) { var a = Dir(i * 45f) * 0.75f; v.Ball(V(a.x, 0.05f, a.y), 0.22f, StoneDark); }
@@ -263,6 +269,7 @@ namespace FoxLife
 
         public void Chapel(Vector2 p, float yaw)
         {
+            if (Rec("Chapel", p, yaw)) return;
             float y0 = Ground(p, 7f, 11f, yaw, out float low), found = y0 - low + 0.8f;
             var v = new Vox(V(-4.5f, -found - 0.5f, -7.5f), V(4.5f, 17f, 7f), 0.25f, 31);
             v.Box(V(-3.75f, -found, -6f), V(3.75f, 0.5f, 6.25f), Stone);
@@ -286,6 +293,7 @@ namespace FoxLife
 
         public void WizardTower(Vector2 p)
         {
+            if (Rec("WizardTower", p)) return;
             float y0 = Ground(p, 6f, 6f, 0, out float low), found = y0 - low + 1f;
             var v = new Vox(V(-4.5f, -found - 0.5f, -4.5f), V(4.5f, 27f, 4.5f), 0.25f, 41);
             var stone = H("#A9A3B8"); var roof = H("#6C4FA8"); var roofB = H("#5A3F94");
@@ -309,6 +317,7 @@ namespace FoxLife
 
         public void Signpost(Vector2 p, float yaw, int seed)
         {
+            if (Rec("Signpost", p, yaw, seed)) return;
             var v = new Vox(V(-1.2f, -0.3f, -0.3f), V(1.2f, 2.4f, 0.3f), 0.0625f, seed);
             v.Box(V(-0.06f, -0.3f, -0.06f), V(0.06f, 2.1f, 0.06f), WoodDark);
             var cols = new[] { H("#E8D2A8"), H("#D9B98A"), White };
@@ -532,6 +541,7 @@ namespace FoxLife
         /// </summary>
         public void Rails(WorldGraph.TramLine line, int i0, int i1)
         {
+            if (Rec("Rails", line, i0, i1)) return;
             var v = new List<Vector3>(); var n = new List<Vector3>(); var c = new List<Color32>(); var t = new List<int>();
             var rail = H("#8E959C"); var sleeper = H("#7A5534"); var ballast = H("#A39A8E"); var post = StoneDark;
             for (int i = i0; i < i1; i++)
@@ -592,6 +602,7 @@ namespace FoxLife
         /// <summary>Остановка в долине: столбик с табличкой цвета линии, фонарь и скамейка у мостовой.</summary>
         public void ValleyStop(WorldGraph.Station s, Vector2 side, Color lineCol)
         {
+            if (Rec("ValleyStop", s, side, lineCol)) return;
             var pc = new Vector2(s.pos.x, s.pos.z) + side * 2.4f;
             float yaw = FaceYaw(-side);
             var v = new Vox(V(-1.6f, -0.5f, -0.8f), V(1.6f, 3.4f, 0.8f), 0.125f, 63);
@@ -606,6 +617,7 @@ namespace FoxLife
         /// <summary>Каменные ступеньки на крутом месте тропинки (по земле, шаг — по высоте подъёма).</summary>
         public void Stairs(Vector2 a, Vector2 b)
         {
+            if (Rec("Stairs", a, b)) return;
             float ya = G(a), yb = G(b);
             if (yb < ya) { var tq = a; a = b; b = tq; var ty = ya; ya = yb; yb = ty; }
             var flat = b - a; float len = flat.magnitude;
@@ -624,6 +636,7 @@ namespace FoxLife
         /// <summary>Остановка: перрон вдоль путей, навес со скамейкой, столб с табличкой цвета линии и фонарём.</summary>
         public void TramStop(WorldGraph.Station s, Vector2 side, Color lineCol)
         {
+            if (Rec("TramStop", s, side, lineCol)) return;
             var right = new Vector2(s.dir.y, -s.dir.x);
             float yaw = Mathf.Atan2(s.dir.x, s.dir.y) * Mathf.Rad2Deg + (Vector2.Dot(side, right) > 0 ? 0f : 180f); // пути — по локальной −X
             var pc = new Vector2(s.pos.x, s.pos.z) + side * 3.6f;
@@ -654,6 +667,7 @@ namespace FoxLife
 
         public void TramCarOn(WorldGraph.TramLine line, int seed, float phase)
         {
+            if (Rec("TramCarOn", line, seed, phase)) return;
             var car = TramCar(seed);
             if (car == null) return;
             var m = car.AddComponent<TramMover>(); m.line = line; m.phase = phase;
@@ -757,12 +771,7 @@ namespace FoxLife
             for (int k = 0; k < n; k++)
             {
                 float ph = k / (float)n; int sd = 1300 + k;
-                Add("Balloon", ports[0].p, 0f, l =>
-                {
-                    var go = l.Balloon(docks[0], sd);
-                    if (go == null) return;
-                    var s = go.AddComponent<BalloonShuttle>(); s.docks = docks; s.phase = ph;
-                });
+                Add("Balloon", ports[0].p, 0f, l => l.BalloonShuttleOn(docks, sd, ph));
             }
             Spots["причал шаров"] = ports[0].p;
         }
@@ -821,6 +830,7 @@ namespace FoxLife
 
         public void Spring(Vector2 p, int seed)
         {
+            if (Rec("Spring", p, seed)) return;
             float y0 = Mathf.Round(G(p) * 4f) / 4f;
             var v = new Vox(V(-3.5f, -1.5f, -3.5f), V(3.5f, 2f, 3.5f), 0.25f, seed);
             var moss = H("#6F9E5B"); var water = Vox.Glow(H("#9FD8F0"), 0.92f);

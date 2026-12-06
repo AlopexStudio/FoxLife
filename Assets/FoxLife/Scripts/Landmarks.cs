@@ -39,6 +39,29 @@ namespace FoxLife
         static Vector2 Dir(float deg) => new Vector2(Mathf.Sin(deg * Mathf.Deg2Rad), Mathf.Cos(deg * Mathf.Deg2Rad));
         /// <summary>Поворот, при котором лицо постройки (−Z) смотрит в сторону dir.</summary>
         static float FaceYaw(Vector2 dir) => Mathf.Atan2(-dir.x, -dir.y) * Mathf.Rad2Deg;
+        /// <summary>Поворот на 0, 90, 180 или 270° — дома и участки острова ортогональны, как сетка стройки (1 м).</summary>
+        public static float Q90(float yaw) => Mathf.Repeat(Mathf.Round(yaw / 90f) * 90f, 360f);
+        /// <summary>Место дома — на сетке 0,5 м (тогда стены и участок ложатся на клетки).</summary>
+        static Vector2 Snap(Vector2 p) => new Vector2(Mathf.Round(p.x * 2f) * 0.5f, Mathf.Round(p.y * 2f) * 0.5f);
+
+        /// <summary>
+        /// Ортогональный поворот с дверью к ближайшему пути: из четырёх сторон та, перед которой путь ближе
+        /// (своя сторона — с запасом 2 м), не в воду и не к обрыву.
+        /// </summary>
+        static float DoorYaw(Vector2 p, float r, float yaw)
+        {
+            float q = Q90(yaw), best = 1e9f, by = q;
+            for (int a = 0; a < 4; a++)
+            {
+                float y = q + a * 90f;
+                var fp = p + new Vector2(-Mathf.Sin(y * Mathf.Deg2Rad), -Mathf.Cos(y * Mathf.Deg2Rad)) * (r * 0.75f + 3f);
+                if (WorldPlan.Wet(fp.x, fp.y, 0.3f)) continue;
+                var dp = p + (fp - p) * ((r * 0.75f + 1.2f) / (r * 0.75f + 3f)); // у самой двери
+                float d = WorldGraph.PathDist(fp.x, fp.y) + (a == 0 ? 0f : 2f) + (Mathf.Abs(G(dp) - G(p)) > 2f ? 50f : 0f); // не к обрыву
+                if (d < best) { best = d; by = y; }
+            }
+            return Mathf.Repeat(by, 360f);
+        }
 
         // ================= план и места =================
 
@@ -49,11 +72,20 @@ namespace FoxLife
             bridgeSpans.Clear();
             cells = new Dictionary<long, List<int>>();
             WorldGraph.Clear();
-            try { MakePlan(); }
-            catch (Exception e) { Debug.LogWarning("Landmarks plan: " + e); }
-            try { PlanWays(); }
-            catch (Exception e) { Debug.LogWarning("Landmarks ways: " + e); }
-            WorldGraph.AddRivers();
+            if (WorldFile.Loaded)
+            {
+                // план — из карты мира: места, постройки, дома, тропинки, улицы столицы
+                try { LoadMap(WorldFile.Data); }
+                catch (Exception e) { Debug.LogWarning("Landmarks map: " + e); }
+            }
+            else
+            {
+                try { MakePlan(); }
+                catch (Exception e) { Debug.LogWarning("Landmarks plan: " + e); }
+                try { PlanWays(); }
+                catch (Exception e) { Debug.LogWarning("Landmarks ways: " + e); }
+                WorldGraph.AddRivers();
+            }
             WorldGraph.BuildLaneGrid();
             PlannedCount = 0;
             foreach (var st in sites) if (st.build != null) PlannedCount++;
@@ -65,14 +97,10 @@ namespace FoxLife
         /// <summary>Жилой дом: место в плане и в графе мира (дверь — на стороне лица, −Z).</summary>
         static void AddHome(Vector2 p, float r, float yaw, int seed, HouseKind kind)
         {
+            p = Snap(p);
             if (kind != HouseKind.Stilt && Slope(p) > 2.2f) return; // на круче дом стоял бы на высоком постаменте
-            if (kind != HouseKind.Stilt && kind != HouseKind.Beach)
-            {
-                // дверь — к ближайшему пути: если дорога или улица за спиной дома, а не перед дверью, — разворачиваем
-                var f = new Vector2(-Mathf.Sin(yaw * Mathf.Deg2Rad), -Mathf.Cos(yaw * Mathf.Deg2Rad)) * (r * 0.75f + 3f);
-                float pf = WorldGraph.PathDist(p.x + f.x, p.y + f.y), pb = WorldGraph.PathDist(p.x - f.x, p.y - f.y);
-                if (pb < 16f && pb + 2f < pf) yaw += 180f;
-            }
+            // поворот — ортогональный, дверь — к ближайшему пути
+            yaw = kind != HouseKind.Stilt && kind != HouseKind.Beach ? DoorYaw(p, r, yaw) : Q90(yaw);
             if (kind != HouseKind.Stilt && Island.RoadDist(p.x, p.y) < r * 0.72f + 3.2f) return; // стена дома у самой проезжей части
             var box = new[] { yaw }; // поворот можно поправить после прокладки тропинок (FixDoors)
             Add("House", p, r, l => l.House(p, box[0], seed, kind), yaw);

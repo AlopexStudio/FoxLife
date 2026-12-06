@@ -6,7 +6,26 @@ namespace FoxLife
     /// <summary>Облёт острова: вид сверху и зоны («-foxisland папка» — только он, около минуты).</summary>
     public partial class AutoShots
     {
-        bool islandOnly, worldQuick, mapOnly;
+        bool islandOnly, worldQuick, mapOnly, worldBake;
+
+        /// <summary>«-worldbake папка»: черновик карты мира из генераторов (<see cref="WorldFile.Bake"/>).</summary>
+        IEnumerator WorldBake()
+        {
+            var g = Game.I;
+            while (g == null || g.loading) { yield return null; g = Game.I; }
+            g.NewGame();
+            yield return new WaitForSeconds(0.3f);
+            while (g.loading) yield return null;
+            var t0 = Time.realtimeSinceStartup;
+            try
+            {
+                var t = g.house.terrain;
+                WorldFile.Bake(dir, t, t.GetComponent<Landmarks>(), s => log.WriteLine(s));
+            }
+            catch (System.Exception e) { log.WriteLine("КАРТА МИРА ошибка " + e); }
+            log.WriteLine($"КАРТА МИРА готова за {Time.realtimeSinceStartup - t0:0.0} с");
+            Application.Quit();
+        }
 
         /// <summary>«-foxmap папка»: карта острова из плана (<see cref="WorldMap"/>) — без облёта, сразу после загрузки меню.</summary>
         IEnumerator MapOnly()

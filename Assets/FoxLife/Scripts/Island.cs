@@ -253,6 +253,7 @@ namespace FoxLife
         /// <summary>Высота земли острова без долины (метры; вода — на высоте −0,25).</summary>
         public static float IslandHeight(float x, float z)
         {
+            if (WorldFile.Loaded) return WorldFile.IslandH(x, z); // остров — из карты мира
             float h = RawHeight(x, z);
             // площадки поселений: ровно, на своей высоте (плавный край)
             for (int i = 0; i < Settlements.Length; i++)
@@ -325,6 +326,7 @@ namespace FoxLife
         /// <summary>Какая это зона (для цвета земли, растений, будущих построек).</summary>
         public static Zone ZoneAt(float x, float z)
         {
+            if (WorldFile.Loaded) return WorldFile.ZoneAt(x, z);
             if (ValleyWeight(x, z) > 0.5f) return Zone.Valley;
             float cd = CoastDist(x, z);
             if (cd < 0) return Zone.Sea;

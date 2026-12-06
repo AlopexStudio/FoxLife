@@ -57,6 +57,13 @@ namespace FoxLife
                     a.dir = args[i + 1];
                     a.mapOnly = true;
                 }
+                else if (args[i] == "-worldbake")
+                {
+                    // черновик карты мира из генераторов: world.json, высоты, зоны, вид земли (несколько минут)
+                    var a = new GameObject("AutoShots").AddComponent<AutoShots>();
+                    a.dir = args[i + 1];
+                    a.worldBake = true;
+                }
                 else if (args[i] == "-foxworld")
                 {
                     // быстрая проверка графа мира и видов земли: картинка графа, проверки и десяток снимков
@@ -86,10 +93,13 @@ namespace FoxLife
                 if (t == LogType.Exception || t == LogType.Error) log.WriteLine($"[{t}] {c}\n{st}");
                 else log.WriteLine($"[{t}] {c}");
             };
+            log.WriteLine(WorldFile.Loaded ? $"КАРТА МИРА загружена за {WorldFile.LoadMs:0} мс (запечена {WorldFile.Data.baked}, мест {WorldFile.Data.sites.Count})"
+                : "КАРТА МИРА не загружена — остров из генераторов");
             if (wardrobeOnly) { StartCoroutine(WardrobeShots()); return; }
             if (catalogOnly) { StartCoroutine(CatalogShots()); return; }
             if (islandOnly) { StartCoroutine(IslandOnly()); return; }
             if (mapOnly) { StartCoroutine(MapOnly()); return; }
+            if (worldBake) { StartCoroutine(WorldBake()); return; }
             if (keysOnly) { StartCoroutine(KeysOnly()); return; }
             if (netHost) { StartCoroutine(NetHostTest()); return; }
             if (netJoin) { StartCoroutine(NetJoinTest()); return; }

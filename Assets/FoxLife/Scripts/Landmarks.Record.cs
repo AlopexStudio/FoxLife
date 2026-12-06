@@ -1,0 +1,219 @@
+﻿using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace FoxLife
+{
+    /// <summary>
+    /// Постройки как данные карты. Каждая сборка (<c>House</c>, <c>Windmill</c>, <c>Bridge</c>…) начинается с <see cref="Rec"/>:
+    /// при запекании карты (<c>-worldbake</c>) вызов не строит, а записывает вид и параметры в <see cref="WorldFile.ObjRec"/>;
+    /// в игре записи из карты воспроизводятся (<see cref="Play"/>) — постройка собирается той же сборкой.
+    /// Новая сборка: первая строка — <c>if (Rec("Имя", параметры…)) return;</c> и ветка в <see cref="Play"/>.
+    /// Параметры: float, int, bool, перечисления, Vector2/3, Color, Vector3[], линия трамвая и станция (номерами).
+    /// </summary>
+    public partial class Landmarks
+    {
+        static List<WorldFile.ObjRec> recTo;
+
+        static bool Rec(string kind, params object[] a)
+        {
+            if (recTo == null) return false;
+            var f = new List<float>(); var n = new List<int>();
+            foreach (var o in a)
+                switch (o)
+                {
+                    case float v: f.Add(v); break;
+                    case int v: n.Add(v); break;
+                    case bool v: n.Add(v ? 1 : 0); break;
+                    case HouseKind v: n.Add((int)v); break;
+                    case Vector2 v: f.Add(v.x); f.Add(v.y); break;
+                    case Vector3 v: f.Add(v.x); f.Add(v.y); f.Add(v.z); break;
+                    case Color v: f.Add(v.r); f.Add(v.g); f.Add(v.b); f.Add(v.a); break;
+                    case string v: n.Add(Strings(v)); break;
+                    case Vector3[] v: n.Add(v.Length); foreach (var q in v) { f.Add(q.x); f.Add(q.y); f.Add(q.z); } break;
+                    case WorldGraph.TramLine v: n.Add(WorldGraph.Trams.IndexOf(v)); break;
+                    case WorldGraph.Station v:
+                    {
+                        int li = -1, si = -1;
+                        for (int t = 0; t < WorldGraph.Trams.Count && li < 0; t++) { si = WorldGraph.Trams[t].stations.IndexOf(v); if (si >= 0) li = t; }
+                        n.Add(li); n.Add(si); break;
+                    }
+                    default: Debug.LogWarning($"FoxLife: запись постройки {kind}: тип {o?.GetType().Name} не поддержан"); break;
+                }
+            recTo.Add(new WorldFile.ObjRec { k = kind, f = f.ToArray(), i = n.ToArray() });
+            return true;
+        }
+
+        // строки (цвета зонтиков) — в общий список карты
+        static readonly List<string> recStrings = new List<string>();
+        static int Strings(string s) { int i = recStrings.IndexOf(s); if (i < 0) { recStrings.Add(s); i = recStrings.Count - 1; } return i; }
+
+        /// <summary>Записи всех сборок места плана (для запекания карты).</summary>
+        static List<WorldFile.ObjRec> Record(Site s, Landmarks l)
+        {
+            var list = new List<WorldFile.ObjRec>();
+            if (s.build == null) return list;
+            recTo = list;
+            try { s.build(l); }
+            finally { recTo = null; }
+            return list;
+        }
+
+        sealed class Reader
+        {
+            readonly WorldFile.ObjRec o; int fi, ii;
+            public Reader(WorldFile.ObjRec o) { this.o = o; }
+            public float F() => o.f[fi++];
+            public int I() => o.i[ii++];
+            public bool B() => o.i[ii++] != 0;
+            public Vector2 V2() => new Vector2(F(), F());
+            public Vector3 V3() => new Vector3(F(), F(), F());
+            public Color C() => new Color(F(), F(), F(), F());
+            public Vector3[] VA() { var a = new Vector3[I()]; for (int k = 0; k < a.Length; k++) a[k] = V3(); return a; }
+            public WorldGraph.TramLine Line() => WorldGraph.Trams[I()];
+            public WorldGraph.Station Station() { var t = WorldGraph.Trams[I()]; return t.stations[I()]; }
+        }
+
+        /// <summary>Собрать постройку по записи карты.</summary>
+        public void Play(WorldFile.ObjRec o, IList<string> strings)
+        {
+            var r = new Reader(o);
+            switch (o.k)
+            {
+                case "House": House(r.V2(), r.F(), r.I(), (HouseKind)r.I()); break;
+                case "ClockTower": ClockTower(r.V2(), r.F()); break;
+                case "DomeHall": DomeHall(r.V2(), r.F()); break;
+                case "Fountain": Fountain(r.V2()); break;
+                case "Bridge": Bridge(r.V2(), r.F(), r.F(), r.F()); break;
+                case "Pier": Pier(r.V2(), r.V2(), r.F(), r.F(), r.B()); break;
+                case "Lighthouse": Lighthouse(r.V2()); break;
+                case "Barn": Barn(r.V2(), r.F()); break;
+                case "HayBales": HayBales(r.V2(), r.I()); break;
+                case "Windmill": Windmill(r.V2(), r.F()); break;
+                case "GiantBlossom": GiantBlossom(r.V2(), r.I()); break;
+                case "Gazebo": Gazebo(r.V2(), r.C()); break;
+                case "HotSpring": HotSpring(r.V2(), r.I()); break;
+                case "Observatory": Observatory(r.V2()); break;
+                case "Ruins": Ruins(r.V2(), r.I()); break;
+                case "TreeHouse": TreeHouse(r.V2(), r.I(), out _); break;
+                case "RopeBridge": RopeBridge(r.V3(), r.V3()); break;
+                case "MushroomHouse": MushroomHouse(r.V2(), r.I(), r.F()); break;
+                case "Burrow": Burrow(r.V2(), r.F(), r.I()); break;
+                case "CaveArch": CaveArch(r.V2(), r.F(), r.C(), r.B(), r.I()); break;
+                case "Crystals": Crystals(r.V2(), r.I(), r.F()); break;
+                case "SkyIslet": SkyIslet(r.V3(), r.F(), r.I(), r.B()); break;
+                case "Balloon": Balloon(r.V3(), r.I()); break;
+                case "Ship": Ship(r.V3(), r.F(), r.I(), r.B()); break;
+                case "Garden": Garden(r.V2(), r.F(), r.I()); break;
+                case "Beehives": Beehives(r.V2(), r.I()); break;
+                case "WoodPile": WoodPile(r.V2(), r.F(), r.I()); break;
+                case "StoneCircle": StoneCircle(r.V2(), r.I()); break;
+                case "Campsite": Campsite(r.V2(), r.I()); break;
+                case "Chapel": Chapel(r.V2(), r.F()); break;
+                case "WizardTower": WizardTower(r.V2()); break;
+                case "Signpost": Signpost(r.V2(), r.F(), r.I()); break;
+                case "Rails": Rails(r.Line(), r.I(), r.I()); break;
+                case "ValleyStop": ValleyStop(r.Station(), r.V2(), r.C()); break;
+                case "Stairs": Stairs(r.V2(), r.V2()); break;
+                case "TramStop": TramStop(r.Station(), r.V2(), r.C()); break;
+                case "TramCarOn": TramCarOn(r.Line(), r.I(), r.F()); break;
+                case "Spring": Spring(r.V2(), r.I()); break;
+                case "BalloonTower": BalloonTower(r.V2(), r.B()); break;
+                case "PMarketStall": PMarketStall(r.V3(), r.F(), r.I()); break;
+                case "PStreetLamp": PStreetLamp(r.V3(), r.F()); break;
+                case "PParasol": PParasol(r.V3(), strings[r.I()]); break;
+                case "PWell": PWell(r.V3(), r.F()); break;
+                case "PFoxStatue": PFoxStatue(r.V3(), r.F(), r.B()); break;
+                case "ShipBob": ShipBob(r.V3(), r.F(), r.I(), r.B(), r.F(), r.F(), r.F()); break;
+                case "ShipDrift": ShipDrift(r.V2(), r.F(), r.F(), r.I(), r.B()); break;
+                case "BalloonShuttleOn": BalloonShuttleOn(r.VA(), r.I(), r.F()); break;
+                default: Debug.LogWarning("FoxLife: неизвестная постройка в карте: " + o.k); break;
+            }
+        }
+
+        // ---------- обёртки: городские мелочи из Props и движущиеся корабли и шары ----------
+
+        public void PMarketStall(Vector3 pos, float yaw, int seed) { if (Rec("PMarketStall", pos, yaw, seed)) return; Props.MarketStall(root, pos, yaw, seed); }
+        public void PStreetLamp(Vector3 pos, float yaw) { if (Rec("PStreetLamp", pos, yaw)) return; Props.StreetLamp(root, pos, yaw); }
+        public void PParasol(Vector3 pos, string color) { if (Rec("PParasol", pos, color)) return; Props.Parasol(root, pos, color); }
+        public void PWell(Vector3 pos, float yaw) { if (Rec("PWell", pos, yaw)) return; Props.Well(root, pos, yaw); }
+        public void PFoxStatue(Vector3 pos, float yaw, bool reading) { if (Rec("PFoxStatue", pos, yaw, reading)) return; Props.FoxStatue(root, pos, yaw, reading); }
+
+        /// <summary>Лодка у причала: покачивается на месте.</summary>
+        public void ShipBob(Vector3 pos, float yaw, int seed, bool big, float amp, float speed, float roll)
+        {
+            if (Rec("ShipBob", pos, yaw, seed, big, amp, speed, roll)) return;
+            var go = Ship(pos, yaw, seed, big);
+            if (go != null) go.AddComponent<Bob>().Set(amp, speed, roll, seed);
+        }
+
+        /// <summary>Парусник ходит по кругу в заливе.</summary>
+        public void ShipDrift(Vector2 c, float r, float speed, int seed, bool big)
+        {
+            if (Rec("ShipDrift", c, r, speed, seed, big)) return;
+            var go = Ship(V(c.x, -0.35f, c.y), 0, seed, big);
+            if (go == null) return;
+            var d = go.AddComponent<Drift>();
+            d.center = V(c.x, big ? -0.35f : -0.3f, c.y); d.radius = r; d.speed = speed; d.phase = Hs(seed, 1, 1) * 6.28f; d.bob = 0.12f; d.faceAlong = true;
+        }
+
+        /// <summary>Воздушный шар летает по кольцу причалов.</summary>
+        public void BalloonShuttleOn(Vector3[] docks, int seed, float phase)
+        {
+            if (Rec("BalloonShuttleOn", docks, seed, phase)) return;
+            var go = Balloon(docks[0], seed);
+            if (go == null) return;
+            var s = go.AddComponent<BalloonShuttle>(); s.docks = docks; s.phase = phase;
+        }
+
+        // ================= карта мира: запись плана и загрузка =================
+
+        const float NoYaw = -9999f;
+
+        /// <summary>План острова — в карту: места с записями сборок, дома, места графа, тропинки, улицы, мосты.</summary>
+        public static void BakeInto(WorldFile.WorldJson d, Landmarks l)
+        {
+            Ensure();
+            recStrings.Clear();
+            foreach (var s in sites)
+                d.sites.Add(new WorldFile.SiteRec { kind = s.kind, x = s.p.x, z = s.p.y, r = s.r, yaw = float.IsNaN(s.yaw) ? NoYaw : s.yaw, way = s.way, home = s.home, objs = Record(s, l) });
+            d.strings = new List<string>(recStrings);
+            foreach (var h in WorldGraph.Homes)
+                d.homes.Add(new WorldFile.HomeRec { x = h.p.x, z = h.p.y, dx = h.door.x, dz = h.door.y, yaw = h.yaw, r = h.r, kind = (int)h.kind, site = h.site });
+            foreach (var n in WorldGraph.Nodes) d.nodes.Add(new WorldFile.NodeRec { kind = (int)n.kind, name = n.name, x = n.p.x, z = n.p.y });
+            foreach (var ln in WorldGraph.Lanes) d.lanes.Add(new WorldFile.PathRec { name = ln.name, p = WorldFile.Flat(ln.p), stairs = ln.stairs.ToArray() });
+            foreach (var b in WorldGraph.Balloons) d.balloons.Add(new WorldFile.BalloonRec { from = b.from, to = b.to, ax = b.a.x, ay = b.a.y, az = b.a.z, bx = b.b.x, by = b.b.y, bz = b.b.z });
+            foreach (var r in WorldGraph.Rivers) d.rivers.Add(new WorldFile.RiverRec { name = r.name, source = r.source, mouth = r.mouth, p = WorldFile.Flat(r.p) });
+            foreach (var st in streets) d.streets.Add(new WorldFile.PathRec { p = WorldFile.Flat(st) });
+            foreach (var b in bridgeSpans) d.bridges.Add(new WorldFile.BridgeRec { cx = b.c.x, cz = b.c.y, dx = b.dir.x, dz = b.dir.y, len = b.len, width = b.width });
+            foreach (var kv in Spots) d.spots.Add(new WorldFile.SpotRec { name = kv.Key, x = kv.Value.x, z = kv.Value.y });
+            d.squareX = Square.x; d.squareZ = Square.y; d.tunnelYaw = TunnelYaw; d.doorsFixed = DoorsFixed;
+        }
+
+        /// <summary>План из карты (вместо генераторов плана).</summary>
+        static void LoadMap(WorldFile.WorldJson d)
+        {
+            var strings = d.strings;
+            foreach (var r in d.sites)
+            {
+                var objs = r.objs;
+                Action<Landmarks> build = null;
+                if (objs != null && objs.Count > 0) build = l => { foreach (var o in objs) l.Play(o, strings); };
+                Add(r.kind, new Vector2(r.x, r.z), r.r, build, r.yaw == NoYaw ? float.NaN : r.yaw);
+                var s = sites[sites.Count - 1]; s.way = r.way; s.home = r.home; sites[sites.Count - 1] = s;
+            }
+            foreach (var h in d.homes)
+                WorldGraph.Homes.Add(new WorldGraph.Home { p = new Vector2(h.x, h.z), door = new Vector2(h.dx, h.dz), yaw = h.yaw, r = h.r, kind = (HouseKind)h.kind, site = h.site });
+            foreach (var n in d.nodes) WorldGraph.Nodes.Add(new WorldGraph.Node { kind = (WorldGraph.NodeKind)n.kind, name = n.name, p = new Vector2(n.x, n.z) });
+            foreach (var ln in d.lanes) WorldGraph.Lanes.Add(new WorldGraph.Lane { name = ln.name, p = WorldFile.V2s(ln.p), stairs = new List<int>(ln.stairs ?? new int[0]) });
+            foreach (var b in d.balloons) WorldGraph.Balloons.Add(new WorldGraph.BalloonRoute { from = b.from, to = b.to, a = new Vector3(b.ax, b.ay, b.az), b = new Vector3(b.bx, b.by, b.bz) });
+            foreach (var r in d.rivers) WorldGraph.Rivers.Add(new WorldGraph.River { name = r.name, source = r.source, mouth = r.mouth, p = WorldFile.V2s(r.p) });
+            streets.Clear(); segA = segB = null;
+            foreach (var st in d.streets) streets.Add(WorldFile.V2s(st.p));
+            foreach (var b in d.bridges) bridgeSpans.Add((new Vector2(b.cx, b.cz), new Vector2(b.dx, b.dz), b.len, b.width));
+            Spots.Clear();
+            foreach (var sp in d.spots) Spots[sp.name] = new Vector2(sp.x, sp.z);
+            Square = new Vector2(d.squareX, d.squareZ); TunnelYaw = d.tunnelYaw; DoorsFixed = d.doorsFixed;
+        }
+    }
+}

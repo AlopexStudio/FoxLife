@@ -47,7 +47,8 @@ namespace FoxLife
             var list = new List<Waterway>();
             try
             {
-                foreach (var d in WayDefs)
+                if (WorldFile.Loaded) WorldFile.LoadWays(list); // русла — из карты мира
+                else foreach (var d in WayDefs)
                 {
                     var def = d;
                     var dst = def.dst;

@@ -53,7 +53,8 @@ namespace FoxLife
             var list = new List<Vector2[]>(); var ys = new List<float[]>(); var names = new List<string>();
             try
             {
-                foreach (var d in defs)
+                if (WorldFile.Loaded) WorldFile.LoadRoads(list, ys, names); // дороги — из карты мира
+                else foreach (var d in defs)
                 {
                     var via = (Vector2[])d.via.Clone();
                     for (int i = 0; i < via.Length; i++)

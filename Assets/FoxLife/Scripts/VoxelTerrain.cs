@@ -167,6 +167,21 @@ namespace FoxLife
             return p;
         }
 
+        /// <summary>Вид поверхности квадрата столбиков для карты мира (255 — долина: там считается на месте). Страницы потом выгружаются.</summary>
+        public void BakeSurf(int i0, int k0, int n, byte[] dst)
+        {
+            for (int pk = k0; pk < k0 + n; pk += Chunk)
+                for (int pi = i0; pi < i0 + n; pi += Chunk)
+                {
+                    bool had = pages.ContainsKey((pi / Chunk) * 1024 + pk / Chunk);
+                    var p = Filled(pi, pk);
+                    for (int kk = 0; kk < Chunk; kk++)
+                        for (int ii = 0; ii < Chunk; ii++)
+                            dst[(pi - i0 + ii) + (pk - k0 + kk) * n] = p.nearValley || pi + ii >= NX || pk + kk >= NZ ? (byte)255 : p.surf[ii + kk * Chunk];
+                    if (!had && !p.Edited) { pages.Remove((pi / Chunk) * 1024 + pk / Chunk); lastKey = -1; lastPage = null; }
+                }
+        }
+
         /// <summary>Страница задевает прямоугольник долины с запасом (там улицы, участки, ручей, переход к острову).</summary>
         static bool NearValleyRect(float x0, float z0, float span)
         {
@@ -311,7 +326,8 @@ namespace FoxLife
             int pi = PIdx(x, z);
             page.top[pi] = (short)t;
             Surf s = Surf.Grass;
-            if (!house && !page.nearValley)
+            if (!house && !page.nearValley && WorldFile.Loaded && WorldFile.SurfAt(x, z, out byte ms)) s = (Surf)ms; // вид земли — из карты мира
+            else if (!house && !page.nearValley)
             {
                 float tY0 = MinY + t * S;
                 float slope0 = Mathf.Abs(BaseH(x + 4, z) - BaseH(x - 4, z)) + Mathf.Abs(BaseH(x, z + 4) - BaseH(x, z - 4));

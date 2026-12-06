@@ -62,12 +62,14 @@ namespace FoxLife
                 var sp = sq + Dir(i * 60f + 25f + Hs(i, 3, 3) * 14f) * (9.5f + Hs(i, 4, 4) * 2f);
                 float yaw = FaceYaw((sq - sp).normalized) + 180f; int si = i;
                 if (OnWay(sp, 1.8f)) continue;
-                Add("MarketStall", sp, 1.8f, l => Props.MarketStall(l.root, V(sp.x, G(sp), sp.y), yaw, si));
+                Add("MarketStall", sp, 1.8f, l => l.PMarketStall(V(sp.x, G(sp), sp.y), yaw, si));
             }
             var tower = Nudge(sq + new Vector2(-4f, SquareR + 5.5f), 5f, 12, 12f);
-            Add("ClockTower", tower, 5.5f, l => l.ClockTower(tower, FaceYaw((sq - tower).normalized)), FaceYaw((sq - tower).normalized));
+            float towerYaw = Q90(FaceYaw((sq - tower).normalized));
+            Add("ClockTower", tower, 5.5f, l => l.ClockTower(tower, towerYaw), towerYaw);
             var hall = Nudge(sq + new Vector2(-(SquareR + 10f), -3f), 9f, 13, 15f);
-            Add("DomeHall", hall, 10f, l => l.DomeHall(hall, FaceYaw((sq - hall).normalized)), FaceYaw((sq - hall).normalized));
+            float hallYaw = Q90(FaceYaw((sq - hall).normalized));
+            Add("DomeHall", hall, 10f, l => l.DomeHall(hall, hallYaw), hallYaw);
             var bt = Nudge(sq + new Vector2(8f, -(SquareR + 11f)), 4f, 14, 15f);
             Add("BalloonTower", bt, 4f, l => l.BalloonTower(bt, false));
             Port("Хартбрук", bt);
@@ -168,7 +170,7 @@ namespace FoxLife
                     var lp = s[i] + new Vector2(t.y, -t.x) * 3.1f;
                     if (!Land(lp, 3f) || !DryOfRiver(lp, 2f) || Overlaps(lp, 0.8f)) continue;
                     float yaw = FaceYaw(-new Vector2(t.y, -t.x)); lamps++;
-                    Add("StreetLamp", lp, 0.8f, l => Props.StreetLamp(l.root, V(lp.x, G(lp), lp.y), yaw));
+                    Add("StreetLamp", lp, 0.8f, l => l.PStreetLamp(V(lp.x, G(lp), lp.y), yaw));
                 }
         }
 
@@ -187,6 +189,7 @@ namespace FoxLife
 
         public void BalloonTower(Vector2 p, bool withBalloon)
         {
+            if (Rec("BalloonTower", p, withBalloon)) return;
             float y0 = Ground(p, 6f, 6f, 0, out float low), found = y0 - low + 0.5f;
             var v = new Vox(V(-3.5f, -found - 0.5f, -3.5f), V(3.5f, 17f, 3.5f), 0.25f, 81);
             v.Box(V(-3f, -found, -3f), V(3f, 0.5f, 3f), Stone);
@@ -231,7 +234,7 @@ namespace FoxLife
                 // лодки у причала
                 var bpos = p + dir * (len - 5f) + perp * 3.6f; float byaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg; int bs = seed++;
                 bool big = k % 2 == 0;
-                Add("Ship", bpos, 0f, l => { var go = l.Ship(V(bpos.x, big ? -0.35f : -0.3f, bpos.y), byaw + (big ? 0 : 8f), bs, big); if (go != null) go.AddComponent<Bob>().Set(0.08f, 0.9f, big ? 0.8f : 2f, bs); });
+                Add("Ship", bpos, 0f, l => l.ShipBob(V(bpos.x, big ? -0.35f : -0.3f, bpos.y), byaw + (big ? 0 : 8f), bs, big, 0.08f, 0.9f, big ? 0.8f : 2f));
                 // склады и дома на набережной — лицом к морю
                 for (int j = -2; j <= 2; j++)
                 {
@@ -252,13 +255,7 @@ namespace FoxLife
 
         static void AddSailing(Vector2 c, float r, float speed, int seed, bool big)
         {
-            Add("Ship", c, 0f, l =>
-            {
-                var go = l.Ship(V(c.x, -0.35f, c.y), 0, seed, big);
-                if (go == null) return;
-                var d = go.AddComponent<Drift>();
-                d.center = V(c.x, big ? -0.35f : -0.3f, c.y); d.radius = r; d.speed = speed; d.phase = Hs(seed, 1, 1) * 6.28f; d.bob = 0.12f; d.faceAlong = true;
-            });
+            Add("Ship", c, 0f, l => l.ShipDrift(c, r, speed, seed, big));
         }
 
         // ================= мыс Маяка и деревня на сваях =================
@@ -301,7 +298,8 @@ namespace FoxLife
             var fc = Island.Settlements[1].c;
             var b = Nudge(fc + new Vector2(14f, 6f), 9f, 51, 25f);
             Spots["ферма"] = b;
-            Add("Barn", b, 10f, l => l.Barn(b, FaceYaw((fc - b).normalized)), FaceYaw((fc - b).normalized));
+            float barnYaw = Q90(FaceYaw((fc - b).normalized));
+            Add("Barn", b, 10f, l => l.Barn(b, barnYaw), barnYaw);
             Ring(fc, 5, 16f, 34f, 52, 4.5f, (p, yaw, sd) => AddHome(p, 4.5f, yaw, sd, HouseKind.Farm));
             for (int i = 0; i < 9; i++)
             {
@@ -320,7 +318,7 @@ namespace FoxLife
                     return G(q);
                 }, 300);
                 mills.Add(p);
-                float yaw = 30f + i * 50f;
+                float yaw = Q90(30f + i * 50f);
                 Add("Windmill", p, 7f, l => l.Windmill(p, yaw), yaw);
             }
         }
@@ -337,7 +335,7 @@ namespace FoxLife
             var gz = Best(s, 28f, 32, q => Land(q, 6f) && !Overlaps(q, 4f) && (q - s).magnitude > 14f ? G(q) : -9999f);
             Add("Gazebo", gz, 4f, l => l.Gazebo(gz, H("#D98B9C")));
             var mill = Best(Island.BlossomC, 140f, 33, q => Land(q, 12f) && !Overlaps(q, 7f) && (q - s).magnitude > 50f ? G(q) : -9999f, 300);
-            Add("Windmill", mill, 7f, l => l.Windmill(mill, 210f), 210f);
+            Add("Windmill", mill, 7f, l => l.Windmill(mill, 180f), 180f);
         }
 
         // ================= Морозные пики =================
@@ -360,7 +358,7 @@ namespace FoxLife
             Add("Ruins", r, 8f, l => l.Ruins(r, 7));
             Spots["руины"] = r;
             var bp = Island.LakeC + new Vector2(-18f, 26f);
-            Add("Ship", bp, 0f, l => { var go = l.Ship(V(bp.x, -0.3f, bp.y), 40f, 9, false); if (go != null) go.AddComponent<Bob>().Set(0.06f, 0.8f, 1.5f, 9); });
+            Add("Ship", bp, 0f, l => l.ShipBob(V(bp.x, -0.3f, bp.y), 40f, 9, false, 0.06f, 0.8f, 1.5f));
         }
 
         // ================= Старолесье: Корни =================
@@ -375,7 +373,7 @@ namespace FoxLife
             {
                 var p = c + Dir(i * 72f + Hs(seed, i, 1) * 20f) * (19f + Hs(seed, i, 2) * 7f);
                 if (!Land(p, 8f) || Overlaps(p, 7f) || OnWay(p, 7f) || !DryRing(p, 7f)) continue;
-                int sd = seed + i;
+                int sd = seed + i; p = Snap(p);
                 float y = Mathf.Round(G(p) * 4f) / 4f + 7.5f + Hs(sd, 1, 1) * 3f;
                 decks.Add(V(p.x, y, p.y));
                 Add("TreeHouse", p, 7f, l => l.TreeHouse(p, sd, out _));
@@ -403,8 +401,8 @@ namespace FoxLife
             {
                 var p = mc + Dir(Hs(seed, i, 1) * 360f) * (16f + Hs(seed, i, 2) * 75f);
                 if (!Ok(p, 5.5f) || Island.ZoneAt(p.x, p.y) != Zone.Mosslight || !DryRing(p, 5.5f)) continue;
-                int sd = seed + i; placed++;
-                float my = Hs(sd, 4, 4) * 360f;
+                int sd = seed + i; placed++; p = Snap(p);
+                float my = DoorYaw(p, 5.5f, Hs(sd, 4, 4) * 360f);
                 var box = new[] { my };
                 Add("MushroomHouse", p, 5.5f, l => l.MushroomHouse(p, sd, box[0]), my);
                 AddHomeNode(p, my, HouseKind.Cottage, p + new Vector2(-Mathf.Sin(my * Mathf.Deg2Rad), -Mathf.Cos(my * Mathf.Deg2Rad)) * 4f, 5.5f);
@@ -414,7 +412,7 @@ namespace FoxLife
             {
                 var p = mc + Dir(Hs(seed, i, 3) * 360f) * (12f + Hs(seed, i, 4) * 70f);
                 if (!Ok(p, 6f) || Island.ZoneAt(p.x, p.y) != Zone.Mosslight || !DryRing(p, 6f)) continue;
-                int sd = seed + 100 + i; placed++; float yaw = Hs(sd, 1, 1) * 360f;
+                int sd = seed + 100 + i; placed++; p = Snap(p); float yaw = DoorYaw(p, 6f, Hs(sd, 1, 1) * 360f);
                 Add("Burrow", p, 6f, l => l.Burrow(p, yaw, sd));
                 AddHomeNode(p, yaw, HouseKind.Cottage, p + new Vector2(-Mathf.Sin(yaw * Mathf.Deg2Rad), -Mathf.Cos(yaw * Mathf.Deg2Rad)) * 6.8f, 6f);
             }
@@ -481,7 +479,7 @@ namespace FoxLife
                 var p = shore - dir * (3f + Hs(seed, j, 4) * 3f) + perp * ((Hs(seed, j, 5) - 0.5f) * 70f);
                 if (G(p) < 0.1f || Overlaps(p, 1.5f)) continue;
                 string col = cols[j % cols.Length];
-                Add("Parasol", p, 1.5f, l => Props.Parasol(l.root, V(p.x, G(p), p.y), col));
+                Add("Parasol", p, 1.5f, l => l.PParasol(V(p.x, G(p), p.y), col));
             }
             var pp = shore - dir * 2f;
             Spots["пляж"] = shore;

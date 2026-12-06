@@ -110,6 +110,24 @@ namespace FoxLife
             var list = new List<TramLine>();
             try
             {
+                if (WorldFile.Loaded) list.AddRange(WorldFile.LoadTrams()); // линии — из карты мира
+                else MakeLines(list);
+            }
+            catch (System.Exception e) { Debug.LogWarning("WorldGraph rails: " + e); }
+            trams = list;
+            railGrid = new SegGrid(14f);
+            foreach (var t in trams)
+                for (int i = 0; i + 1 < t.pts.Length; i++)
+                {
+                    var a = t.pts[i]; var b = t.pts[i + 1];
+                    railGrid.Add(new Vector2(a.x, a.z), new Vector2(b.x, b.z), a.y, b.y, 0, 0, Mathf.Min(t.mode[i], t.mode[i + 1])); // кусок у входа в тоннель — ещё выемка
+                }
+            railsBuilding = false;
+        }
+
+        static void MakeLines(List<TramLine> list)
+        {
+            {
                 var S = Island.Settlements;
                 // мимо Лисьей Долины (не по жилым улицам): остановка у восточного выезда, к ней от долины — дорога
                 list.Add(MakeLine("Красная линия", new Color(0.79f, 0.29f, 0.25f), new[]
@@ -124,16 +142,6 @@ namespace FoxLife
                 list.Add(MakeLine("Синяя линия", new Color(0.24f, 0.5f, 0.65f), new[] { Find(M(0.565f, 0.55f), S[4].c) }, // остановки — по пути, без крюков
                     ("Хартбрук-Восточная", M(0.565f, 0.55f)), ("Мшистый лес", M(0.70f, 0.49f)), ("Деревня на Сваях", S[4].c)));
             }
-            catch (System.Exception e) { Debug.LogWarning("WorldGraph rails: " + e); }
-            trams = list;
-            railGrid = new SegGrid(14f);
-            foreach (var t in trams)
-                for (int i = 0; i + 1 < t.pts.Length; i++)
-                {
-                    var a = t.pts[i]; var b = t.pts[i + 1];
-                    railGrid.Add(new Vector2(a.x, a.z), new Vector2(b.x, b.z), a.y, b.y, 0, 0, Mathf.Min(t.mode[i], t.mode[i + 1])); // кусок у входа в тоннель — ещё выемка
-                }
-            railsBuilding = false;
         }
 
         static TramLine MakeLine(string name, Color col, Leg[] legs, params (string name, Vector2 near)[] stops)

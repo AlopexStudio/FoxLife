@@ -72,6 +72,7 @@ namespace FoxLife
 
         public void House(Vector2 p, float yaw, int seed, HouseKind kind)
         {
+            if (Rec("House", p, yaw, seed, kind)) return;
             float w, d; int floors;
             switch (kind)
             {
@@ -200,6 +201,7 @@ namespace FoxLife
 
         public void ClockTower(Vector2 p, float yaw)
         {
+            if (Rec("ClockTower", p, yaw)) return;
             float y0 = Ground(p, 7f, 7f, yaw, out float low), found = y0 - low + 1f;
             var v = new Vox(V(-4.5f, -found - 0.5f, -4.5f), V(4.5f, 38f, 4.5f), 0.25f, 77);
             v.Box(V(-3.5f, -found, -3.5f), V(3.5f, 1f, 3.5f), StoneDark);
@@ -259,6 +261,7 @@ namespace FoxLife
 
         public void DomeHall(Vector2 p, float yaw)
         {
+            if (Rec("DomeHall", p, yaw)) return;
             const float w = 15f, d = 11f;
             float y0 = Ground(p, w + 3f, d + 4f, yaw, out float low), found = y0 - low + 1f;
             var v = new Vox(V(-w / 2 - 1f, -found - 0.5f, -d / 2 - 4f), V(w / 2 + 1f, 21f, d / 2 + 1f), 0.25f, 91);
@@ -297,6 +300,7 @@ namespace FoxLife
 
         public void Fountain(Vector2 p)
         {
+            if (Rec("Fountain", p)) return;
             float y0 = Mathf.Round(G(p) * 4f) / 4f;
             var v = new Vox(V(-4f, -1f, -4f), V(4f, 5f, 4f), 0.25f, 5);
             v.Cyl(V(0, -0.75f, 0), 3.4f, 1.5f, Stone);
@@ -319,6 +323,7 @@ namespace FoxLife
 
         public void Bridge(Vector2 p, float yaw, float length, float width)
         {
+            if (Rec("Bridge", p, yaw, length, width)) return;
             float bank = Mathf.Max(1.2f, Mathf.Round(Mathf.Max(G(p + Dir(yaw) * length * 0.5f), G(p - Dir(yaw) * length * 0.5f)) * 4f) / 4f);
             float L = length * 0.5f;
             var v = new Vox(V(-width / 2 - 0.5f, -bank - 2.5f, -L - 1f), V(width / 2 + 0.5f, 4f, L + 1f), 0.25f, 3);
@@ -345,6 +350,7 @@ namespace FoxLife
         /// <summary>Причал от берега p в сторону dir: настил на сваях, тумбы.</summary>
         public void Pier(Vector2 p, Vector2 dir, float length, float width, bool pavilion)
         {
+            if (Rec("Pier", p, dir, length, width, pavilion)) return;
             float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
             const float deckY = 0.75f;
             var v = new Vox(V(-width / 2 - 4f, -3f, -2f), V(width / 2 + 4f, 7f, length + 5f), 0.25f, 17);
@@ -369,6 +375,7 @@ namespace FoxLife
 
         public void Lighthouse(Vector2 p)
         {
+            if (Rec("Lighthouse", p)) return;
             float y0 = Ground(p, 6f, 6f, 0, out float low), found = y0 - low + 1f;
             var red = H("#C94A3F");
             var v = new Vox(V(-4.5f, -found - 0.5f, -4.5f), V(4.5f, 30f, 4.5f), 0.25f, 23);
@@ -409,6 +416,7 @@ namespace FoxLife
 
         public void Barn(Vector2 p, float yaw)
         {
+            if (Rec("Barn", p, yaw)) return;
             const float w = 12f, d = 8f;
             float y0 = Ground(p, w, d, yaw, out float low), found = y0 - low + 0.8f;
             var red = H("#B5473A");
@@ -451,6 +459,7 @@ namespace FoxLife
 
         public void HayBales(Vector2 p, int seed)
         {
+            if (Rec("HayBales", p, seed)) return;
             var v = new Vox(V(-5f, -1f, -5f), V(5f, 3f, 5f), 0.25f, seed);
             int n = 3 + (int)(Hs(seed, 1, 2) * 4);
             for (int i = 0; i < n; i++)
@@ -466,6 +475,7 @@ namespace FoxLife
 
         public void Windmill(Vector2 p, float yaw)
         {
+            if (Rec("Windmill", p, yaw)) return;
             float y0 = Ground(p, 7f, 7f, yaw, out _);
             var st = Props.Windmill(root, V(p.x, y0 - 0.3f, p.y), yaw);
             st.transform.localScale = Vector3.one * 1.35f;
@@ -475,6 +485,7 @@ namespace FoxLife
 
         public void GiantBlossom(Vector2 p, int seed)
         {
+            if (Rec("GiantBlossom", p, seed)) return;
             float y0 = Mathf.Round(G(p) * 4f) / 4f;
             var v = new Vox(V(-13f, -2f, -13f), V(13f, 22f, 13f), 0.5f, seed);
             var bark = H("#6E4B2E");
@@ -494,6 +505,7 @@ namespace FoxLife
 
         public void Gazebo(Vector2 p, Color roof)
         {
+            if (Rec("Gazebo", p, roof)) return;
             float y0 = Ground(p, 6f, 6f, 0, out float low), found = y0 - low + 0.6f;
             var v = new Vox(V(-3.5f, -found - 0.5f, -3.5f), V(3.5f, 6.5f, 3.5f), 0.25f, 61);
             v.Cyl(V(0, -found, 0), 3f, found + 0.5f, Stone);
@@ -509,6 +521,7 @@ namespace FoxLife
 
         public void HotSpring(Vector2 p, int seed)
         {
+            if (Rec("HotSpring", p, seed)) return;
             float y0 = Ground(p, 7f, 7f, 0, out float low), found = y0 - low + 0.5f;
             var v = new Vox(V(-4.5f, -found - 0.5f, -4.5f), V(4.5f, 1.5f, 4.5f), 0.25f, seed);
             float r = 2.6f + Hs(seed, 1, 1) * 1.2f;
@@ -542,6 +555,7 @@ namespace FoxLife
 
         public void Observatory(Vector2 p)
         {
+            if (Rec("Observatory", p)) return;
             float y0 = Ground(p, 9f, 9f, 0, out float low), found = y0 - low + 2f;
             var v = new Vox(V(-5.5f, -found - 0.5f, -5.5f), V(5.5f, 14f, 5.5f), 0.25f, 71);
             v.Cyl(V(0, -found, 0), 4.6f, found + 4f, q => ((Mathf.FloorToInt(q.y * 2f) + Mathf.FloorToInt((q.x + q.z) * 1.3f)) & 1) == 0 ? Stone : StoneDark, 4.2f);
@@ -557,6 +571,7 @@ namespace FoxLife
 
         public void Ruins(Vector2 p, int seed)
         {
+            if (Rec("Ruins", p, seed)) return;
             float y0 = Mathf.Round(G(p) * 4f) / 4f;
             var moss = H("#8FB07A");
             var v = new Vox(V(-9f, -1.5f, -9f), V(9f, 9f, 9f), 0.25f, seed);
@@ -587,6 +602,7 @@ namespace FoxLife
 
         public void TreeHouse(Vector2 p, int seed, out Vector3 deck)
         {
+            if (Rec("TreeHouse", p, seed)) { deck = default; return; }
             float y0 = Mathf.Round(G(p) * 4f) / 4f;
             float platY = 7.5f + Hs(seed, 1, 1) * 3f;
             deck = V(p.x, y0 + platY, p.y);
@@ -624,6 +640,7 @@ namespace FoxLife
         /// <summary>Висячий мостик между двумя платформами: доски по провисающей дуге и канаты.</summary>
         public void RopeBridge(Vector3 a, Vector3 b)
         {
+            if (Rec("RopeBridge", a, b)) return;
             var d = b - a; var flat = new Vector2(d.x, d.z);
             float len = flat.magnitude;
             if (len < 1f) return;
@@ -644,6 +661,7 @@ namespace FoxLife
 
         public void MushroomHouse(Vector2 p, int seed, float yaw)
         {
+            if (Rec("MushroomHouse", p, seed, yaw)) return;
             float y0 = Mathf.Round(G(p) * 4f) / 4f;
             var cap = Pick(new[] { H("#9C6FE0"), H("#5FD3C4"), H("#D9534F"), H("#B98BE0") }, seed, 1);
             float sh = 3.5f + Hs(seed, 2, 2) * 2f, cr = 3.6f + Hs(seed, 3, 3) * 1.4f;
@@ -668,6 +686,7 @@ namespace FoxLife
 
         public void Burrow(Vector2 p, float yaw, int seed)
         {
+            if (Rec("Burrow", p, yaw, seed)) return;
             float y0 = Mathf.Round(G(p) * 4f) / 4f;
             var v = new Vox(V(-6f, -2f, -6.5f), V(6f, 4.5f, 6f), 0.25f, seed);
             v.Ball(V(0, -0.5f, 0.5f), new Vector3(5.2f, 3.8f, 4.8f), q => q.y < -2f ? null : (Color?)(Hs(Mathf.FloorToInt(q.x * 2), Mathf.FloorToInt(q.y * 2), Mathf.FloorToInt(q.z * 2)) < 0.12f ? H("#B98BE0") : Hs(Mathf.FloorToInt(q.x), 1, Mathf.FloorToInt(q.z)) < 0.5f ? H("#6F9C7E") : H("#5F8C78")));
@@ -689,6 +708,7 @@ namespace FoxLife
         /// <summary>Каменная арка в склоне: вход на подземный рынок или в пещеру кристаллов (внутри — свечение).</summary>
         public void CaveArch(Vector2 p, float yaw, Color glow, bool market, int seed)
         {
+            if (Rec("CaveArch", p, yaw, glow, market, seed)) return;
             float y0 = Ground(p, 8f, 6f, yaw, out float low);
             y0 = Mathf.Round((y0 + low) * 0.5f * 4f) / 4f;
             var v = new Vox(V(-9f, -3f, -6f), V(9f, 9f, 9.5f), 0.25f, seed);
@@ -729,6 +749,7 @@ namespace FoxLife
 
         public void Crystals(Vector2 p, int seed, float size)
         {
+            if (Rec("Crystals", p, seed, size)) return;
             float y0 = Mathf.Round(G(p) * 4f) / 4f;
             var palette = new[] { H("#8FE3F0"), H("#B48CF0"), H("#F5A3D6"), H("#A8F0D8") };
             var baseC = Pick(palette, seed, 1);
@@ -761,6 +782,7 @@ namespace FoxLife
 
         public void SkyIslet(Vector3 c, float r, int seed, bool house)
         {
+            if (Rec("SkyIslet", c, r, seed, house)) return;
             float depth = r * 1.3f;
             var v = new Vox(V(-r - 2f, -depth - 1f, -r - 2f), V(r + 2f, 16f, r + 2f), 0.5f, seed);
             Func<Vector3, float> rad = q => r * (0.85f + (Mathf.PerlinNoise(Mathf.Atan2(q.x, q.z) * 1.3f + seed, 0.5f) - 0.5f) * 0.5f);
@@ -811,6 +833,7 @@ namespace FoxLife
 
         public GameObject Balloon(Vector3 pos, int seed)
         {
+            if (Rec("Balloon", pos, seed)) return null;
             var palette = new[] { H("#E8504A"), H("#F6D365"), H("#5FB3C9"), H("#F27C9B"), H("#7FC97F"), H("#B98BE0"), White };
             var a = Pick(palette, seed, 1); var b = Pick(palette, seed + 3, 2);
             if (a == b) b = White;
@@ -828,6 +851,7 @@ namespace FoxLife
 
         public GameObject Ship(Vector3 pos, float yaw, int seed, bool big)
         {
+            if (Rec("Ship", pos, yaw, seed, big)) return null;
             float L = big ? 14f : 6f, Wd = big ? 4.4f : 2.2f;
             var hull = H("#7A5236"); var stripe = Pick(new[] { H("#C94A3F"), H("#3D6FA3"), H("#E0B04E"), White }, seed, 1);
             var v = new Vox(V(-Wd, -1.5f, -L / 2 - 1.5f), V(Wd, big ? 14f : 7f, L / 2 + 2.5f), 0.25f, seed);
