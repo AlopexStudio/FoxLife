@@ -23,7 +23,7 @@ namespace FoxLife
     {
         public enum NodeKind { Town, Village, Hamlet, Landmark, Station, BalloonPort, Spring, Mouth }
         public class Node { public NodeKind kind; public string name; public Vector2 p; }
-        public class Home { public Vector2 p, door; public float yaw; public Landmarks.HouseKind kind; }
+        public class Home { public Vector2 p, door; public float yaw, r; public Landmarks.HouseKind kind; public int site = -1; public float[] yawBox; }
         public class Lane { public string name; public Vector2[] p; public List<int> stairs = new List<int>(); }
         public class Station { public string name; public float s; public Vector3 pos; public Vector2 dir; }
         public class TramLine
@@ -396,6 +396,7 @@ namespace FoxLife
         {
             Nodes.Clear(); Homes.Clear(); Lanes.Clear(); Balloons.Clear(); Rivers.Clear();
             laneGrid = null;
+            WorldPlan.Clear();
         }
 
         /// <summary>Реки и ручьи острова и долины — от родника до устья.</summary>
@@ -444,12 +445,12 @@ namespace FoxLife
                 float worst = 0; int blocked = 0; Vector2 bp = Vector2.zero, wp = Vector2.zero;
                 for (int i = 0; i + 3 < r.Length; i++)
                 {
-                    float gr = Mathf.Abs(ry[i + 3] - ry[i]) / Mathf.Max(1f, (r[i + 3] - r[i]).magnitude);
+                    float gr = Mathf.Abs(ry[i + 3] - ry[i]) / Mathf.Max(1f, (r[i + 1] - r[i]).magnitude + (r[i + 2] - r[i + 1]).magnitude + (r[i + 3] - r[i + 2]).magnitude); // по длине пути, а не напрямую (на поворотах)
                     if (gr > worst) { worst = gr; wp = r[i]; }
                 }
                 string what = "";
                 foreach (var q in r) if (Landmarks.BlockClearance(q.x, q.y) < -0.3f) { blocked++; bp = q; what = Landmarks.BlockName(q.x, q.y); }
-                if (worst > 0.2f) res.Add($"дорога «{Island.RoadNames[ri]}» слишком крутая: {worst * 100f:0} % в {wp.x:0},{wp.y:0}");
+                if (worst > 0.18f) res.Add($"дорога «{Island.RoadNames[ri]}» слишком крутая: {worst * 100f:0} % в {wp.x:0},{wp.y:0}");
                 if (blocked > 0) res.Add($"дорогу «{Island.RoadNames[ri]}» закрывает постройка ({blocked} точек, например {bp.x:0},{bp.y:0}: {what})");
             }
             int lanesBlocked = 0;
@@ -465,9 +466,13 @@ namespace FoxLife
             if (lanesBlocked > 0) res.Add($"тропинок через постройки: {lanesBlocked}:{lb}");
             foreach (var t in Trams)
             {
-                int blocked = 0;
-                for (int i = 0; i < t.pts.Length; i += 2) if (t.mode[i] != 2 && Landmarks.BlockClearance(t.pts[i].x, t.pts[i].z) < -0.3f) blocked++;
-                if (blocked > 0) res.Add($"{t.name}: пути закрыты постройками в {blocked} точках");
+                int blocked = 0; string what = ""; Vector3 bp = Vector3.zero;
+                for (int i = 0; i < t.pts.Length; i += 2)
+                    if (t.mode[i] != 2 && Landmarks.BlockClearance(t.pts[i].x, t.pts[i].z) < -0.3f && !Landmarks.BlockName(t.pts[i].x, t.pts[i].z).StartsWith("Platform"))
+                    {
+                        if (blocked++ == 0) { bp = t.pts[i]; what = Landmarks.BlockName(t.pts[i].x, t.pts[i].z); }
+                    }
+                if (blocked > 0) res.Add($"{t.name}: пути закрыты постройками в {blocked} точках, например {bp.x:0},{bp.z:0}: {what}");
             }
             // дома без пути к двери
             int lost = 0;
@@ -521,7 +526,7 @@ namespace FoxLife
             {
                 var r = Island.Roads[ri]; var ry = Island.RoadHeights[ri]; float len = 0, worst = 0;
                 for (int i = 0; i + 1 < r.Length; i++) len += (r[i + 1] - r[i]).magnitude;
-                for (int i = 0; i + 3 < r.Length; i++) worst = Mathf.Max(worst, Mathf.Abs(ry[i + 3] - ry[i]) / Mathf.Max(1f, (r[i + 3] - r[i]).magnitude));
+                for (int i = 0; i + 3 < r.Length; i++) worst = Mathf.Max(worst, Mathf.Abs(ry[i + 3] - ry[i]) / Mathf.Max(1f, (r[i + 1] - r[i]).magnitude + (r[i + 2] - r[i + 1]).magnitude + (r[i + 3] - r[i + 2]).magnitude));
                 sb.AppendLine($"Дорога «{Island.RoadNames[ri]}»: {len:0} м, уклон до {worst * 100f:0} %");
             }
             sb.AppendLine($"Пути проложены за {Routes.BuildMs:0} мс (высоты {Routes.NatMs:0} мс), тропинки {Landmarks.LanesMs:0} мс");
@@ -601,7 +606,7 @@ namespace FoxLife
             Object.Destroy(tex);
         }
 
-        static Color ZoneColor(Zone z)
+        public static Color ZoneColor(Zone z)
         {
             switch (z)
             {

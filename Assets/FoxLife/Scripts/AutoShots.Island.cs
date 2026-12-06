@@ -6,7 +6,20 @@ namespace FoxLife
     /// <summary>Облёт острова: вид сверху и зоны («-foxisland папка» — только он, около минуты).</summary>
     public partial class AutoShots
     {
-        bool islandOnly, worldQuick;
+        bool islandOnly, worldQuick, mapOnly;
+
+        /// <summary>«-foxmap папка»: карта острова из плана (<see cref="WorldMap"/>) — без облёта, сразу после загрузки меню.</summary>
+        IEnumerator MapOnly()
+        {
+            var g = Game.I;
+            while (g == null || g.loading) { yield return null; g = Game.I; }
+            yield return null;
+            var t0 = Time.realtimeSinceStartup;
+            try { WorldMap.Run(dir, s => log.WriteLine(s)); }
+            catch (System.Exception e) { log.WriteLine("КАРТА ошибка " + e); }
+            log.WriteLine($"КАРТА готова за {Time.realtimeSinceStartup - t0:0.0} с");
+            Application.Quit();
+        }
 
         IEnumerator IslandOnly()
         {
@@ -104,7 +117,7 @@ namespace FoxLife
                     var desc = WorldGraph.Describe();
                     System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "worldgraph.txt"), desc);
                     foreach (var l in desc.Split((char)10)) if (l.Trim().Length > 0) log.WriteLine("ГРАФ " + l.Trim());
-                    foreach (var l in WorldGraph.Check()) log.WriteLine("ГРАФ проблема: " + l);
+                    foreach (var p in WorldPlan.Check()) log.WriteLine($"ГРАФ проблема: {p.id}. [{(p.sev >= 2 ? "!!" : "!")}] {p.kind}: {p.text}");
                     log.WriteLine($"ГРАФ картинка за {(Time.realtimeSinceStartup - t0g):0.0} с");
                     for (float d = 0; d < Town.Creek.Length; d += 8f)
                     {

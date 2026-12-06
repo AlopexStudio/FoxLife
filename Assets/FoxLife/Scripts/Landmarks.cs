@@ -19,8 +19,16 @@ namespace FoxLife
         Transform root;
         public static int BuiltCount, PlannedCount;
 
-        struct Site { public Vector2 p; public float r; public Action<Landmarks> build; public bool way; }
+        /// <summary>
+        /// Место плана: что за постройка (<c>kind</c> — имя сборки), где, радиус, поворот (если известен), стоит ли на пути.
+        /// Из этого списка собирается и игра (<see cref="BuildAll"/>), и карта острова (<see cref="WorldPlan"/>, <c>-foxmap</c>).
+        /// </summary>
+        public struct Site { public string kind; public Vector2 p; public float r; public float yaw; public Action<Landmarks> build; public bool way; public int home; }
         static List<Site> sites;
+        /// <summary>Мосты плана: середина, направление, длина, ширина (для карты и проверки «дорога через воду»).</summary>
+        public static readonly List<(Vector2 c, Vector2 dir, float len, float width)> bridgeSpans = new List<(Vector2, Vector2, float, float)>();
+        /// <summary>Весь план острова (только чтение).</summary>
+        public static IReadOnlyList<Site> Sites { get { Ensure(); return sites; } }
         static Dictionary<long, List<int>> cells;
 
         static float G(float x, float z) => Town.Height(x, z);
@@ -38,6 +46,7 @@ namespace FoxLife
         {
             if (sites != null) return;
             sites = new List<Site>();
+            bridgeSpans.Clear();
             cells = new Dictionary<long, List<int>>();
             WorldGraph.Clear();
             try { MakePlan(); }
@@ -57,9 +66,26 @@ namespace FoxLife
         static void AddHome(Vector2 p, float r, float yaw, int seed, HouseKind kind)
         {
             if (kind != HouseKind.Stilt && Slope(p) > 2.2f) return; // на круче дом стоял бы на высоком постаменте
-            Add(p, r, l => l.House(p, yaw, seed, kind));
+            if (kind != HouseKind.Stilt && kind != HouseKind.Beach)
+            {
+                // дверь — к ближайшему пути: если дорога или улица за спиной дома, а не перед дверью, — разворачиваем
+                var f = new Vector2(-Mathf.Sin(yaw * Mathf.Deg2Rad), -Mathf.Cos(yaw * Mathf.Deg2Rad)) * (r * 0.75f + 3f);
+                float pf = WorldGraph.PathDist(p.x + f.x, p.y + f.y), pb = WorldGraph.PathDist(p.x - f.x, p.y - f.y);
+                if (pb < 16f && pb + 2f < pf) yaw += 180f;
+            }
+            if (kind != HouseKind.Stilt && Island.RoadDist(p.x, p.y) < r * 0.72f + 3.2f) return; // стена дома у самой проезжей части
+            var box = new[] { yaw }; // поворот можно поправить после прокладки тропинок (FixDoors)
+            Add("House", p, r, l => l.House(p, box[0], seed, kind), yaw);
             var face = new Vector2(-Mathf.Sin(yaw * Mathf.Deg2Rad), -Mathf.Cos(yaw * Mathf.Deg2Rad));
-            WorldGraph.Homes.Add(new WorldGraph.Home { p = p, yaw = yaw, kind = kind, door = p + face * (r * 0.75f + 1.2f) });
+            AddHomeNode(p, yaw, kind, p + face * (r * 0.75f + 1.2f), r);
+            WorldGraph.Homes[WorldGraph.Homes.Count - 1].yawBox = box;
+        }
+
+        /// <summary>Жилой дом в графе мира — привязан к последнему месту плана.</summary>
+        static void AddHomeNode(Vector2 p, float yaw, HouseKind kind, Vector2 door, float r)
+        {
+            WorldGraph.Homes.Add(new WorldGraph.Home { p = p, yaw = yaw, kind = kind, door = door, r = r, site = sites.Count - 1 });
+            var s = sites[sites.Count - 1]; s.home = WorldGraph.Homes.Count - 1; if (float.IsNaN(s.yaw)) s.yaw = yaw; sites[sites.Count - 1] = s;
         }
 
         static HashSet<long> hamletCells;
@@ -85,9 +111,9 @@ namespace FoxLife
         static long Key(int cx, int cz) => ((long)cx << 32) ^ (uint)cz;
 
         /// <summary>Постройка, которая сама стоит на пути (мост, перрон, ступеньки): проверка «путь закрыт» её не считает.</summary>
-        static void AddWay(Vector2 p, float r, Action<Landmarks> build)
+        static void AddWay(string kind, Vector2 p, float r, Action<Landmarks> build, float yaw = float.NaN)
         {
-            Add(p, r, build);
+            Add(kind, p, r, build, yaw);
             var s = sites[sites.Count - 1]; s.way = true; sites[sites.Count - 1] = s;
         }
 
@@ -113,15 +139,15 @@ namespace FoxLife
             {
                 var s = sites[i];
                 if (s.way || s.r <= 0.01f || new Vector2(x - s.p.x, z - s.p.y).magnitude - s.r > -0.3f) continue;
-                return (s.build != null ? s.build.Method.Name : "?") + $" r={s.r:0.0} в {s.p.x:0},{s.p.y:0}";
+                return s.kind + $" r={s.r:0.0} в {s.p.x:0},{s.p.y:0}";
             }
             return "";
         }
 
-        static void Add(Vector2 p, float r, Action<Landmarks> build)
+        static void Add(string kind, Vector2 p, float r, Action<Landmarks> build, float yaw = float.NaN)
         {
             int idx = sites.Count;
-            sites.Add(new Site { p = p, r = r, build = build });
+            sites.Add(new Site { kind = kind, p = p, r = r, build = build, yaw = yaw, home = -1 });
             int c0x = Mathf.FloorToInt((p.x - r) / 32f), c1x = Mathf.FloorToInt((p.x + r) / 32f);
             int c0z = Mathf.FloorToInt((p.y - r) / 32f), c1z = Mathf.FloorToInt((p.y + r) / 32f);
             for (int i = c0x; i <= c1x; i++)
@@ -164,6 +190,8 @@ namespace FoxLife
         // ---------- улицы и площадь столицы ----------
 
         static readonly List<Vector2[]> streets = new List<Vector2[]>();
+        /// <summary>Улицы столицы (для карты).</summary>
+        public static IReadOnlyList<Vector2[]> Streets { get { Ensure(); return streets; } }
         public static Vector2 Square;
         /// <summary>Главные ориентиры (для облёта в автотесте): имя → место.</summary>
         public static readonly Dictionary<string, Vector2> Spots = new Dictionary<string, Vector2>();
@@ -201,6 +229,55 @@ namespace FoxLife
         static Vector2[] segA, segB;
 
         static bool Land(Vector2 p, float margin = 6f) => Island.CoastDist(p.x, p.y) > margin && G(p) > 0.4f && Island.LakeDist(p.x, p.y) > 1.1f;
+        /// <summary>
+        /// Двери — к путям: когда все тропинки проложены, дом, у которого путь за спиной ближе, чем перед дверью,
+        /// разворачивается (если с той стороны сухо и свободно). Свои тропинки у таких домов не прокладывались (путь был рядом).
+        /// </summary>
+        static void FixDoors()
+        {
+            foreach (var h in WorldGraph.Homes)
+            {
+                if (h.yawBox == null || h.kind == HouseKind.Stilt || h.kind == HouseKind.Beach) continue;
+                var f = h.door - h.p;
+                var back = h.p - f;
+                float pf = WorldGraph.PathDist(h.door.x, h.door.y), pb = WorldGraph.PathDist(back.x, back.y);
+                if (pf >= 14f || pb + 2f >= pf || WorldPlan.Wet(back.x, back.y, 0.3f) || Mathf.Abs(G(back) - G(h.p)) > 2f) continue;
+                bool blocked = false;
+                if (cells.TryGetValue(Key(Mathf.FloorToInt(back.x / 32f), Mathf.FloorToInt(back.y / 32f)), out var l))
+                    foreach (int i in l) if (i != h.site && !sites[i].way && sites[i].r > 0.01f && (back - sites[i].p).magnitude < sites[i].r - 0.3f) blocked = true;
+                if (blocked) continue;
+                h.yaw += 180f; h.yawBox[0] = h.yaw; h.door = back;
+                var s = sites[h.site]; s.yaw = h.yaw; sites[h.site] = s;
+                DoorsFixed++;
+            }
+        }
+        public static int DoorsFixed;
+
+        /// <summary>Под постройкой нет воды (центр и кольцо на 0,7 радиуса).</summary>
+        static bool DryRing(Vector2 p, float r)
+        {
+            if (WorldPlan.Wet(p.x, p.y, 0.5f)) return false;
+            for (int a = 0; a < 8; a++)
+            {
+                var q = p + new Vector2(Mathf.Sin(a * 45f * Mathf.Deg2Rad), Mathf.Cos(a * 45f * Mathf.Deg2Rad)) * r * 0.7f;
+                if (WorldPlan.Wet(q.x, q.y, 0.5f)) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Ближайшая к p сухая точка (для конца тропинки к роднику, причалу и т. п.).</summary>
+        static Vector2 DryNear(Vector2 p)
+        {
+            if (!WorldPlan.Wet(p.x, p.y, 0.8f)) return p;
+            for (float d = 2f; d <= 14f; d += 1.5f)
+                for (int a = 0; a < 12; a++)
+                {
+                    var q = p + new Vector2(Mathf.Sin(a * 30f * Mathf.Deg2Rad), Mathf.Cos(a * 30f * Mathf.Deg2Rad)) * d;
+                    if (!WorldPlan.Wet(q.x, q.y, 0.8f)) return q;
+                }
+            return p;
+        }
+
         static bool DryOfRiver(Vector2 p, float extra) => Island.RiverDist(p.x, p.y) > Island.RiverHalf(p.y) + extra && Island.StreamDist(p.x, p.y) > 4f + extra;
 
         /// <summary>Лучшая точка вокруг center (детерминированный перебор).</summary>

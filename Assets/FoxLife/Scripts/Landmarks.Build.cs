@@ -642,7 +642,7 @@ namespace FoxLife
 
         // ---------- Мшистый лес: грибные дома, норы, вход на подземный рынок ----------
 
-        public void MushroomHouse(Vector2 p, int seed)
+        public void MushroomHouse(Vector2 p, int seed, float yaw)
         {
             float y0 = Mathf.Round(G(p) * 4f) / 4f;
             var cap = Pick(new[] { H("#9C6FE0"), H("#5FD3C4"), H("#D9534F"), H("#B98BE0") }, seed, 1);
@@ -663,7 +663,7 @@ namespace FoxLife
             // фонарь у двери
             v.Box(V(1.3f, 0, -2.8f), V(1.5f, 2.2f, -2.6f), H("#3E4A45"));
             v.Ball(V(1.4f, 2.4f, -2.7f), 0.3f, Lamp);
-            Mesh(v, "Грибной дом", V(p.x, y0, p.y), Hs(seed, 4, 4) * 360f);
+            Mesh(v, "Грибной дом", V(p.x, y0, p.y), yaw);
         }
 
         public void Burrow(Vector2 p, float yaw, int seed)

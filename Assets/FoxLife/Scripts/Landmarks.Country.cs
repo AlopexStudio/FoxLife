@@ -42,17 +42,17 @@ namespace FoxLife
                 }
             // особые места
             var circle = Best(Island.M(0.30f, 0.20f), 140f, 5101, q => (Island.ZoneAt(q.x, q.y) == Zone.Meadow || Island.ZoneAt(q.x, q.y) == Zone.Blossom || Island.ZoneAt(q.x, q.y) == Zone.Birchwood) && Ok(q, 9f) ? G(q) : -9999f);
-            Add(circle, 10f, l => l.StoneCircle(circle, 5101));
+            Add("StoneCircle", circle, 10f, l => l.StoneCircle(circle, 5101));
             var circle2 = Best(Island.M(0.70f, 0.62f), 120f, 5102, q => Island.ZoneAt(q.x, q.y) == Zone.Highlands && Ok(q, 9f) ? G(q) : -9999f);
-            Add(circle2, 10f, l => l.StoneCircle(circle2, 5102));
+            Add("StoneCircle", circle2, 10f, l => l.StoneCircle(circle2, 5102));
             Spots["круг"] = circle;
             Sight("Каменный круг", circle); Sight("Каменный круг на нагорье", circle2);
             var chapel = Best(Island.M(0.40f, 0.43f), 90f, 5103, q => Ok(q, 8f) && Island.RoadDist(q.x, q.y) > 8f ? -Island.RoadDist(q.x, q.y) : -9999f);
-            Add(chapel, 8f, l => l.Chapel(chapel, FaceYaw(RoadDir(chapel))));
+            Add("Chapel", chapel, 8f, l => l.Chapel(chapel, FaceYaw(RoadDir(chapel))), FaceYaw(RoadDir(chapel)));
             Spots["часовня"] = chapel;
             Sight("Часовня", chapel);
             var tower = Best(Island.M(0.66f, 0.36f), 110f, 5104, q => Ok(q, 7f) && Island.ZoneAt(q.x, q.y) != Zone.Mosslight ? G(q) : -9999f);
-            Add(tower, 6f, l => l.WizardTower(tower));
+            Add("WizardTower", tower, 6f, l => l.WizardTower(tower));
             Spots["башня"] = tower;
             Sight("Башня волшебника", tower);
             // стоянки с костром: в перелесках, у воды
@@ -61,7 +61,7 @@ namespace FoxLife
                 int sd = 5200 + i;
                 var camp = Best(Island.M(0.2f + i * 0.2f, 0.45f + (i % 2) * 0.2f), 160f, sd, q => Ok(q, 7f) && Island.ZoneAt(q.x, q.y) != Zone.Capital && Island.ValleyWeight(q.x, q.y) == 0f
                     ? -Mathf.Min(Island.StreamDist(q.x, q.y), Island.LakeDist(q.x, q.y) * 60f) * 0.2f + Mathf.PerlinNoise(q.x * 0.011f + 31f, q.y * 0.011f + 7f) * 20f : -9999f);
-                Add(camp, 6f, l => l.Campsite(camp, sd));
+                Add("Campsite", camp, 6f, l => l.Campsite(camp, sd));
                 Sight("Стоянка", camp);
                 if (i == 0) Spots["стоянка"] = camp;
             }
@@ -77,7 +77,7 @@ namespace FoxLife
                 var toLake = (Island.LakeC - p).normalized; int sd = 5300 + i;
                 AddHome(p, 4.5f, FaceYaw(-toLake), sd, HouseKind.Keeper);
                 var pier = p + toLake * 6f;
-                Add(pier + toLake * 6f, 1.5f, l => l.Pier(pier, toLake, 12f, 2f, false));
+                Add("Pier", pier + toLake * 6f, 1.5f, l => l.Pier(pier, toLake, 12f, 2f, false));
             }
             // указатели и статуи у дорог
             int signs = 0;
@@ -88,7 +88,7 @@ namespace FoxLife
                 var sp = p + side;
                 if (!Ok(sp, 1f) || Island.ValleyWeight(sp.x, sp.y) > 0.5f) continue;
                 float yaw = FaceYaw(-side.normalized); int sd = 5400 + signs++;
-                Add(sp, 1f, l => l.Signpost(sp, yaw, sd));
+                Add("Signpost", sp, 1f, l => l.Signpost(sp, yaw, sd));
             }
             for (int i = 0; i < 5; i++)
             {
@@ -99,7 +99,7 @@ namespace FoxLife
                 var sp = mid + side;
                 if (!Ok(sp, 2f)) continue;
                 float yaw = FaceYaw(-side.normalized); bool reading = i % 2 == 0;
-                Add(sp, 2f, l => Props.FoxStatue(l.root, V(sp.x, G(sp) - 0.1f, sp.y), yaw, reading));
+                Add("FoxStatue", sp, 2f, l => Props.FoxStatue(l.root, V(sp.x, G(sp) - 0.1f, sp.y), yaw, reading));
             }
             PlanTram();
             PlanBalloons();
@@ -143,15 +143,15 @@ namespace FoxLife
             if (homes.Count == 0) return;
             // огород за домом
             var gp = homes[0] - face * 10f + new Vector2(face.y, -face.x) * (Hs(seed, 5, 5) - 0.5f) * 8f;
-            if (Ok(gp, 4.5f) && Slope(gp) < 1.2f) { float gy = FaceYaw(face) + (Hs(seed, 6, 6) - 0.5f) * 20f; int sd = seed + 10; Add(gp, 4.5f, l => l.Garden(gp, gy, sd)); }
+            if (Ok(gp, 4.5f) && Slope(gp) < 1.2f) { float gy = FaceYaw(face) + (Hs(seed, 6, 6) - 0.5f) * 20f; int sd = seed + 10; Add("Garden", gp, 4.5f, l => l.Garden(gp, gy, sd)); }
             // ульи, дрова, колодец
             var xp = homes[0] + new Vector2(face.y, -face.x) * 8f + face * 2f;
             if (Ok(xp, 2.5f))
             {
                 int sd = seed + 20; float r = Hs(seed, 7, 7);
-                if (r < 0.35f) Add(xp, 2.5f, l => l.Beehives(xp, sd));
-                else if (r < 0.7f) Add(xp, 2.5f, l => l.WoodPile(xp, FaceYaw(face), sd));
-                else Add(xp, 2.5f, l => Props.Well(l.root, V(xp.x, G(xp), xp.y), FaceYaw(face)));
+                if (r < 0.35f) Add("Beehives", xp, 2.5f, l => l.Beehives(xp, sd));
+                else if (r < 0.7f) Add("WoodPile", xp, 2.5f, l => l.WoodPile(xp, FaceYaw(face), sd));
+                else Add("Well", xp, 2.5f, l => Props.Well(l.root, V(xp.x, G(xp), xp.y), FaceYaw(face)));
             }
         }
 
@@ -366,6 +366,7 @@ namespace FoxLife
             {
                 var p = kv.Value;
                 if (kv.Key.StartsWith("станция") || IsTechSpot(kv.Key) || Island.LakeDist(p.x, p.y) < 1.3f || G(p) < 0.3f) continue;
+                p = DryNear(p); // родник и т. п. — у самой воды: тропинка подходит к сухому берегу
                 if (WorldGraph.PathDist(p.x, p.y) > 20f && WorldGraph.AddLane("к месту «" + kv.Key + "»", p) != null) WorldGraph.BuildLaneGrid();
             }
             // тропинки к домам: ближние к путям — первыми, чтобы дальние могли примкнуть к ним
@@ -381,6 +382,7 @@ namespace FoxLife
                 var outDir = h.door - h.p;
                 if (WorldGraph.AddLane("к дому", h.door, outDir.sqrMagnitude > 0.01f ? outDir : Vector2.zero) != null) WorldGraph.BuildLaneGrid();
             }
+            FixDoors();
             LanesMs = lw.ElapsedMilliseconds;
             // мосты — только над настоящей водой (река, ручей, пруд), и не два рядом
             var bridges = new List<Vector2>();
@@ -419,7 +421,7 @@ namespace FoxLife
                     int a = l.stairs[i], b = a + 1;
                     while (i + 1 < l.stairs.Count && l.stairs[i + 1] == b) { b++; i++; }
                     var p0 = l.p[a]; var p1 = l.p[Mathf.Min(b, l.p.Length - 1)];
-                    AddWay((p0 + p1) * 0.5f, 0.8f, lm => lm.Stairs(p0, p1));
+                    AddWay("Stairs", (p0 + p1) * 0.5f, 0.8f, lm => lm.Stairs(p0, p1));
                 }
         }
 
@@ -437,7 +439,7 @@ namespace FoxLife
                 {
                     int i0 = a, i1 = Mathf.Min(ln.pts.Length - 1, a + 80);
                     var mid = ln.pts[(i0 + i1) / 2];
-                    Add(new Vector2(mid.x, mid.z), 0f, l => l.Rails(ln, i0, i1));
+                    Add("Rails", new Vector2(mid.x, mid.z), 0f, l => l.Rails(ln, i0, i1));
                 }
                 foreach (var st in ln.stations)
                 {
@@ -462,11 +464,11 @@ namespace FoxLife
                         if (found) break;
                     }
                     if (!found) { side = new Vector2(s.dir.y, -s.dir.x); pc = new Vector2(s.pos.x, s.pos.z) + side * off; }
-                    if (valley) AddWay(pc, 1f, l => l.ValleyStop(s, side, ln.color)); // в долине — столбик с табличкой у мостовой
+                    if (valley) AddWay("ValleyStop", pc, 1f, l => l.ValleyStop(s, side, ln.color)); // в долине — столбик с табличкой у мостовой
                     else
                     {
-                        Add(pc, 2.6f, l => l.TramStop(s, side, ln.color)); // перрон — препятствие и для тропинок (по всей длине)
-                        Add(pc + s.dir * 4.5f, 2.4f, null); Add(pc - s.dir * 4.5f, 2.4f, null);
+                        Add("TramStop", pc, 2.6f, l => l.TramStop(s, side, ln.color)); // перрон — препятствие и для тропинок (по всей длине)
+                        Add("Platform", pc + s.dir * 4.5f, 2.4f, null); Add("Platform", pc - s.dir * 4.5f, 2.4f, null);
                     }
                     WorldGraph.AddNode(WorldGraph.NodeKind.Station, s.name + " (" + ln.name + ")", pc);
                     pendingLanes.Add(("к станции «" + s.name + "»", pc + s.dir * 7.6f + side * 0.6f)); // к перрону — тропинка от дороги (с торца)
@@ -477,7 +479,7 @@ namespace FoxLife
                 for (int k = 0; k < cars; k++)
                 {
                     float ph = k / (float)cars; int cs = sd * 10 + k;
-                    Add(new Vector2(ln.pts[0].x, ln.pts[0].z), 0f, l => l.TramCarOn(ln, cs, ph));
+                    Add("TramCarOn", new Vector2(ln.pts[0].x, ln.pts[0].z), 0f, l => l.TramCarOn(ln, cs, ph));
                 }
             }
             // самое крутое место путей — для снимка автотеста
@@ -737,7 +739,7 @@ namespace FoxLife
                 var p = Best(c, r + 30f, 7700 + si, q => Ok(q, 4.5f) && (q - c).magnitude > r * 0.5f ? -(q - c).magnitude * 0.2f - Slope(q) * 3f : -9999f, 200);
                 if (!Ok(p, 4.5f)) continue;
                 var pp = p;
-                Add(pp, 4.5f, l => l.BalloonTower(pp, false));
+                Add("BalloonTower", pp, 4.5f, l => l.BalloonTower(pp, false));
                 Port(Island.Settlements[si].name, pp);
                 pendingLanes.Add(("к причалу шаров", pp));
             }
@@ -755,7 +757,7 @@ namespace FoxLife
             for (int k = 0; k < n; k++)
             {
                 float ph = k / (float)n; int sd = 1300 + k;
-                Add(ports[0].p, 0f, l =>
+                Add("Balloon", ports[0].p, 0f, l =>
                 {
                     var go = l.Balloon(docks[0], sd);
                     if (go == null) return;
@@ -811,7 +813,7 @@ namespace FoxLife
             {
                 if (!w.spring) continue;
                 var p = w.p[0]; int sd = seed++;
-                Add(p, 3f, l => l.Spring(p, sd));
+                Add("Spring", p, 3f, l => l.Spring(p, sd));
                 WorldGraph.AddNode(WorldGraph.NodeKind.Spring, "Родник: " + w.name, p);
                 if (w.name.StartsWith("Лисий")) Spots["родник"] = p;
             }

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Карта острова Лисьей Жизни</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: тихая обзорная карта картографа — точная, без украшений, легенда на полях.
+   IDEA: топографический лист острова, у которого слои — кальки поверх подложки.
+   PICTURE: сам остров во весь лист, с дорогами, рельсами, домами, участками и проблемами.
+   COLOUR and TYPE: море и бумага карты, коричневые горизонтали, малиновый для маршрутов и проблем; Overpass.
+   LAYOUT: карта на всю ширину, справа — поле легенды со слоями, сведениями и списком проблем; на телефоне — под картой. */
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--panel:light-dark(#ffffff,#13262f);--ink:light-dark(#13242e,#e5eef2);--mute:light-dark(#5b6b73,#93a7b0);--line:light-dark(#d9dccd,#24414d);--sea:#bfe3ee;--brown:#a8551b;--mag:#d6127e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;overflow-x:clip}
+header{padding:18px max(3vw,16px) 10px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline}
+h1{font-size:clamp(26px,3.2vw,40px);line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
+header p{margin:0;color:var(--mute);max-width:70ch}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:0;border-top:1px solid var(--line)}
+.map{position:relative;height:min(78vh,880px);background:var(--sea);overflow:hidden;touch-action:none;cursor:grab}
+.map.drag{cursor:grabbing}
+.map svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tools{position:absolute;left:12px;top:12px;display:flex;flex-direction:column;gap:6px}
+.tools button{width:44px;height:44px;border-radius:10px;border:1px solid #13242e33;background:#fffffff0;color:#13242e;font:800 20px Overpass,sans-serif;cursor:pointer}
+.tools button:focus-visible,.layer input:focus-visible,.prob:focus-visible{outline:3px solid var(--mag);outline-offset:2px}
+.hint{position:absolute;left:12px;bottom:10px;background:#fffffff0;color:#13242e;border-radius:8px;padding:6px 10px;font-size:13px;pointer-events:none}
+aside{background:var(--panel);border-left:1px solid var(--line);padding:16px 18px;overflow:auto;max-height:min(78vh,880px)}
+aside h2{font-size:17px;margin:14px 0 6px;font-weight:800}
+aside h2:first-child{margin-top:0}
+.layer{display:flex;align-items:center;gap:10px;min-height:34px;font-size:15px;cursor:pointer}
+.layer input{width:20px;height:20px;accent-color:var(--brown)}
+.sw{width:22px;height:10px;border-radius:3px;flex:none}
+.info{font-size:14px;background:light-dark(#f3f5ec,#0f2029);border-radius:10px;padding:10px 12px;min-height:64px}
+.info b{font-weight:800}
+.prob{display:block;width:100%;text-align:left;border:1px solid var(--line);background:none;color:var(--ink);border-radius:10px;padding:8px 10px;margin:6px 0;font:14px/1.4 Overpass,sans-serif;cursor:pointer}
+.prob .n{font-weight:800;color:var(--mag)}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;font-size:14px}
+.stats span{color:var(--mute)}
+.stats b{font-weight:800;font-variant-numeric:tabular-nums}
+.band{padding:20px max(3vw,16px) 36px}
+.band h2{font-size:22px;margin:0 0 8px}
+.prof{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}
+.prof figure{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;overflow:auto}
+.prof img{display:block;max-width:none;height:auto}
+.prof figcaption{font-size:14px;color:var(--mute);margin-top:6px}
+.note{font-size:13px;color:var(--mute)}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line);max-height:none}.map{height:70vh}}
+@media(prefers-reduced-motion:no-preference){.pulse{animation:pl 1.2s ease-out 3}@keyframes pl{from{stroke-width:9}to{stroke-width:2}}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Остров Лисьей Жизни — план мира</h1>
+  <p id="sub">Карта строится из того же плана, что и игра: каждое место, дом, участок, дорога и рельсы. Загружаю план…</p>
+</header>
+<div class="wrap">
+  <div class="map" id="map">
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div class="tools"><button id="zin" aria-label="Приблизить">+</button><button id="zout" aria-label="Отдалить">−</button><button id="zall" aria-label="Весь остров">⤢</button></div>
+    <div class="hint" id="coord">Колесо — масштаб, перетаскивание — сдвиг</div>
+  </div>
+  <aside>
+    <h2>Слои</h2>
+    <div id="layers"></div>
+    <h2>Что под курсором</h2>
+    <div class="info" id="info">Наведите на дом, постройку, участок или путь.</div>
+    <h2>План</h2>
+    <div class="stats" id="stats"></div>
+    <h2>Проблемы</h2>
+    <div id="probs"></div>
+  </aside>
+</div>
+<section class="band">
+  <h2>Профили путей</h2>
+  <p class="note">Коричневое — природная земля, зелёная линия — земля после путей, чёрная — полотно по земле, синяя — виадук (с опорами), красная — тоннель. Пунктир — станции, сетка — 10 м по высоте и 100 м по длине.</p>
+  <div class="prof">
+    <figure><img src="profile_rails_1.png" alt="Профиль первой трамвайной линии"><figcaption>Трамвай: первая линия</figcaption></figure>
+    <figure><img src="profile_rails_2.png" alt="Профиль второй трамвайной линии"><figcaption>Трамвай: вторая линия</figcaption></figure>
+    <figure><img src="profile_roads.png" alt="Профили дорог острова"><figcaption id="roadcap">Дороги острова</figcaption></figure>
+  </div>
+</section>
+<script>
+{
+const NS = 'http://www.w3.org/2000/svg';
+const svg = document.getElementById('svg'), map = document.getElementById('map');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KIND = {House:'дом',MushroomHouse:'грибной дом',Burrow:'нора',TreeHouse:'домик на дереве',ClockTower:'часовая башня',DomeHall:'зал с куполом',
+  Lighthouse:'маяк',Barn:'амбар',Windmill:'мельница',Observatory:'обсерватория',Chapel:'часовня',WizardTower:'башня волшебника',Fountain:'фонтан',
+  MarketStall:'прилавок',StreetLamp:'фонарь',Pier:'причал',Ship:'парусник',BalloonTower:'причал шаров',Garden:'огород',Beehives:'ульи',WoodPile:'поленница',
+  Well:'колодец',HayBales:'сено',Gazebo:'беседка',GiantBlossom:'великая сакура',HotSpring:'горячий источник',Ruins:'руины',RopeBridge:'верёвочный мост',
+  CaveArch:'вход в пещеру',Crystals:'кристаллы',Parasol:'зонтик',SkyIslet:'летающий островок',StoneCircle:'каменный круг',Campsite:'стоянка',Signpost:'указатель',
+  FoxStatue:'лисья статуя',TramStop:'станция',Spring:'родник',Stairs:'ступеньки',Platform:'перрон',Bridge:'мост'};
+const kindName = k => k.startsWith('House:') ? 'дом (' + k.slice(6) + ')' : (KIND[k] || k);
+let D, X0, Z1, W, H, view;
+const P = (x, z) => [(x - X0).toFixed(1), (Z1 - z).toFixed(1)];
+const path = pts => 'M' + pts.map(p => P(p[0], p[1]).join(',')).join('L');
+const LAYERS = [
+  ['relief', 'Рельеф и вода', '#7fb069', true], ['under', 'Подземный слой (тоннели)', '#8b2b2b', false],
+  ['lots', 'Участки домов', '#ffffff', true], ['future', 'Будущие участки построек', '#ff8c1a', true],
+  ['streets', 'Улицы', '#c8b49a', true], ['roads', 'Дороги', '#9e7347', true], ['lanes', 'Тропинки', '#dcbd8c', true],
+  ['rails', 'Рельсы и станции', '#d13b3b', true], ['bridges', 'Мосты', '#6b4a2b', true], ['balloons', 'Рейсы шаров', '#ff73bf', true],
+  ['sites', 'Постройки', '#d99a1a', true], ['homes', 'Дома и двери', '#9e3833', true], ['places', 'Места (подписи)', '#13242e', false],
+  ['problems', 'Проблемы', '#d6127e', true]];
+const G = {};
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); (parent || svg).appendChild(e); return e; }
+function setView(v) { view = v; svg.setAttribute('viewBox', v.map(n => n.toFixed(1)).join(' ')); const k = svg.clientWidth / v[2] || 1; svg.style.setProperty('--k', k); scaleMarks(k); }
+function scaleMarks(k) { for (const c of svg.querySelectorAll('[data-px]')) c.setAttribute('r', Math.max(+c.dataset.r || 0, +c.dataset.px / k)); for (const t of svg.querySelectorAll('text')) t.setAttribute('font-size', 13 / k); for (const p of svg.querySelectorAll('[data-w]')) p.setAttribute('stroke-width', Math.max(+p.dataset.w, +p.dataset.min / k)); }
+function line(g, pts, color, w, min, extra) { const p = el('path', Object.assign({ d: path(pts), fill: 'none', stroke: color, 'stroke-width': w, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'data-w': w, 'data-min': min }, extra || {}), g); return p; }
+function hover(node, text) { node.addEventListener('mouseenter', () => { document.getElementById('info').innerHTML = text; }); node.style.cursor = 'help'; }
+function corners(l) { return path(l.corners) + 'Z'; }
+
+function build() {
+  ({ x0: X0, w: W, h: H } = D.bounds); Z1 = D.bounds.z0 + H;
+  for (const [id] of LAYERS) G[id] = el('g', { id: 'L-' + id });
+  el('image', { href: 'map_relief.jpg', x: 0, y: 0, width: W, height: H, preserveAspectRatio: 'none' }, G.relief);
+  el('image', { href: 'map_underground.jpg', x: 0, y: 0, width: W, height: H, preserveAspectRatio: 'none' }, G.under);
+  const v = D.valley; el('rect', { x: v.x0 - X0, y: Z1 - v.z0 - v.h, width: v.w, height: v.h, fill: 'none', stroke: '#fff', 'stroke-dasharray': '4 4', 'stroke-width': 1, 'data-w': 0.5, 'data-min': 1 }, G.relief);
+  for (const l of D.lots) {
+    const p = el('path', { d: corners(l), fill: l.future ? '#ff8c1a22' : '#ffffff26', stroke: l.future ? '#ff8c1a' : '#ffffff', 'stroke-width': 0.4, 'data-w': 0.4, 'data-min': 1, 'stroke-dasharray': l.future ? '2 1.5' : '' }, l.future ? G.future : G.lots);
+    hover(p, `<b>Участок: ${esc(kindName(l.kind))}</b><br>${(l.hw * 2).toFixed(1)} × ${(l.front + l.back).toFixed(1)} м, центр ${l.x.toFixed(0)}, ${l.z.toFixed(0)}${l.future ? '<br>будущий участок: постройка станет жилой' : ''}`);
+  }
+  for (const s of D.streets) line(G.streets, s.p, '#c8b49a', s.half * 2, 1.2);
+  D.roads.forEach((r, i) => { line(G.roads, r.p, '#6e4d2c', 4.2, 2.6); const p = line(G.roads, r.p, '#a8794a', 3.2, 1.6); hover(p, `<b>Дорога «${esc(r.name)}»</b><br>профиль № ${i + 1} внизу страницы`); });
+  for (const l of D.lanes) { const p = line(G.lanes, l.p, '#dcbd8c', 1.4, 1); hover(p, `<b>Тропинка</b> ${esc(l.name)}`); }
+  for (const b of D.bridges) { line(G.bridges, [b.a, b.b], '#4d3018', b.width + 1, 3); line(G.bridges, [b.a, b.b], '#b98d5a', b.width, 2); }
+  for (const t of D.rails) {
+    for (const r of t.runs) {
+      const pts = r.p.map(q => [q[0], q[1]]);
+      if (r.mode === 1) line(G.rails, pts, '#fff', 3.6, 4);
+      const p = line(G.rails, pts, r.mode === 2 ? '#5a1f1f' : t.color, 1.8, 2, r.mode === 2 ? { 'stroke-dasharray': '3 3' } : {});
+      const ys = r.p.map(q => q[2]);
+      hover(p, `<b>${esc(t.name)}</b> — ${['по земле', 'виадук', 'тоннель'][r.mode]}<br>высота полотна ${Math.min(...ys).toFixed(1)}…${Math.max(...ys).toFixed(1)} м, линия ${t.length.toFixed(0)} м`);
+    }
+    for (const st of t.stations) { const [x, y] = P(st.x, st.z); const c = el('circle', { cx: x, cy: y, r: 2.5, 'data-r': 2.5, 'data-px': 5, fill: '#fff', stroke: '#13242e', 'stroke-width': 1, 'data-w': 0.5, 'data-min': 1.5 }, G.rails); hover(c, `<b>Станция «${esc(st.name)}»</b><br>${esc(t.name)}, ${st.s.toFixed(0)} м от начала`); }
+  }
+  for (const b of D.balloons) line(G.balloons, [b.a, b.b], '#ff73bf', 0.6, 1.2, { 'stroke-dasharray': '8 6' });
+  for (const s of D.sites) {
+    if (s.home >= 0 || ['Rails', 'TramCarOn', 'Balloon', 'Bridge', 'Stairs', 'Platform'].includes(s.kind)) continue;
+    const big = ['ClockTower', 'DomeHall', 'Lighthouse', 'Barn', 'Windmill', 'Observatory', 'Chapel', 'WizardTower'].includes(s.kind);
+    const col = big ? '#d99a1a' : s.kind === 'Ship' ? '#ffffff' : s.kind === 'SkyIslet' ? '#9fe6ff' : s.kind === 'CaveArch' ? '#8c4dbf' : s.r >= 4 ? '#c0803a' : '#59545c';
+    const [x, y] = P(s.x, s.z);
+    const c = el('circle', { cx: x, cy: y, r: Math.max(s.r, 1), 'data-r': Math.max(s.r, 1), 'data-px': 1.2, fill: col, 'fill-opacity': s.kind === 'SkyIslet' ? 0.5 : 0.9 }, G.sites);
+    hover(c, `<b>${esc(kindName(s.kind))}</b><br>${s.x.toFixed(0)}, ${s.z.toFixed(0)}, высота ${s.y.toFixed(1)} м, радиус ${s.r} м${big ? '<br>станет жилым' : ''}`);
+  }
+  for (const l of D.lots) {
+    if (l.future) continue;
+    const s = D.sites.find(q => q.i === l.site) || { r: 4.5 };
+    const r = s.r * 0.72, a = l.yaw * Math.PI / 180, sn = Math.sin(a), cs = Math.cos(a);
+    const loc = (lx, lz) => [l.x + lx * cs + lz * sn, l.z - lx * sn + lz * cs];
+    const sq = [loc(-r, -r * 0.85), loc(r, -r * 0.85), loc(r, r * 0.85), loc(-r, r * 0.85)];
+    const h = el('path', { d: path(sq) + 'Z', fill: '#9e3833', stroke: '#4a1210', 'stroke-width': 0.3, 'data-w': 0.3, 'data-min': 0.6 }, G.homes);
+    line(G.homes, [[l.x, l.z], l.door], '#ffd633', 0.5, 1);
+    const [dx, dy] = P(l.door[0], l.door[1]);
+    el('circle', { cx: dx, cy: dy, r: 0.9, 'data-r': 0.9, 'data-px': 1, fill: '#ffd633' }, G.homes);
+    hover(h, `<b>${esc(kindName(l.kind))}</b><br>${l.x.toFixed(0)}, ${l.z.toFixed(0)}, высота ${(s.y ?? 0).toFixed(1)} м<br>дверь — жёлтая точка; участок ${(l.hw * 2).toFixed(1)} × ${(l.front + l.back).toFixed(1)} м`);
+  }
+  for (const n of D.places) {
+    if (n.kind === 'Station') continue;
+    const [x, y] = P(n.x, n.z);
+    const t = el('text', { x, y, 'text-anchor': 'middle', fill: '#13242e', stroke: '#fbfbf2', 'stroke-width': 0.35, 'paint-order': 'stroke', 'font-family': 'Overpass', 'font-weight': 700 }, G.places);
+    t.textContent = n.name;
+  }
+  for (const p of D.problems) {
+    if (p.x == null) continue;
+    const [x, y] = P(p.x, p.z);
+    const c = el('circle', { cx: x, cy: y, r: 7, 'data-r': 7, 'data-px': 9, fill: 'none', stroke: p.sev >= 2 ? '#e0102a' : '#d6127e', 'stroke-width': 2, 'data-w': 1, 'data-min': 2.5, id: 'pr' + p.id }, G.problems);
+    hover(c, `<b>Проблема ${p.id}: ${esc(p.kind)}</b><br>${esc(p.text)}`);
+  }
+  // слои
+  document.getElementById('layers').innerHTML = LAYERS.map(([id, name, col, on]) => `<label class="layer"><input type="checkbox" data-l="${id}" ${on ? 'checked' : ''}><span class="sw" style="background:${col}"></span>${name}</label>`).join('');
+  for (const cb of document.querySelectorAll('[data-l]')) { const f = () => { G[cb.dataset.l].style.display = cb.checked ? '' : 'none'; }; cb.addEventListener('change', f); f(); }
+  // сведения
+  const count = k => D.sites.filter(s => s.kind === k).length;
+  const stats = [['Мест в плане', D.sites.length], ['Домов', D.lots.filter(l => !l.future).length], ['Будущих участков', D.lots.filter(l => l.future).length],
+    ['Дорог', D.roads.length], ['Тропинок', D.lanes.length], ['Трамвайных линий', D.rails.length], ['Мостов', D.bridges.length], ['Рейсов шаров', D.balloons.length],
+    ['Станций', D.rails.reduce((a, t) => a + t.stations.length, 0)], ['Ступенек', count('Stairs')]];
+  document.getElementById('stats').innerHTML = stats.map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join('');
+  document.getElementById('sub').textContent = `Карта строится из того же плана, что и игра: ${D.sites.length} мест, ${D.lots.filter(l => !l.future).length} домов с дверями и участками, ${D.roads.length} дорог, ${D.rails.length} линии трамвая. Проверок осталось: ${D.problems.length}.`;
+  document.getElementById('roadcap').textContent = 'Дороги: ' + D.roads.map((r, i) => `${i + 1} — ${r.name}`).join(', ');
+  const pl = document.getElementById('probs');
+  pl.innerHTML = D.problems.length ? D.problems.map(p => `<button class="prob" data-id="${p.id}"><span class="n">${p.id}${p.sev >= 2 ? ' · серьёзно' : ''}</span> ${esc(p.kind)}: ${esc(p.text)}</button>`).join('') : '<p class="note">Проблем нет.</p>';
+  for (const b of pl.querySelectorAll('.prob')) b.addEventListener('click', () => {
+    const p = D.problems.find(q => q.id === +b.dataset.id); if (p.x == null) return;
+    const [x, y] = P(p.x, p.z).map(Number); const w = 160, h = w * svg.clientHeight / svg.clientWidth;
+    setView([x - w / 2, y - h / 2, w, h]);
+    const c = document.getElementById('pr' + p.id); c.classList.remove('pulse'); void c.getBBox(); c.classList.add('pulse');
+  });
+  all();
+}
+function all() { const a = svg.clientWidth / svg.clientHeight, ia = W / H; setView(a > ia ? [-(H * a - W) / 2, 0, H * a, H] : [0, -(W / a - H) / 2, W, W / a]); }
+function zoom(f, cx, cy) { const [x, y, w, h] = view; cx ??= x + w / 2; cy ??= y + h / 2; const nw = Math.min(Math.max(w * f, 30), W * 2), k = nw / w; setView([cx - (cx - x) * k, cy - (cy - y) * k, nw, h * k]); }
+function toWorld(e) { const r = svg.getBoundingClientRect(); return [view[0] + (e.clientX - r.left) / r.width * view[2], view[1] + (e.clientY - r.top) / r.height * view[3]]; }
+map.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = toWorld(e); zoom(e.deltaY > 0 ? 1.2 : 1 / 1.2, x, y); }, { passive: false });
+let drag = null;
+map.addEventListener('pointerdown', e => { if (e.target.closest('.tools')) return; drag = { x: e.clientX, y: e.clientY, v: view.slice() }; map.classList.add('drag'); map.setPointerCapture(e.pointerId); });
+map.addEventListener('pointermove', e => {
+  if (view) { const [x, y] = toWorld(e); document.getElementById('coord').textContent = `x ${(x + X0).toFixed(0)}, z ${(Z1 - y).toFixed(0)} м`; }
+  if (!drag) return; const r = svg.getBoundingClientRect();
+  setView([drag.v[0] - (e.clientX - drag.x) / r.width * drag.v[2], drag.v[1] - (e.clientY - drag.y) / r.height * drag.v[3], drag.v[2], drag.v[3]]);
+});
+map.addEventListener('pointerup', () => { drag = null; map.classList.remove('drag'); });
+document.getElementById('zin').onclick = () => zoom(1 / 1.6);
+document.getElementById('zout').onclick = () => zoom(1.6);
+document.getElementById('zall').onclick = all;
+new ResizeObserver(() => view && setView(view)).observe(svg);
+fetch('worldplan.json').then(r => r.json()).then(d => { D = d; build(); }).catch(e => { document.getElementById('sub').textContent = 'Не удалось загрузить план: ' + e; });
+}
+</script>
+</body>
+</html>

@@ -50,6 +50,13 @@ namespace FoxLife
                     a.dir = args[i + 1];
                     a.islandOnly = true;
                 }
+                else if (args[i] == "-foxmap")
+                {
+                    // карта острова из плана без 3D: слои, участки, подземный слой, профили, проверки (~1 минута)
+                    var a = new GameObject("AutoShots").AddComponent<AutoShots>();
+                    a.dir = args[i + 1];
+                    a.mapOnly = true;
+                }
                 else if (args[i] == "-foxworld")
                 {
                     // быстрая проверка графа мира и видов земли: картинка графа, проверки и десяток снимков
@@ -82,6 +89,7 @@ namespace FoxLife
             if (wardrobeOnly) { StartCoroutine(WardrobeShots()); return; }
             if (catalogOnly) { StartCoroutine(CatalogShots()); return; }
             if (islandOnly) { StartCoroutine(IslandOnly()); return; }
+            if (mapOnly) { StartCoroutine(MapOnly()); return; }
             if (keysOnly) { StartCoroutine(KeysOnly()); return; }
             if (netHost) { StartCoroutine(NetHostTest()); return; }
             if (netJoin) { StartCoroutine(NetJoinTest()); return; }
