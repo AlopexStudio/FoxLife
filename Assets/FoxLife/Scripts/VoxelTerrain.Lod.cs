@@ -37,6 +37,13 @@ namespace FoxLife
                 case Surf.Blossom: return Color.Lerp(GrassC, Pink, 0.28f);
                 case Surf.Glow: return Color.Lerp(Color.Lerp(GlowMossA, GrassA, 0.35f), GlowViolet, 0.12f);
                 case Surf.Elder: return ElderA;
+                case Surf.Flag: return FlagA;
+                case Surf.Boards: return BoardA;
+                case Surf.Petal: return Color.Lerp(PetalA, Pink, 0.2f);
+                case Surf.Shell: return ShellA;
+                case Surf.Slate: return SlateA;
+                case Surf.Mossy: return Color.Lerp(CobA, Moss, 0.3f);
+                case Surf.Straw: return Color.Lerp(DirtA, StrawA, 0.3f);
                 case Surf.Wild: return Color.Lerp(GrassA, WildYellow, 0.15f);
                 case Surf.Road: case Surf.Plaza: case Surf.Curb: return RoadA;
                 case Surf.Gravel: case Surf.Path: return Gravel;
@@ -98,22 +105,42 @@ namespace FoxLife
         {
             if (waterMat == null) waterMat = new Material(Shader.Find("FoxLife/Water"));
             var v = new List<Vector3>(); var c = new List<Color32>(); var t = new List<int>();
+            // лента — сплошная полоса с общими вершинами (без перекрытий на изгибах — они светились швами),
+            // шириной ровно до берега: край ищем от оси наружу, пока земля ниже воды. Над землёй вода не висит.
+            float Reach(Vector2 a, Vector2 dir, float y, float max)
+            {
+                for (float d = 0.25f; d <= max; d += 0.25f)
+                {
+                    var q = a + dir * d;
+                    if (Town.Height(q.x, q.y) > y - 0.03f) return Mathf.Max(0f, d - 0.12f);
+                }
+                return max;
+            }
             void Ribbon(IList<Vector2> p, System.Func<int, float> surf, System.Func<int, float> half)
             {
-                for (int i = 0; i + 1 < p.Count; i++)
+                int n = p.Count;
+                if (n < 2) return;
+                var vl = new int[n];
+                for (int i = 0; i < n; i++)
                 {
-                    float y0 = surf(i), y1 = surf(i + 1);
-                    if (y0 < WaterY + 0.08f && y1 < WaterY + 0.08f) continue;
-                    var a = p[i]; var b = p[i + 1];
-                    var dir = (b - a).normalized; var side = new Vector2(-dir.y, dir.x);
-                    float h0 = half(i), h1 = half(i + 1);
-                    int q = v.Count;
-                    v.Add(new Vector3(a.x - side.x * h0, y0, a.y - side.y * h0)); v.Add(new Vector3(a.x + side.x * h0, y0, a.y + side.y * h0));
-                    v.Add(new Vector3(b.x + side.x * h1, y1, b.y + side.y * h1)); v.Add(new Vector3(b.x - side.x * h1, y1, b.y - side.y * h1));
-                    float fall = Mathf.Clamp01((y0 - y1) * 1.2f); // перекат — светлее (пена)
+                    float y = surf(i);
+                    var tan = (p[Mathf.Min(n - 1, i + 1)] - p[Mathf.Max(0, i - 1)]).normalized;
+                    var side = new Vector2(-tan.y, tan.x);
+                    float max = half(i) + 1.5f;
+                    bool wet = Town.Height(p[i].x, p[i].y) < y - 0.03f;
+                    float r = wet ? Reach(p[i], -side, y, max) : 0f, l = wet ? Reach(p[i], side, y, max) : 0f;
+                    float fall = i + 1 < n ? Mathf.Clamp01((y - surf(i + 1)) * 1.2f) : 0f; // перекат — светлее (пена)
                     var col = new Color32((byte)(fall * 220), 70, 0, 255);
-                    for (int k2 = 0; k2 < 4; k2++) c.Add(col);
-                    t.Add(q); t.Add(q + 1); t.Add(q + 2); t.Add(q); t.Add(q + 2); t.Add(q + 3); // по часовой, если смотреть сверху (иначе лента не видна)
+                    vl[i] = v.Count;
+                    v.Add(new Vector3(p[i].x - side.x * r, y, p[i].y - side.y * r)); c.Add(col);
+                    v.Add(new Vector3(p[i].x + side.x * l, y, p[i].y + side.y * l)); c.Add(col);
+                }
+                for (int i = 0; i + 1 < n; i++)
+                {
+                    if (surf(i) < WaterY + 0.08f && surf(i + 1) < WaterY + 0.08f) continue; // у моря — вокселная вода
+                    int a = vl[i], b = vl[i + 1];
+                    if ((v[a] - v[a + 1]).sqrMagnitude < 0.01f && (v[b] - v[b + 1]).sqrMagnitude < 0.01f) continue;
+                    t.Add(a); t.Add(a + 1); t.Add(b + 1); t.Add(a); t.Add(b + 1); t.Add(b); // по часовой, если смотреть сверху (иначе лента не видна)
                 }
             }
             foreach (var w in Island.Waterways)
@@ -121,8 +148,7 @@ namespace FoxLife
                 var acc = new float[w.p.Length];
                 for (int i = 1; i < acc.Length; i++) acc[i] = acc[i - 1] + (w.p[i] - w.p[i - 1]).magnitude;
                 var ww = w;
-                Ribbon(w.p, i => Mathf.Min(ww.surf[i] - 0.05f, Town.Height(ww.p[i].x, ww.p[i].y) + 0.5f), // не висит над землёй
-                       i => ww.HalfAt(acc[i]) + 0.4f);
+                Ribbon(w.p, i => ww.surf[i] - 0.05f, i => ww.HalfAt(acc[i]));
             }
             // ручей долины в горах — тоже лентой (в низине он вокселной водой)
             var cp = new List<Vector2>(); var cs = new List<float>();

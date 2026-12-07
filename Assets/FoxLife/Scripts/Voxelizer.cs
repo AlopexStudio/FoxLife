@@ -264,7 +264,10 @@ namespace FoxLife
                             int i0 = v.Count;
                             for (int k = 0; k < 4; k++)
                             {
-                                var pnt = center + ((Vector3)U0 * du[k] + (Vector3)V0 * dv[k]) * (0.5f + Inflate);
+                                // шире только в сторону соседа-воксела: на выпуклом ребре грань не выступает
+                                float eu = F(x + U0.x * du[k], y + U0.y * du[k], z + U0.z * du[k]) ? Inflate : 0f;
+                                float ev = F(x + V0.x * dv[k], y + V0.y * dv[k], z + V0.z * dv[k]) ? Inflate : 0f;
+                                var pnt = center + (Vector3)U0 * (du[k] * (0.5f + eu)) + (Vector3)V0 * (dv[k] * (0.5f + ev));
                                 v.Add(origin + pnt * vox);
                                 n.Add(N0);
                                 byte g = (byte)(255 * AoK[ao[k]]);
@@ -299,13 +302,26 @@ namespace FoxLife
                             for (int r = 0; r < h; r++) for (int q = 0; q < w; q++) mask[Idx(sa, su + q, sv + r)] = 0;
                             // плоскость грани
                             float plane = sa + (N0.x + N0.y + N0.z > 0 ? 1f : 0f);
+                            // края шире только там, где весь ряд за краем — тоже воксели (иначе ребро «выпуклое»)
+                            bool Row(int fu, int fv, int lenAxis, int len)
+                            {
+                                for (int q = 0; q < len; q++)
+                                {
+                                    c[a] = sa;
+                                    if (lenAxis == va) { c[ua] = fu; c[va] = sv + q; } else { c[ua] = su + q; c[va] = fv; }
+                                    if (!F(c[0], c[1], c[2])) return false;
+                                }
+                                return true;
+                            }
+                            float eU0 = Row(su - 1, 0, va, h) ? Inflate : 0f, eU1 = Row(su + w, 0, va, h) ? Inflate : 0f;
+                            float eV0 = Row(0, sv - 1, ua, w) ? Inflate : 0f, eV1 = Row(0, sv + h, ua, w) ? Inflate : 0f;
                             int i0 = v.Count;
                             for (int k = 0; k < 4; k++)
                             {
                                 var p = new float[3];
                                 p[a] = plane;
-                                p[ua] = du[k] < 0 ? su - Inflate : su + w + Inflate;
-                                p[va] = dv[k] < 0 ? sv - Inflate : sv + h + Inflate;
+                                p[ua] = du[k] < 0 ? su - eU0 : su + w + eU1;
+                                p[va] = dv[k] < 0 ? sv - eV0 : sv + h + eV1;
                                 v.Add(origin + new Vector3(p[0], p[1], p[2]) * vox);
                                 n.Add(N0);
                                 col.Add(full);

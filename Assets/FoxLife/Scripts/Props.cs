@@ -554,7 +554,7 @@ namespace FoxLife
 
         public static Styleable Tent(Transform root, Vector3 pos, float yaw, string color)
         {
-            var st = New(root, "Палатка", pos, yaw + 180f);
+            var st = New(root, "Палатка", pos, yaw); // вход — на −Z, как лицо у всех вещей (раньше был поворот на 180° и палатки смотрели входом в лес)
             st.AddPart("Ткань", StyleData.Make("Полоска", color, "#FFF8EE", 1.5f));
             st.AddPart("Вход", StyleData.Make("Гладкий", "#5A4A3A"));
             var t = st.transform;

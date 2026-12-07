@@ -144,13 +144,13 @@ namespace FoxLife
             if (homes.Count == 0) return;
             // огород за домом
             var gp = homes[0] - face * 10f + new Vector2(face.y, -face.x) * (Hs(seed, 5, 5) - 0.5f) * 8f;
-            if (Ok(gp, 4.5f) && Slope(gp) < 1.2f) { float gy = FaceYaw(face) + (Hs(seed, 6, 6) - 0.5f) * 20f; int sd = seed + 10; Add("Garden", gp, 4.5f, l => l.Garden(gp, gy, sd)); }
+            if (Ok(gp, 4.5f) && Slope(gp) < 1.2f) { float gy = FaceYaw(face) + (Hs(seed, 6, 6) - 0.5f) * 20f; int sd = seed + 10; Add("Garden", gp, 5.5f, l => l.Garden(gp, gy, sd)); } // огород 8,6 × 6,6 м: круг — по его углам
             // ульи, дрова, колодец
             var xp = homes[0] + new Vector2(face.y, -face.x) * 8f + face * 2f;
             if (Ok(xp, 2.5f) && Slope(xp) < 1.2f)
             {
                 int sd = seed + 20; float r = Hs(seed, 7, 7);
-                if (r < 0.35f) Add("Beehives", xp, 2.5f, l => l.Beehives(xp, sd));
+                if (r < 0.35f) Add("Beehives", xp, 3f, l => l.Beehives(xp, sd)); // ульи повёрнуты как угодно: круг по углам
                 else if (r < 0.7f) Add("WoodPile", xp, 2.5f, l => l.WoodPile(xp, FaceYaw(face), sd));
                 else Add("Well", xp, 2.5f, l => l.PWell(V(xp.x, G(xp), xp.y), FaceYaw(face)));
             }
@@ -164,9 +164,15 @@ namespace FoxLife
             float y0 = Ground(p, 8f, 6f, yaw, out float low);
             y0 = Mathf.Round((y0 + low) * 0.5f * 4f) / 4f;
             var v = new Vox(V(-4.5f, low - y0 - 0.5f, -3.5f), V(4.5f, 1.5f, 3.5f), 0.25f, seed);
-            v.Box(V(-4.3f, low - y0 - 0.5f, -3.3f), V(4.3f, -1.4f, 3.3f), H("#7A5A40"));
+            // основание до самого верха: на склоне огород — терраса на сухой каменной кладке, плетень стоит на ней, а не висит
+            v.Box(V(-4.3f, low - y0 - 0.5f, -3.3f), V(4.3f, 0f, 3.3f), q => Mathf.Abs(q.x) > 4f || Mathf.Abs(q.z) > 3f
+                ? (((Mathf.FloorToInt(q.y * 2.5f) + Mathf.FloorToInt((q.x + q.z) * 1.6f)) & 1) == 0 ? StoneDark : Stone) : H("#7A5A40"));
             var soil = H("#8E6A4E");
-            v.Box(V(-4f, -1.5f, -3f), V(4f, 0f, 3f), soil); // гряды на склоне не висят: земля под ними до низа
+            // гряды приподняты на воксел: верх земли тоже на сетке 0,25 м, и вровень с ней грядка мерцала бы (z-fighting);
+            // на склоне не висят — земля под ними до низа
+            const float bed = 0.25f;
+            v.Box(V(-4f, -1.5f, -3f), V(4f, bed, 3f), soil);
+            for (int row = 0; row < 5; row++) { float z = -2.4f + row * 1.2f; v.Paint(V(-4f, 0f, z + 0.45f), V(4f, bed, z + 0.75f), q => H("#7A5A40")); } // межи между грядами
             var crops = new[] { H("#6FB04F"), H("#9ACB5A"), H("#E8873E"), H("#D9534F"), H("#B98BE0") };
             for (int row = 0; row < 5; row++)
             {
@@ -176,8 +182,8 @@ namespace FoxLife
                 for (float x = -3.4f; x <= 3.4f; x += big ? 1.1f : 0.5f)
                     if (Hs(seed, (int)(x * 4), row) < 0.85f)
                     {
-                        if (big) v.Ball(V(x, 0.3f, z), new Vector3(0.38f, 0.3f, 0.38f), q => crop);
-                        else v.Box(V(x - 0.15f, 0f, z - 0.2f), V(x + 0.15f, 0.3f + Hs(seed, (int)(x * 4), row + 9) * 0.3f, z + 0.2f), crop);
+                        if (big) v.Ball(V(x, bed + 0.3f, z), new Vector3(0.38f, 0.3f, 0.38f), q => crop);
+                        else v.Box(V(x - 0.15f, bed, z - 0.2f), V(x + 0.15f, bed + 0.3f + Hs(seed, (int)(x * 4), row + 9) * 0.3f, z + 0.2f), crop);
                     }
             }
             // плетень
@@ -294,7 +300,7 @@ namespace FoxLife
             v.Erase(V(-1.2f, 8.5f, -6.3f), V(1.2f, 9.8f, -3.2f), q => Mathf.Abs(q.x) < 0.8f || Mathf.Abs(q.z + 4.75f) < 0.8f);
             v.Ball(V(0, 8.8f, -4.75f), 0.55f, Gold);
             v.Hip(3.3f, 3.3f, 10.5f, 4f, H("#5A7FA3"), H("#4E7094"), 0.15f);
-            v.Shape(V(-3f, 14.4f, -5f), V(3f, 15.8f, -4.5f), q => true, q => null);
+            v.Erase(V(-3f, 14.4f, -5f), V(3f, 15.8f, -4.5f));
             v.Seg(V(0, 14.4f, -4.75f), V(0, 15.9f, -4.75f), 0.12f, Gold); v.Box(V(-0.5f, 15.2f, -4.85f), V(0.5f, 15.35f, -4.65f), Gold);
             v.Paint(V(-0.8f, 0.5f, -6.1f), V(0.8f, 3.2f, -5.5f), q => q.y > 2.9f ? White : (Color?)H("#8B5A35"));
             Mesh(v, "Часовня", V(p.x, y0, p.y), yaw);
@@ -394,11 +400,35 @@ namespace FoxLife
             var dist = new Dictionary<WorldGraph.Home, float>();
             foreach (var h in order) dist[h] = WorldGraph.PathDist(h.door.x, h.door.y);
             order.Sort((a, b) => dist[a].CompareTo(dist[b]));
+            var unreachable = new List<WorldGraph.Home>();
             foreach (var h in order)
             {
                 if (WorldGraph.PathDist(h.door.x, h.door.y) < 2.5f || AtStreet(h.door)) continue; // своя тропинка — к каждой двери, что не стоит прямо на пути
                 var outDir = h.door - h.p;
+                int nl = WorldGraph.NoLane.Count;
                 if (WorldGraph.AddLane("к дому", h.door, outDir.sqrMagnitude > 0.01f ? outDir : Vector2.zero) != null) WorldGraph.BuildLaneGrid();
+                else if (WorldGraph.AddLane("к дому", h.door) != null) WorldGraph.BuildLaneGrid(); // прямо от двери, без шага наружу
+                else if (WorldGraph.PathDist(h.door.x, h.door.y) > 6f) unreachable.Add(h);
+                if (WorldGraph.PathDist(h.door.x, h.door.y) < 6f && WorldGraph.NoLane.Count > nl) WorldGraph.NoLane.RemoveRange(nl, WorldGraph.NoLane.Count - nl);
+                else if (unreachable.Contains(h)) WorldGraph.NoLane.RemoveRange(nl, WorldGraph.NoLane.Count - nl);
+            }
+            // дом, к которому не подойти пешком, не ставим (место остаётся пустым, без сборки)
+            if (unreachable.Count > 0)
+            {
+                foreach (var h in unreachable)
+                {
+                    if (h.site >= 0 && h.site < sites.Count) { var st = sites[h.site]; st.build = null; st.kind = "Removed"; st.r = 0f; st.box = Vector2.zero; st.home = -1; sites[h.site] = st; }
+                    TransportLog.Add($"дом в {h.p.x:0},{h.p.y:0} убран: к нему не проложить тропинку");
+                }
+                // номера домов у мест — заново, по оставшимся
+                var newIdx = new Dictionary<WorldGraph.Home, int>();
+                var keep = new List<WorldGraph.Home>();
+                foreach (var h in WorldGraph.Homes) if (!unreachable.Contains(h)) { newIdx[h] = keep.Count; keep.Add(h); }
+                var old = new List<WorldGraph.Home>(WorldGraph.Homes);
+                WorldGraph.Homes.Clear(); WorldGraph.Homes.AddRange(keep);
+                for (int i = 0; i < sites.Count; i++)
+                    if (sites[i].home >= 0 && sites[i].home < old.Count)
+                    { var st = sites[i]; st.home = newIdx.TryGetValue(old[st.home], out int ni) ? ni : -1; sites[i] = st; }
             }
             // от мостков домов на сваях — к ближайшему пути
             foreach (var (p, dir) in walkEnds)
@@ -408,6 +438,29 @@ namespace FoxLife
             }
             walkEnds.Clear();
             FixDoors();
+            // дом в поселении, отступивший от улицы или площади, — дорожка от крыльца до мостовой
+            foreach (var h in WorldGraph.Homes)
+            {
+                if (h.kind == HouseKind.Stilt || WorldGraph.PathDist(h.door.x, h.door.y) < 2.5f) continue;
+                float se = StreetEdge(h.door, 12f, -1, out _, out _, out var on);
+                Vector2 to = h.door; bool has = false;
+                if (se < 12f) { if (se > 1.2f) { to = on; has = true; } }
+                else
+                    for (float t = 1f; t <= 10f && !has; t += 0.5f)
+                        for (int a = 0; a < 16 && !has; a++)
+                        {
+                            var q = h.door + Dir(a * 22.5f) * t;
+                            if (PlazaAt(q.x, q.y, out _)) { to = q; has = t > 1.5f; if (!has) t = 99f; }
+                        }
+                if (!has) continue;
+                var path = new List<Vector2>();
+                float len = (to - h.door).magnitude;
+                for (float t = 0f; t < len; t += 1f) path.Add(Vector2.Lerp(h.door, to, t / len));
+                path.Add(to);
+                if (path.Count >= 2) WorldGraph.Lanes.Add(new WorldGraph.Lane { name = "к дому", p = path.ToArray() });
+            }
+            WorldGraph.BuildLaneGrid();
+            WorldGraph.GradeLanes(); // дальше земля под тропинками — по их профилю (ступеньки ниже — уже по ней)
             LanesMs = lw.ElapsedMilliseconds;
             // мосты — только над настоящей водой (река, ручей, пруд), и не два рядом
             var bridges = new List<Vector2>();
@@ -416,15 +469,21 @@ namespace FoxLife
                 int start = -1;
                 for (int i = 0; i < line.Length; i++)
                 {
-                    var q = line[i];
-                    bool wet = i < line.Length - 1 && Island.ValleyWeight(q.x, q.y) < 0.3f && Island.CoastDist(q.x, q.y) > 0f
-                        && Island.CoastDist(q.x, q.y) > 6f
-                        && ((Island.WaterNear(q.x, q.y, out float hw, out _, out _, out float wt) < hw + 0.4f && wt > 30f) || Island.RiverDist(q.x, q.y) < Island.RiverHalf(q.y) + 0.5f
-                            || (Island.LakeDist(q.x, q.y) < 1.0f && G(q) < -0.15f));
+                    // вода под отрезком (а не только в его точках: шаг пути 2–3 м, узкий ручей проскакивал между ними —
+                    // и дорога шла через русло без моста)
+                    bool wet = false;
+                    if (i < line.Length - 1)
+                        for (int sub = 0; sub < 6 && !wet; sub++)
+                        {
+                            var q = Vector2.Lerp(line[i], line[i + 1], sub / 6f);
+                            wet = Island.ValleyWeight(q.x, q.y) < 0.3f && Island.CoastDist(q.x, q.y) > 6f
+                                && ((Island.WaterNear(q.x, q.y, out float hw, out _, out _, out float wt) < hw + 0.4f && wt > 6f) || Island.RiverDist(q.x, q.y) < Island.RiverHalf(q.y) + 0.5f
+                                    || (Island.LakeDist(q.x, q.y) < 1.0f && G(q) < -0.15f));
+                        }
                     if (wet && start < 0) start = i;
                     if (!wet && start >= 0)
                     {
-                        var a = line[Mathf.Max(0, start - 1)]; var b = line[i];
+                        var a = line[start]; var b = line[i];
                         start = -1;
                         float L = (b - a).magnitude;
                         if (L > 45f || L < 0.5f) continue;
@@ -462,6 +521,10 @@ namespace FoxLife
                     AddWay("Stairs", mid, 0.8f, lm => lm.Stairs(run));
                 }
             }
+            // горный транспорт: фуникулёр — к местам на кручах без тропинки, висячие мостики — над ущельями
+            TransportLog.Clear();
+            PlanFuniculars();
+            PlanGorgeBridges();
         }
 
         // ================= трамвай =================
@@ -888,18 +951,32 @@ namespace FoxLife
         public void Spring(Vector2 p, int seed)
         {
             if (Rec("Spring", p, seed)) return;
-            float y0 = Mathf.Round(G(p) * 4f) / 4f;
-            var v = new Vox(V(-3.5f, -1.5f, -3.5f), V(3.5f, 2f, 3.5f), 0.25f, seed);
-            var moss = H("#6F9E5B"); var water = Vox.Glow(H("#9FD8F0"), 0.92f);
+            // на склоне чаша — у нижнего края (не висит над обрывом), камни кольца — каждый на своей земле:
+            // сверху они уходят в склон, и вода будто выходит из горы
+            float yaw = Hs(seed, 9, 9) * 360f; var rot = Quaternion.Euler(0, yaw, 0);
+            float low = G(p);
+            for (int a8 = 0; a8 < 8; a8++) low = Mathf.Min(low, G(p + Dir(a8 * 45f) * 1.4f));
+            float y0 = Mathf.Round(low * 4f) / 4f, top = 0f;
+            var stones = new (Vector2 a, float r, float gy)[8];
             for (int i = 0; i < 8; i++)
             {
                 var a = Dir(i * 45f + Hs(seed, i, 1) * 20f) * (2.2f + Hs(seed, i, 2) * 0.6f);
-                float r = 0.5f + Hs(seed, i, 3) * 0.45f;
-                v.Ball(V(a.x, r * 0.5f - 0.2f, a.y), new Vector3(r, r * 0.8f, r), q => q.y > r * 0.35f ? moss : Hs(Mathf.FloorToInt(q.x * 4), Mathf.FloorToInt(q.y * 4), Mathf.FloorToInt(q.z * 4)) < 0.5f ? Stone : StoneDark);
+                var w = rot * V(a.x, 0, a.y);
+                float gy = G(p + new Vector2(w.x, w.z)) - y0;
+                stones[i] = (a, 0.5f + Hs(seed, i, 3) * 0.45f, gy);
+                top = Mathf.Max(top, gy);
             }
-            v.Cyl(V(0, -1f, 0), 1.3f, 1.25f, q => q.y > 0f && q.x * q.x + q.z * q.z < 1.0f ? water : StoneDark);
+            var v = new Vox(V(-3.5f, -2.5f, -3.5f), V(3.5f, top + 2f, 3.5f), 0.25f, seed);
+            var moss = H("#6F9E5B"); var water = Vox.Glow(H("#9FD8F0"), 0.92f);
+            foreach (var (a, r, gy) in stones)
+            {
+                float cy = Mathf.Max(gy, 0f) + r * 0.5f - 0.2f;
+                v.Ball(V(a.x, cy, a.y), new Vector3(r, r * 0.8f, r), q => q.y > cy + r * 0.25f ? moss : Hs(Mathf.FloorToInt(q.x * 4), Mathf.FloorToInt(q.y * 4), Mathf.FloorToInt(q.z * 4)) < 0.5f ? Stone : StoneDark);
+                if (gy < -0.3f) v.Cyl(V(a.x, gy - 0.3f, a.y), r * 0.8f, cy - gy + 0.3f, StoneDark); // под камнем на спуске — опора из камня
+            }
+            v.Cyl(V(0, -2f, 0), 1.3f, 2.25f, q => q.y > 0f && q.x * q.x + q.z * q.z < 1.0f ? water : StoneDark);
             v.Erase(V(-0.9f, 0.1f, -0.9f), V(0.9f, 0.5f, 0.9f));
-            Mesh(v, "Родник", V(p.x, y0, p.y), Hs(seed, 9, 9) * 360f);
+            Mesh(v, "Родник", V(p.x, y0, p.y), yaw);
         }
     }
 }

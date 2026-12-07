@@ -40,8 +40,15 @@ namespace FoxLife
             return new Color(Mathf.Clamp01(c.r + k), Mathf.Clamp01(c.g + k), Mathf.Clamp01(c.b + k * 0.8f), c.a);
         }
 
-        /// <summary>Главная операция: все клетки в рамке [a, b], для которых inside(p) — красим color(p) (null — стираем).</summary>
+        /// <summary>
+        /// Главная операция: все клетки в рамке [a, b], для которых inside(p) — красим color(p). null — клетку не трогаем
+        /// (так задают половину шара — купол, шляпку гриба); стирать — только <see cref="Erase"/>. Раньше null стирал,
+        /// и нижняя половина купола вырезала барабан обсерватории и верх ножки грибного дома.
+        /// </summary>
         public void Shape(Vector3 a, Vector3 b, Func<Vector3, bool> inside, Func<Vector3, Color?> color, float vary = 0.035f, bool onlyExisting = false)
+            => Apply(a, b, inside, color, vary, onlyExisting, false);
+
+        void Apply(Vector3 a, Vector3 b, Func<Vector3, bool> inside, Func<Vector3, Color?> color, float vary, bool onlyExisting, bool erase)
         {
             int x0 = Mathf.Max(0, Mathf.FloorToInt((Mathf.Min(a.x, b.x) - min.x) / s)), x1 = Mathf.Min(nx - 1, Mathf.CeilToInt((Mathf.Max(a.x, b.x) - min.x) / s));
             int y0 = Mathf.Max(0, Mathf.FloorToInt((Mathf.Min(a.y, b.y) - min.y) / s)), y1 = Mathf.Min(ny - 1, Mathf.CeilToInt((Mathf.Max(a.y, b.y) - min.y) / s));
@@ -55,9 +62,10 @@ namespace FoxLife
                         if (p.x < lo.x || p.x > hi.x || p.y < lo.y || p.y > hi.y || p.z < lo.z || p.z > hi.z) continue;
                         if (inside != null && !inside(p)) continue;
                         int i = Idx(x, y, z);
+                        if (erase) { on[i] = false; continue; }
                         if (onlyExisting && !on[i]) continue;
                         var c = color(p);
-                        if (c == null) { if (!onlyExisting) on[i] = false; continue; } // перекраска пропускает пустое, фигура — стирает
+                        if (c == null) continue;
                         on[i] = true;
                         col[i] = Vary(c.Value, x, y, z, vary);
                     }
@@ -65,7 +73,7 @@ namespace FoxLife
 
         public void Box(Vector3 a, Vector3 b, Color c, float vary = 0.035f) => Shape(a, b, null, p => c, vary);
         public void Box(Vector3 a, Vector3 b, Func<Vector3, Color?> c, float vary = 0.035f) => Shape(a, b, null, c, vary);
-        public void Erase(Vector3 a, Vector3 b, Func<Vector3, bool> inside = null) => Shape(a, b, inside, p => null);
+        public void Erase(Vector3 a, Vector3 b, Func<Vector3, bool> inside = null) => Apply(a, b, inside, null, 0f, false, true);
         /// <summary>Перекрасить только уже занятые клетки (окна, полосы, надписи).</summary>
         public void Paint(Vector3 a, Vector3 b, Func<Vector3, Color?> c, Func<Vector3, bool> inside = null) => Shape(a, b, inside, c, 0.03f, true);
 

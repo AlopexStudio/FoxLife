@@ -286,11 +286,26 @@ namespace FoxLife
             }
             // рельсы: невысокая насыпь или неглубокая выемка (глубже — тоннель, выше — виадук, землю там не трогаем)
             float tr = WorldGraph.RailDist(x, z, out float ry, out int mode);
-            if (mode == 0 && tr < 22f)
+            // у начала виадука, пока он низко над сушей, — тоже насыпь (устой моста), иначе рельсы висят над откосом
+            if ((mode == 0 || (mode == 1 && h > 0.3f && ry - h < 1.6f)) && tr < 22f)
             {
                 float reach = Mathf.Min(21f, 2.6f + Mathf.Abs(ry - h) * 2f + 1f);
                 float k = Mathf.Max(Smooth(-0.1f, 0.3f, h), ry - 0.15f < h ? 1f : 0f);
+                // откос насыпи не заходит на улицу поселения (уступ поперёк мостовой): у её края гаснет
+                if (tr < reach && tr > 2.2f && Landmarks.TownNear(x - 2f, z - 2f, 4f))
+                    k *= Smooth(-0.2f, 1.2f, Landmarks.StreetEdge(x, z, 3f, out _));
                 if (tr < reach) h = Mathf.Lerp(h, Mathf.Lerp(ry - 0.15f, h, Smooth(2.2f, reach, tr)), k);
+            }
+            // тропинки: земля под ними выровнена вдоль по профилю (немного, до ±0,7 м), края — плавные откосы
+            if (WorldGraph.LanesGraded && h > -0.2f)
+            {
+                float ld = WorldGraph.LaneDist(x, z, out float ly);
+                if (ld < 5f && !float.IsNaN(ly))
+                {
+                    float reach = Mathf.Min(5f, 1.6f + Mathf.Abs(ly - h) * 2f);
+                    float lw = WaterNear(x, z, out float lwh), kw = Smooth(lwh + 2f, lwh + 4f, lw); // русло не засыпаем — там мостик
+                    if (ld < reach && kw > 0f) h = Mathf.Lerp(h, Mathf.Lerp(ly, h, Smooth(0.9f, reach, ld)), kw);
+                }
             }
             return h;
         }
@@ -328,13 +343,14 @@ namespace FoxLife
         public static float Height(float x, float z, System.Func<float, float, float> valley)
         {
             float w = ValleyWeight(x, z);
-            if (w >= 0.999f) return valley(x, z);
+            if (w >= 0.999f) return Channel(x, z, valley(x, z));
             float h = IslandHeight(x, z);
             if (w > 0.001f)
             {
                 h = Mathf.Lerp(h, valley(x, z), w);
                 // на переходе к долине дороги и рельсы острова по-прежнему лежат на своём полотне, а не висят над смешанной землёй
                 if (!Routes.NoWays && !WorldFile.Loaded) h = Ways(x, z, h);
+                h = Channel(x, z, h);
             }
             // ручей долины начинается на острове, за её краем: русло режем и там (иначе лента воды лежит на траве)
             float cd = Town.CreekDistT(x, z, out float ct);

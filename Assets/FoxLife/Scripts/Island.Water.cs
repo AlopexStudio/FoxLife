@@ -65,7 +65,8 @@ namespace FoxLife
                     else if (def.goal == 2) goal = (i, k) => CoastDist(Routes.X(i), Routes.Z(k)) < -3f;
                     var path = Routes.Find(def.src, dst, cost, 260f, goal);
                     if (path == null) { Debug.LogWarning("FoxLife: русло не найдено: " + def.name); continue; }
-                    var pts = Routes.Resample(Routes.Smooth(path, 3), 2f);
+                    // русло петляет (по линейке реки не текут); виляние не уводит в море раньше устья
+                    var pts = Routes.Organic(path, 2f, def.spring ? 1.2f : 2.6f, 34f, def.name.Length * 31 + (int)def.src.x, def.goal == 2 ? null : (System.Func<Vector2, bool>)(q => CoastDist(q.x, q.y) > 4f), 1.5f);
                     var w = new Waterway { name = def.name, mouth = def.mouth, p = pts, half0 = def.h0, half1 = def.h1, depth = def.depth, spring = def.spring };
                     int n = pts.Length;
                     w.surf = new float[n];
@@ -124,6 +125,20 @@ namespace FoxLife
         public static float StreamBed(float x, float z, out float bed) => WaterNear(x, z, out _, out _, out bed);
 
         public static float StreamDist(float x, float z) => WaterNear(x, z, out _, out _, out _);
+
+        /// <summary>
+        /// Русло там, где земля — по правилам долины (её край, низовье Лисьего ручья): узкая ложбина с дном на своём
+        /// уровне. Без неё низовье первые 60 м шло по сухой траве — ручей долины не доходил до реки.
+        /// </summary>
+        static float Channel(float x, float z, float h)
+        {
+            if (WorldFile.Loaded || waysBuilding) return h;
+            float d = WaterNear(x, z, out float half, out float surf, out float bed);
+            if (d > half + 9f) return h;
+            float e = Mathf.Max(0f, d - half);
+            float bank = bed + Smooth(0f, 2.5f, e) * 0.9f + e * 0.35f;
+            return Mathf.Lerp(Mathf.Min(h, bank), h, Smooth(half + 5f, half + 9f, d));
+        }
 
         /// <summary>Русло: дно на своём уровне, пологая долина по сторонам (только опускаем землю).</summary>
         static float CarveWater(float x, float z, float h)

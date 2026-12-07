@@ -24,21 +24,23 @@ os.makedirs(OUT, exist_ok=True)
 S, MINY, REGION = 0.25, -2.0, 256
 WATER = -0.25
 SURF = ["Grass", "Road", "Curb", "Gravel", "Path", "Sand", "Plaza", "Forest", "Rock", "Snow", "Wild", "Meadow", "PathX",
-        "Field", "Lavender", "Blossom", "Glow", "Elder", "Beach", "Sunflower", "Plowed", "Pebble", "Dirt", "Heather"]
+        "Field", "Lavender", "Blossom", "Glow", "Elder", "Beach", "Sunflower", "Plowed", "Pebble", "Dirt", "Heather",
+        "Flag", "Boards", "Petal", "Shell", "Slate", "Mossy", "Straw"]
 SURF_COL = {"Grass": "#9ACB7C", "Road": "#CDBFA6", "Curb": "#B9B2A6", "Gravel": "#C2B49A", "Path": "#E2D6C1", "Sand": "#E8D9A8",
             "Plaza": "#D8CBB2", "Forest": "#6F9A55", "Rock": "#9C979A", "Snow": "#F4F7FA", "Wild": "#B9D48A", "Meadow": "#A9D488",
             "PathX": "#E2D6C1", "Field": "#E8C860", "Lavender": "#9F86D0", "Blossom": "#D8B0C4", "Glow": "#7FA79A", "Elder": "#5E8A4E",
-            "Beach": "#F0E2B6", "Sunflower": "#E8C030", "Plowed": "#A88566", "Pebble": "#B5ADA0", "Dirt": "#B49A78", "Heather": "#B08AB8"}
-WAYS = {SURF.index(n) for n in ("Road", "Curb", "Gravel", "Path", "PathX", "Plaza", "Dirt")}
+            "Beach": "#F0E2B6", "Sunflower": "#E8C030", "Plowed": "#A88566", "Pebble": "#B5ADA0", "Dirt": "#B49A78", "Heather": "#B08AB8",
+            "Flag": "#D3CABC", "Boards": "#A77B53", "Petal": "#E9D0D4", "Shell": "#F4EEE3", "Slate": "#8E99A3", "Mossy": "#9AA592", "Straw": "#D4B270"}
+WAYS = {SURF.index(n) for n in ("Road", "Curb", "Gravel", "Path", "PathX", "Plaza", "Dirt", "Flag", "Boards", "Petal", "Shell", "Slate", "Mossy", "Straw")}
 PLANT = ["Tree", "Pine", "Blossom", "Elder", "Shroom", "Bush", "Orchard", "Birch", "Flowers", "Rock", "Reed", "Palm"]
 # постройки, которые не стоят на земле всем низом (мосты, перроны, шары, корабли, парящие острова…)
 NOT_ON_GROUND = {"Ship", "Balloon", "TramCarOn", "Rails", "SkyIslet", "RopeBridge", "Pier", "Bridge", "BridgeDeck", "Platform",
                  "Ruins", "ValleyStop", "Stairs", "Spring", "BalloonTower", "CaveArch", "HotSpring", "TreeHouse", "Crystals",
                  "StreetLamp", "Signpost", "Valley:Флажки", "Valley:Кувшинки", "Valley:Фонарь", "Valley:Вывеска", "Valley:Маркиза",
-                 "Valley:Зонтик", "Valley:Купол обсерватории", "ValleyBridge", "Boardwalk"}
+                 "Valley:Зонтик", "Valley:Купол обсерватории", "ValleyBridge", "Boardwalk", "GorgeBridge", "Funicular"}
 PASSABLE = {"Bridge", "BridgeDeck", "RopeBridge", "Stairs", "CaveArch", "Pier", "Platform", "Rails", "TramStop", "ValleyStop",
             "Balloon", "Ship", "SkyIslet", "TramCarOn", "StreetLamp", "Signpost", "Spring", "ValleyBridge", "Valley:Флажки",
-            "Valley:Кувшинки", "Boardwalk"}
+            "Valley:Кувшинки", "Boardwalk", "GorgeBridge", "Funicular"}
 
 
 def inflate(b):
@@ -287,24 +289,28 @@ for why, lst in first.items():
         P("растение " + why, x, z, f"{name} в {where(x, z)} {why} (до земли {dy:+.2f} м); всего таких {pk[why]}")
 
 # 5. тропинки и дороги: по обрыву без ступенек, сквозь постройки
-def walk(p, step=0.5):
+def walk(p, step=0.5, seg=False):
     pts = [(p[j], p[j + 1]) for j in range(0, len(p), 2)]
-    for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+    for si_, ((ax, az), (bx, bz)) in enumerate(zip(pts, pts[1:])):
         L = math.hypot(bx - ax, bz - az)
         m = max(1, int(L / step))
         for j in range(m):
             t = j / m
-            yield ax + (bx - ax) * t, az + (bz - az) * t
+            yield (si_, ax + (bx - ax) * t, az + (bz - az) * t) if seg else (ax + (bx - ax) * t, az + (bz - az) * t)
 
 
 for kind, lst in (("тропинка", W["lanes"]), ("дорога", W["roads"])):
     for ln in lst:
-        pts = list(walk(ln["p"]))
+        segs = list(walk(ln["p"], seg=True))
+        pts = [(x, z) for _, x, z in segs]
         if len(pts) < 2: continue
+        stairs = set(ln.get("stairs") or [])
         L = len(pts) * 0.5
         run, worst, at = 0.0, 0.0, None
         for j in range(1, len(pts)):
             (ax, az), (bx, bz) = pts[j - 1], pts[j]
+            if segs[j][0] in stairs or segs[j - 1][0] in stairs:  # на ступеньках круто — для того они и есть
+                run = 0.0; continue
             rise = abs(g_at(bx, bz) - g_at(ax, az))
             gr = rise / 0.5
             if gr > 0.85:
@@ -371,7 +377,7 @@ for w in W["waterways"]:
     for j in range(0, len(p) // 2, 3):
         x, z = p[2 * j], p[2 * j + 1]
         g = g_at(x, z)
-        if sf[j] > -0.2 and g > sf[j] - 0.05:
+        if g > sf[j] - 0.05:  # и у рек на уровне моря: дно выше воды — сухое русло
             P("ручей сухой", x, z, f"«{w['name']}» в {where(x, z)}: дно {g:.2f} выше воды {sf[j]:.2f}"); break
 
 # 7. рельсы по земле: насыпь и выемка совпадают с землёй

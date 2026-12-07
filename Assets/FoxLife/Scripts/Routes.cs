@@ -284,6 +284,39 @@ namespace FoxLife
             return p;
         }
 
+        /// <summary>
+        /// Живой путь из ломаной поиска (сетка 4 м, 16 направлений — прямые отрезки с углами): убрать «лесенку»,
+        /// сгладить повороты в дуги и чуть повилять на прямых (amp — размах, м; wave — длина волны, м), чтобы не было
+        /// идеально ровных линий. Концы на месте (виляние к концам сходит на нет). ok — можно ли сдвинуть сюда точку
+        /// (не в воду, не в постройку); где нельзя, точка остаётся на сглаженной линии.
+        /// </summary>
+        public static Vector2[] Organic(List<Vector2> path, float step, float amp, float wave, int seed, System.Func<Vector2, bool> ok = null, float tol = 1.2f)
+        {
+            if (path.Count < 2) return path.ToArray();
+            var smooth = Resample(Smooth(Simplify(NoZigzag(path), tol), 4), step);
+            if (amp <= 0f || smooth.Length < 4) return smooth;
+            int n = smooth.Length;
+            var cum = new float[n];
+            for (int i = 1; i < n; i++) cum[i] = cum[i - 1] + (smooth[i] - smooth[i - 1]).magnitude;
+            float L = cum[n - 1];
+            float ph1 = VoxelTerrain.Hash(seed, 17, 3) * 6.283f, ph2 = VoxelTerrain.Hash(seed, 18, 3) * 6.283f;
+            float w1 = wave * (0.8f + VoxelTerrain.Hash(seed, 19, 3) * 0.4f), w2 = w1 * 0.43f;
+            var res = new Vector2[n];
+            for (int i = 0; i < n; i++)
+            {
+                var t = (smooth[Mathf.Min(n - 1, i + 1)] - smooth[Mathf.Max(0, i - 1)]);
+                var nrm = t.sqrMagnitude > 1e-6f ? new Vector2(-t.y, t.x).normalized : Vector2.zero;
+                float s = cum[i];
+                float taper = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(s / (wave * 0.5f))) * Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((L - s) / (wave * 0.5f)));
+                float off = amp * taper * (0.65f * Mathf.Sin(s / w1 * 6.283f + ph1) + 0.35f * Mathf.Sin(s / w2 * 6.283f + ph2));
+                var q = smooth[i] + nrm * off;
+                res[i] = ok == null || ok(q) ? q : smooth[i];
+            }
+            // где сдвиг отменён, мог остаться излом — ещё раз мягко
+            var list = new List<Vector2>(res);
+            return Resample(Smooth(list, 1), step);
+        }
+
         /// <summary>Точки через каждые step метров.</summary>
         public static Vector2[] Resample(List<Vector2> p, float step)
         {

@@ -292,6 +292,16 @@ namespace FoxLife
             return nv;
         }
 
+        /// <summary>Ползунок с шагом «в разах» (для дальностей от десятков метров до километров): равные доли ползунка — равные множители.</summary>
+        float GfxLogSlider(string name, string tip, float val, float min, float max, string shown)
+        {
+            float u = Mathf.Log(Mathf.Clamp(val, min, max) / min) / Mathf.Log(max / min);
+            float nu = GfxSlider(name, tip, u, 0f, 1f, shown);
+            return nu == u ? val : min * Mathf.Pow(max / min, nu);
+        }
+
+        static float Nice(float x) => x < 200f ? Mathf.Round(x / 5f) * 5f : x < 1000f ? Mathf.Round(x / 10f) * 10f : Mathf.Round(x / 50f) * 50f;
+
         void GfxSection()
         {
             GUILayout.Space(8);
@@ -303,20 +313,22 @@ namespace FoxLife
                 if (Btn(GfxSettings.PresetNames[i], false, W(160))) Defer(() => GfxSettings.Preset(k));
             }
             GUILayout.EndHorizontal();
-            float d = GfxSlider("Подробная земля", "Сколько метров вокруг камеры земля из мелких кубиков. Меньше — быстрее", GfxSettings.Detail, 60f, 170f, $"{GfxSettings.Detail:0} м");
-            float m = GfxSlider("Средний вид", "Докуда земля ступеньками по метру (дальше — совсем простой вид). Влево до конца — выключен",
-                GfxSettings.Mid < 150f ? 100f : GfxSettings.Mid, 100f, 800f, GfxSettings.Mid < 150f ? "выкл" : $"{GfxSettings.Mid:0} м");
-            float v = GfxSlider("Дальность обзора", "Как далеко видно с земли и как густа дымка вдали", GfxSettings.View, 0.6f, 2.5f, $"×{GfxSettings.View:0.0}");
-            float t = GfxSlider("Настоящие деревья", "Сколько вокруг объёмных деревьев и кустов (дальше — простые кроны)", GfxSettings.Trees, 0.5f, 1.6f, $"×{GfxSettings.Trees:0.0}");
-            float sc = GfxSlider("Разрешение кадра", "Меньше — быстрее, но картинка мягче", GfxSettings.Scale, 0.5f, 1f, $"{GfxSettings.Scale * 100f:0}%");
-            if (d != GfxSettings.Detail || v != GfxSettings.View || t != GfxSettings.Trees || sc != GfxSettings.Scale || Mathf.Abs(m - (GfxSettings.Mid < 150f ? 100f : GfxSettings.Mid)) > 0.01f)
+            float d = GfxLogSlider("Подробная земля", "Сколько метров вокруг камеры земля из мелких кубиков. Меньше — быстрее; до конца вправо — весь остров (нужно много памяти)",
+                GfxSettings.Detail, GfxSettings.DetailMin, GfxSettings.DetailMax, GfxSettings.Detail >= GfxSettings.DetailMax ? "весь остров" : $"{GfxSettings.Detail:0} м");
+            float midShown = GfxSettings.Mid < GfxSettings.MidMin ? 100f : GfxSettings.Mid;
+            float m = GfxLogSlider("Средний вид", "Докуда земля ступеньками по метру (дальше — совсем простой вид). Влево до конца — выключен",
+                midShown, 100f, GfxSettings.MidMax, GfxSettings.Mid < GfxSettings.MidMin ? "выкл" : $"{GfxSettings.Mid:0} м");
+            float v = GfxLogSlider("Дальность обзора", "Как далеко видно с земли и как густа дымка вдали", GfxSettings.View, GfxSettings.ViewMin, GfxSettings.ViewMax, $"×{GfxSettings.View:0.0}");
+            float t = GfxLogSlider("Настоящие деревья", "Сколько вокруг объёмных деревьев и кустов (дальше — простые кроны)", GfxSettings.Trees, GfxSettings.TreesMin, GfxSettings.TreesMax, $"×{GfxSettings.Trees:0.0}");
+            float sc = GfxSlider("Разрешение кадра", "Меньше — быстрее, но картинка мягче; больше 100% — чётче (рендер крупнее экрана)", GfxSettings.Scale, GfxSettings.ScaleMin, GfxSettings.ScaleMax, $"{GfxSettings.Scale * 100f:0}%");
+            if (d != GfxSettings.Detail || v != GfxSettings.View || t != GfxSettings.Trees || sc != GfxSettings.Scale || m != midShown)
                 Defer(() =>
                 {
-                    GfxSettings.Detail = Mathf.Round(d / 5f) * 5f; GfxSettings.View = Mathf.Round(v * 10f) / 10f; GfxSettings.Trees = Mathf.Round(t * 10f) / 10f;
-                    GfxSettings.Mid = m < 150f ? 0f : Mathf.Round(m / 10f) * 10f; GfxSettings.Scale = Mathf.Round(sc * 20f) / 20f;
+                    GfxSettings.Detail = Nice(d); GfxSettings.View = Mathf.Round(v * 10f) / 10f; GfxSettings.Trees = Mathf.Round(t * 10f) / 10f;
+                    GfxSettings.Mid = m < GfxSettings.MidMin ? 0f : Nice(m); GfxSettings.Scale = Mathf.Round(sc * 20f) / 20f;
                     GfxSettings.Apply();
                 });
-            if (Btn("Тени — " + GfxSettings.ShadowNames[GfxSettings.Shadows], false, Hh(34))) Defer(() => { GfxSettings.Shadows = (GfxSettings.Shadows + 1) % 4; GfxSettings.Apply(); });
+            if (Btn("Тени — " + GfxSettings.ShadowNames[GfxSettings.Shadows], false, Hh(34))) Defer(() => { GfxSettings.Shadows = (GfxSettings.Shadows + 1) % GfxSettings.ShadowNames.Length; GfxSettings.Apply(); });
             if (Btn(new GUIContent("Сглаживание краёв — " + (GfxSettings.Msaa <= 1 ? "выкл" : "×" + GfxSettings.Msaa), "Ровные края без лесенки; выключенное — быстрее"), false, Hh(34)))
                 Defer(() => { GfxSettings.Msaa = GfxSettings.Msaa >= 8 ? 1 : GfxSettings.Msaa * 2; GfxSettings.Apply(); });
             if (Btn("Зверушки вокруг — " + (GfxSettings.Fauna ? "да" : "нет"), false, Hh(34))) Defer(() => GfxSettings.Fauna = !GfxSettings.Fauna);

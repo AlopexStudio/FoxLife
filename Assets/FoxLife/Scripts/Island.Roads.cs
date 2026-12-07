@@ -44,7 +44,30 @@ namespace FoxLife
             float c = len * (1f + 6f * gr + 600f * Mathf.Max(0f, gr - 0.08f) * Mathf.Max(0f, gr - 0.08f));
             if (Routes.Wet(i1, k1)) c += len * 12f;
             if (Routes.Valley(i1, k1) > 0.7f) c += len * 8f;
+            // вдоль уже проложенной дороги (вплотную, но не по ней) — дорого: две дороги рядом на разной высоте —
+            // это обрыв между ними; примыкание у концов участка пути — можно
+            if (nearRoad != null && nearRoad.Contains(((long)i1 << 32) | (uint)k1))
+            {
+                float x = Routes.X(i1), z = Routes.Z(k1);
+                if ((new Vector2(x, z) - legA).sqrMagnitude > 900f && (new Vector2(x, z) - legB).sqrMagnitude > 900f) c += len * 6f;
+            }
             return c;
+        }
+
+        static HashSet<long> nearRoad;
+        static Vector2 legA, legB;
+
+        /// <summary>Клетки поиска пути в 10 м от готовой дороги.</summary>
+        static void MarkNearRoad(Vector2[] pts)
+        {
+            nearRoad ??= new HashSet<long>();
+            foreach (var q in pts)
+            {
+                int ci = Routes.Cell(q, out int ck);
+                for (int di = -3; di <= 3; di++)
+                    for (int dk = -3; dk <= 3; dk++)
+                        if (di * di + dk * dk <= 7) nearRoad.Add(((long)(ci + di) << 32) | (uint)(ck + dk));
+            }
         }
 
         static void EnsureRoads()
@@ -68,21 +91,26 @@ namespace FoxLife
                                 var nb = via[i == 0 ? 1 : i - 1];
                                 via[i] = Settlements[si].c + (nb - Settlements[si].c).normalized * Settlements[si].r * TownGate[si];
                             }
+                    float joinY = float.NaN;
                     if (d.join >= 0 && d.join < list.Count)
                     {
                         // начало — на уже проложенной дороге, в ближайшей к цели точке
                         var o = list[d.join]; float best = float.MaxValue;
-                        foreach (var q in o) { float dd = (q - via[1]).sqrMagnitude; if (dd < best) { best = dd; via[0] = q; } }
+                        for (int qi = 0; qi < o.Length; qi++) { float dd = (o[qi] - via[1]).sqrMagnitude; if (dd < best) { best = dd; via[0] = o[qi]; joinY = ys[d.join][qi]; } }
                     }
                     var path = new List<Vector2>();
                     for (int i = 0; i + 1 < via.Length; i++)
                     {
+                        legA = via[i]; legB = via[i + 1];
                         var leg = Routes.Find(via[i], via[i + 1], RoadCost, 240f);
                         if (leg == null) { leg = new List<Vector2> { via[i], via[i + 1] }; Debug.LogWarning("FoxLife: дорога напрямую: " + d.name); }
                         if (path.Count > 0) leg.RemoveAt(0);
                         path.AddRange(leg);
                     }
-                    var pts = SquareCrossings(Routes.Resample(Routes.Smooth(Routes.Simplify(Routes.NoZigzag(path), 2f), 3), 3f));
+                    // дорога — плавными дугами и с лёгким вилянием на прямых (ровная как по линейке выглядит искусственно);
+                    // через воду — поперёк, мост прямой
+                    System.Func<Vector2, bool> dry = q => { int ci = Routes.Cell(q, out int ck); return !Routes.Wet(ci, ck) && Routes.Coast(ci, ck) > 3f; };
+                    var pts = SquareCrossings(Routes.Organic(path, 3f, 1.6f, 46f, list.Count * 13 + 5, dry, 2f));
                     // высота — природная, сглаженная вдоль пути (без ухабов, но и без насыпей)
                     var raw = new float[pts.Length]; var y = new float[pts.Length];
                     for (int i = 0; i < pts.Length; i++) raw[i] = Routes.Nat(pts[i].x, pts[i].y);
@@ -111,10 +139,25 @@ namespace FoxLife
                         for (int i = 1; i < pts.Length; i++) y[i] = Mathf.Clamp(y[i], y[i - 1] - g, y[i - 1] + g);
                         for (int i = pts.Length - 2; i >= 0; i--) y[i] = Mathf.Clamp(y[i], y[i + 1] - g, y[i + 1] + g);
                     }
+                    // концы — точно на высоте того, к чему дорога приходит: к дороге, от которой ответвилась, и к земле
+                    // у въезда в поселение (его площадка); иначе на стыке — обрыв между профилями. Поправка гаснет
+                    // плавно, на длине, где уклон от неё не больше ~10 %
+                    {
+                        var acc = new float[pts.Length];
+                        for (int i = 1; i < pts.Length; i++) acc[i] = acc[i - 1] + (pts[i] - pts[i - 1]).magnitude;
+                        float total = acc[pts.Length - 1];
+                        float d0 = (float.IsNaN(joinY) ? Routes.Nat(pts[0].x, pts[0].y) : joinY) - y[0];
+                        float d1 = Routes.Nat(pts[pts.Length - 1].x, pts[pts.Length - 1].y) - y[pts.Length - 1];
+                        float l0 = Mathf.Min(total * 0.5f, Mathf.Max(20f, Mathf.Abs(d0) / 0.1f)), l1 = Mathf.Min(total * 0.5f, Mathf.Max(20f, Mathf.Abs(d1) / 0.1f));
+                        for (int i = 0; i < pts.Length; i++)
+                            y[i] += d0 * (1f - Smooth(0f, l0, acc[i])) + d1 * (1f - Smooth(0f, l1, total - acc[i]));
+                    }
                     list.Add(pts); ys.Add(y); names.Add(d.name);
+                    MarkNearRoad(pts);
                 }
             }
             catch (System.Exception e) { Debug.LogWarning("FoxLife: дороги: " + e); }
+            nearRoad = null;
             roads = list.ToArray(); roadY = ys.ToArray(); roadNames = names.ToArray();
             rgrid = new SegGrid(24f);
             for (int i = 0; i < roads.Length; i++) rgrid.AddLine(roads[i], roadY[i], i);

@@ -129,7 +129,12 @@ namespace FoxLife
             // место проверяли кругом, а дом — прямоугольник: его углы не должны подойти к соседнему дому ближе прохода
             if (!SitesFree(p, half + Vector2.one * 1.5f)) return;
             if (kind != HouseKind.Stilt && kind != HouseKind.Beach) AddPad(p, half + Vector2.one * 0.5f, 1.5f);
-            Add("House", p, r, l => l.House(p, box[0], seed, kind), yaw, half);
+            int cul = (int)CultureAt(p); // облик — культуры поселения или местности
+            // габарит места — со свесами крыши (у выгнутых и каменных крыш они шире) и сетями на шестах у торца
+            var cd = Def(cul);
+            var eave = Vector2.one * (EaveOf(cul) + 0.1f);
+            if (cd.nets) { if (Mathf.Abs(half.x - hw * 0.5f) < 0.01f) eave.x += 1f; else eave.y += 1f; }
+            Add("House", p, r, l => l.House(p, box[0], seed, kind, cul), yaw, half + eave);
             var face = new Vector2(-Mathf.Sin(yaw * Mathf.Deg2Rad), -Mathf.Cos(yaw * Mathf.Deg2Rad));
             AddHomeNode(p, yaw, kind, p + face * (r * 0.75f + 1.2f), r);
             WorldGraph.Homes[WorldGraph.Homes.Count - 1].yawBox = box;
@@ -282,6 +287,8 @@ namespace FoxLife
                 wSum += k; tSum += k * (h + dy); wMax = Mathf.Max(wMax, k);
             }
             if (wSum <= 0f) return h;
+            // откос площадки не заходит на улицу: к её краю гаснет (иначе поперёк мостовой — уступ)
+            if (TownNear(x - 2f, z - 2f, 4f)) wMax *= Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.2f, 1.2f, StreetEdge(x, z, 3f, out _)));
             return Mathf.Lerp(h, tSum / wSum, wMax);
         }
 

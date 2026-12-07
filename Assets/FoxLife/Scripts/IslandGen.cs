@@ -173,19 +173,26 @@ namespace FoxLife
                     float tot = 0;
                     for (int s = 0; s < Seeds.Length; s++)
                     {
-                        float e = Mathf.Exp(-(dist[s] - dmin) / 20f);
+                        float e = Mathf.Exp(-(dist[s] - dmin) / 26f);
                         if (e < 0.01f) continue;
                         wts[(int)Seeds[s].z] += e; tot += e;
                     }
-                    int best = 0; float bw = 0, relief = 0, cliff = 0;
+                    int best = 0; float relief = 0, cliff = 0;
+                    // зона клетки — не «самая сильная» (тогда границы — прямые рёбра мозаики), а по весам с шумом:
+                    // в полосе перехода зоны заходят друг в друга пятнами и языками, как настоящие опушки и луга
+                    float u = Mathf.Clamp01((Mathf.PerlinNoise(x * 0.035f + 91f, z * 0.035f - 17f) - 0.5f) * 1.3f
+                        + (Mathf.PerlinNoise(x * 0.11f - 5f, z * 0.11f + 44f) - 0.5f) * 0.55f + 0.5f);
+                    float acc = 0; bool picked = false;
                     for (int zi = 0; zi < ZoneCount; zi++)
                     {
                         if (wts[zi] <= 0) continue;
                         float wz = wts[zi] / tot;
                         wts[zi] = wz;
-                        if (wz > bw) { bw = wz; best = zi; }
+                        acc += wz;
+                        if (!picked && u < acc) { best = zi; picked = true; }
                         if (wz > 0.015f) { relief += wz * Relief((Zone)zi, x, z, w); cliff += wz * Cliffy((Zone)zi); }
                     }
+                    if (!picked) for (int zi = ZoneCount - 1; zi >= 0; zi--) if (wts[zi] > 0) { best = zi; break; }
                     // река течёт по пойме: рядом с ней рельеф ниже и спокойнее
                     float rd = RiverDist(x, z);
                     if (rd < 70f) relief *= Mathf.Lerp(0.45f, 1f, Smooth(8f, 70f, rd));

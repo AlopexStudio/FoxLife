@@ -24,7 +24,7 @@ namespace FoxLife
         public enum NodeKind { Town, Village, Hamlet, Landmark, Station, BalloonPort, Spring, Mouth }
         public class Node { public NodeKind kind; public string name; public Vector2 p; }
         public class Home { public Vector2 p, door; public float yaw, r; public Landmarks.HouseKind kind; public int site = -1; public float[] yawBox; }
-        public class Lane { public string name; public Vector2[] p; public List<int> stairs = new List<int>(); }
+        public class Lane { public string name; public Vector2[] p; public float[] y; public List<int> stairs = new List<int>(); }
         public class Station { public string name; public float s; public Vector3 pos; public Vector2 dir; }
         public class TramLine
         {
@@ -229,7 +229,9 @@ namespace FoxLife
             {
                 if (lockY[i]) continue;
                 float d = y[i] - nat[i];
-                mode[i] = d < -5f ? 2 : (d > 3f || nat[i] < 0.2f) ? 1 : 0;
+                // и у самой кромки воды — уже виадук: соседняя точка в воде, насыпь на откосе берега не держится
+                bool wetNear = nat[i] < 0.2f || (i > 0 && nat[i - 1] < 0.2f) || (i + 1 < n && nat[i + 1] < 0.2f);
+                mode[i] = d < -5f ? 2 : (d > 3f || wetNear) ? 1 : 0;
             }
             // тоннель — только сквозь настоящий холм: длинный (от ~36 м) и где-то над ним 8 м земли и больше;
             // иначе это выемка с пологими травяными откосами. Короткие виадуки — насыпь.
@@ -402,6 +404,55 @@ namespace FoxLife
             return best;
         }
 
+        /// <summary>У тропинок есть свой продольный профиль (земля под ними выровнена вдоль) — с этого момента.</summary>
+        public static bool LanesGraded;
+
+        /// <summary>
+        /// Профиль тропинок: земля под тропинкой, сглаженная вдоль (скользящее среднее ±4,5 м), но не дальше ±0,7 м
+        /// от природной и без сдвига у концов (у двери и на стыке с дорогой). Без него ступеньки повторяли каждый
+        /// уступ вокселей (первая — в три воксела), а тропинка шла по земле ухабами.
+        /// </summary>
+        public static void GradeLanes()
+        {
+            LanesGraded = false;
+            foreach (var l in Lanes)
+            {
+                int n = l.p.Length;
+                var raw = new float[n]; var y = new float[n];
+                for (int i = 0; i < n; i++) raw[i] = Town.Height(l.p[i].x, l.p[i].y);
+                float s = 0, L = 0;
+                for (int i = 1; i < n; i++) L += (l.p[i] - l.p[i - 1]).magnitude;
+                for (int i = 0; i < n; i++)
+                {
+                    if (i > 0) s += (l.p[i] - l.p[i - 1]).magnitude;
+                    float sum = 0, wsum = 0;
+                    for (int k = Mathf.Max(0, i - 3); k <= Mathf.Min(n - 1, i + 3); k++) { float w = 4f - Mathf.Abs(k - i); sum += raw[k] * w; wsum += w; }
+                    float taper = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(Mathf.Min(s, L - s) / 4f));
+                    y[i] = raw[i] + Mathf.Clamp(sum / wsum - raw[i], -0.7f, 0.7f) * taper;
+                }
+                l.y = y;
+            }
+            LanesGraded = true;
+        }
+
+        /// <summary>Расстояние до ближайшей тропинки и высота её профиля там (NaN — профиля нет).</summary>
+        public static float LaneDist(float x, float z, out float y)
+        {
+            y = float.NaN;
+            if (laneGrid == null || !laneGrid.TryGetValue(GKey(Mathf.FloorToInt(x / 16f), Mathf.FloorToInt(z / 16f)), out var l)) return 99f;
+            float best = 99f;
+            var q = new Vector2(x, z);
+            foreach (var (li, si) in l)
+            {
+                var ln = Lanes[li];
+                var a = ln.p[si]; var ab = ln.p[si + 1] - a;
+                float k = Mathf.Clamp01(Vector2.Dot(q - a, ab) / Mathf.Max(1e-4f, ab.sqrMagnitude));
+                float d = (a + ab * k - q).magnitude;
+                if (d < best) { best = d; y = ln.y != null ? Mathf.Lerp(ln.y[si], ln.y[si + 1], k) : float.NaN; }
+            }
+            return best;
+        }
+
         /// <summary>Расстояние до любого пути: дороги, тропинки, улицы столицы и долины.</summary>
         public static float PathDist(float x, float z)
         {
@@ -496,8 +547,13 @@ namespace FoxLife
             if ((join - end).magnitude < 6f) path.Add(join);
             if (outDir != Vector2.zero) path.Insert(0, door);
             // из постройки (стоянка, родник) тропинка начинается у её края, а не изнутри — иначе прошла бы сквозь неё
-            var pts = Island.SquareCrossings(Routes.Resample(Routes.Smooth(path, 2), 2f)); // ручей — поперёк, мостик прямой
-            // сглаживание срезает повороты серпантина — где вышло круче, чем можно пройти, берём путь без сглаживания
+            // живая тропинка: повороты дугами и лёгкое виляние (не прямые отрезки сетки поиска), но не в воду и не в постройки;
+            // ручей — поперёк, мостик прямой
+            int lseed = Lanes.Count * 7 + name.Length;
+            System.Func<Vector2, bool> free = q => { int ci = Routes.Cell(q, out int ck); return !Routes.Wet(ci, ck) && Routes.Coast(ci, ck) > 1.5f && !Routes.Blocked(ci, ck); };
+            var pts = Island.SquareCrossings(Routes.Organic(path, 1.5f, 0.75f, 14f, lseed, free));
+            // сглаживание срезает повороты серпантина — где вышло круче, чем можно пройти: сначала без виляния, потом как есть
+            if (MaxGrade(pts) > 0.75f) pts = Island.SquareCrossings(Routes.Organic(path, 1.5f, 0f, 14f, lseed, free, 0.6f));
             if (MaxGrade(pts) > 0.75f) pts = Routes.Resample(path, 2f);
             var lane = new Lane { name = name, p = pts };
             for (int i = 0; i + 1 < pts.Length; i++)
@@ -542,7 +598,7 @@ namespace FoxLife
 
         public static void Clear()
         {
-            Nodes.Clear(); Homes.Clear(); Lanes.Clear(); Balloons.Clear(); Rivers.Clear(); NoLane.Clear();
+            Nodes.Clear(); Homes.Clear(); Lanes.Clear(); Balloons.Clear(); Rivers.Clear(); NoLane.Clear(); LanesGraded = false;
             laneGrid = null;
             WorldPlan.Clear();
         }

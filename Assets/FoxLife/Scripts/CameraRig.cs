@@ -152,7 +152,7 @@ namespace FoxLife
             dist = Mathf.Clamp(dist, minDist, MaxDistNow);
             // остров большой: чем выше камера, тем дальше видно
             var camC = GetComponent<Camera>();
-            if (camC != null) { camC.farClipPlane = Mathf.Max(Mathf.Max(220f, dist * 7f + 160f) * GfxSettings.View, GfxSettings.Mid + 80f); camC.nearClipPlane = Mathf.Max(0.3f, dist * 0.01f); }
+            if (camC != null) { camC.farClipPlane = Mathf.Max(Mathf.Max(220f, dist * 7f + 160f) * GfxSettings.View, Mathf.Max(GfxSettings.Mid, GfxSettings.Detail) + 80f); camC.nearClipPlane = Mathf.Max(0.3f, dist * 0.01f); }
             target.x = Mathf.Clamp(target.x, Town.MinX - 6f, Town.MinX + Town.W + 6f);
             target.z = Mathf.Clamp(target.z, Town.MinZ - 6f, Town.MinZ + Town.H + 6f);
             // камера держится над землёй: в горах поднимается, в низинах опускается

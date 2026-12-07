@@ -24,12 +24,13 @@ namespace FoxLife
         static readonly List<bool> streetDirt = new List<bool>();
         static readonly List<Vector2[]> plazas = new List<Vector2[]>();
         static readonly List<bool> plazaCobble = new List<bool>();
+        static readonly List<int> plazaCulture = new List<int>();
         public static IReadOnlyList<float> StreetHalf { get { Ensure(); return streetHalf; } }
         public static IReadOnlyList<bool> StreetDirt { get { Ensure(); return streetDirt; } }
         public static IReadOnlyList<Vector2[]> Plazas { get { Ensure(); return plazas; } }
         public static IReadOnlyList<bool> PlazaCobble { get { Ensure(); return plazaCobble; } }
 
-        static void ClearStreets() { streets.Clear(); streetHalf.Clear(); streetDirt.Clear(); plazas.Clear(); plazaCobble.Clear(); sindex = null; }
+        static void ClearStreets() { streets.Clear(); streetHalf.Clear(); streetDirt.Clear(); plazas.Clear(); plazaCobble.Clear(); plazaCulture.Clear(); sindex = null; }
 
         static int AddStreet(IList<Vector2> p, float half, bool dirt)
         {
@@ -39,7 +40,7 @@ namespace FoxLife
             return streets.Count - 1;
         }
 
-        static void AddPlaza(Vector2[] poly, bool cobble) { plazas.Add(poly); plazaCobble.Add(cobble); sindex = null; }
+        static void AddPlaza(Vector2[] poly, bool cobble, int culture) { plazas.Add(poly); plazaCobble.Add(cobble); plazaCulture.Add(culture); sindex = null; }
 
         // индекс отрезков улиц по клеткам 16 м (с запасом 20 м — расстояния точны до 20 м от края)
         const float SCell = 16f, SMargin = 20f;
@@ -120,15 +121,18 @@ namespace FoxLife
         }
 
         /// <summary>Площадь или деревенский луг в точке (края чуть неровные); cobble — мощёная.</summary>
-        public static bool PlazaAt(float x, float z, out bool cobble)
+        public static bool PlazaAt(float x, float z, out bool cobble) => PlazaAt(x, z, out cobble, out _);
+
+        /// <summary>Площадь в точке и культура поселения (по ней — мощение: плиты, доски, ракушечник…).</summary>
+        public static bool PlazaAt(float x, float z, out bool cobble, out int culture)
         {
             Ensure();
-            cobble = false;
+            cobble = false; culture = -1;
             var p = new Vector2(x, z);
             for (int i = 0; i < plazas.Count; i++)
             {
                 float d = PolyDist(plazas[i], p) + (Mathf.PerlinNoise(x * 0.21f, z * 0.21f) - 0.5f) * 1.6f;
-                if (d < 0f) { cobble = plazaCobble[i]; return true; }
+                if (d < 0f) { cobble = plazaCobble[i]; culture = plazaCulture[i]; return true; }
             }
             return false;
         }
@@ -430,7 +434,7 @@ namespace FoxLife
         static void PlanStreets(TownCfg t, int bridges)
         {
             t.plaza = MakePlaza(t, t.plazaC);
-            AddPlaza(t.plaza, t.cobble);
+            AddPlaza(t.plaza, t.cobble, (int)CultureAt(t.plazaC));
             if (bridges > 0) Quays(t);
             // въезды — концы дорог острова у поселения
             var gates = new List<Vector2>();
@@ -579,7 +583,8 @@ namespace FoxLife
         {
             float r = Mathf.Sqrt(ex * ex + ez * ez);
             AddPad(c, new Vector2(ex + 0.5f, ez + 0.5f), 1.5f);
-            Add("House", c, r, l => l.House(c, yaw, seed, kind), yaw, new Vector2(ex, ez));
+            int cul = (int)CultureAt(c);
+            Add("House", c, r, l => l.House(c, yaw, seed, kind, cul), yaw, new Vector2(ex, ez));
             var face = new Vector2(-Mathf.Sin(yaw * Mathf.Deg2Rad), -Mathf.Cos(yaw * Mathf.Deg2Rad));
             float depth = Mathf.Abs(face.x) > 0.5f ? ex : ez;
             AddHomeNode(c, yaw, kind, c + face * (depth + 1f), r);
@@ -622,6 +627,7 @@ namespace FoxLife
                 // зазор до соседей: в деревне — широкий проход, в городе — узкий проулок (не меньше ~1,2 м: щель
                 // в полметра между стенами выглядит ошибкой); за домом — двор (задними стенами дома не стоят)
                 float pad = t.dirt ? 1.6f : 1.25f, yard = t.dirt ? 4f : 2.2f;
+                pad = Mathf.Max(pad, 2f * EaveOf((int)CultureAt(c)) + 0.2f); // между свесами крыш — тоже проулок
                 var back = c - f * (Mathf.Abs(f.x) > 0.5f ? ex : ez);
                 var yardC = back - f * yard * 0.5f;
                 var yardH = Mathf.Abs(f.x) > 0.5f ? new Vector2(yard * 0.5f, ez) : new Vector2(ex, yard * 0.5f);

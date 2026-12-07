@@ -80,7 +80,7 @@ namespace FoxLife
             var r = new Reader(o);
             switch (o.k)
             {
-                case "House": House(r.V2(), r.F(), r.I(), (HouseKind)r.I()); break;
+                case "House": House(r.V2(), r.F(), r.I(), (HouseKind)r.I(), r.I()); break;
                 case "ClockTower": ClockTower(r.V2(), r.F()); break;
                 case "DomeHall": DomeHall(r.V2(), r.F()); break;
                 case "Fountain": Fountain(r.V2()); break;
@@ -98,6 +98,8 @@ namespace FoxLife
                 case "Ruins": Ruins(r.V2(), r.I()); break;
                 case "TreeHouse": TreeHouse(r.V2(), r.I(), out _); break;
                 case "RopeBridge": RopeBridge(r.V3(), r.V3()); break;
+                case "GorgeBridge": GorgeBridge(r.V2(), r.V2(), r.I()); break;
+                case "Funicular": Funicular(r.V2(), r.V2(), r.I()); break;
                 case "MushroomHouse": MushroomHouse(r.V2(), r.I(), r.F()); break;
                 case "Burrow": Burrow(r.V2(), r.F(), r.I()); break;
                 case "CaveArch": CaveArch(r.V2(), r.F(), r.C(), r.B(), r.I()); break;
@@ -182,11 +184,11 @@ namespace FoxLife
             foreach (var h in WorldGraph.Homes)
                 d.homes.Add(new WorldFile.HomeRec { x = h.p.x, z = h.p.y, dx = h.door.x, dz = h.door.y, yaw = h.yaw, r = h.r, kind = (int)h.kind, site = h.site });
             foreach (var n in WorldGraph.Nodes) d.nodes.Add(new WorldFile.NodeRec { kind = (int)n.kind, name = n.name, x = n.p.x, z = n.p.y });
-            foreach (var ln in WorldGraph.Lanes) d.lanes.Add(new WorldFile.PathRec { name = ln.name, p = WorldFile.Flat(ln.p), stairs = ln.stairs.ToArray() });
+            foreach (var ln in WorldGraph.Lanes) d.lanes.Add(new WorldFile.PathRec { name = ln.name, p = WorldFile.Flat(ln.p), y = ln.y, stairs = ln.stairs.ToArray() });
             foreach (var b in WorldGraph.Balloons) d.balloons.Add(new WorldFile.BalloonRec { from = b.from, to = b.to, ax = b.a.x, ay = b.a.y, az = b.a.z, bx = b.b.x, by = b.b.y, bz = b.b.z });
             foreach (var r in WorldGraph.Rivers) d.rivers.Add(new WorldFile.RiverRec { name = r.name, source = r.source, mouth = r.mouth, p = WorldFile.Flat(r.p) });
             for (int i = 0; i < streets.Count; i++) d.streets.Add(new WorldFile.PathRec { p = WorldFile.Flat(streets[i]), half = streetHalf[i], dirt = streetDirt[i] });
-            for (int i = 0; i < plazas.Count; i++) d.plazas.Add(new WorldFile.PlazaRec { p = WorldFile.Flat(plazas[i]), cobble = plazaCobble[i] });
+            for (int i = 0; i < plazas.Count; i++) d.plazas.Add(new WorldFile.PlazaRec { p = WorldFile.Flat(plazas[i]), cobble = plazaCobble[i], culture = plazaCulture[i] });
             foreach (var b in bridgeSpans) d.bridges.Add(new WorldFile.BridgeRec { cx = b.c.x, cz = b.c.y, dx = b.dir.x, dz = b.dir.y, len = b.len, width = b.width });
             foreach (var kv in Spots) d.spots.Add(new WorldFile.SpotRec { name = kv.Key, x = kv.Value.x, z = kv.Value.y });
             d.squareX = Square.x; d.squareZ = Square.y; d.tunnelYaw = TunnelYaw; d.doorsFixed = DoorsFixed;
@@ -222,12 +224,12 @@ namespace FoxLife
             foreach (var h in d.homes)
                 WorldGraph.Homes.Add(new WorldGraph.Home { p = new Vector2(h.x, h.z), door = new Vector2(h.dx, h.dz), yaw = h.yaw, r = h.r, kind = (HouseKind)h.kind, site = h.site });
             foreach (var n in d.nodes) WorldGraph.Nodes.Add(new WorldGraph.Node { kind = (WorldGraph.NodeKind)n.kind, name = n.name, p = new Vector2(n.x, n.z) });
-            foreach (var ln in d.lanes) WorldGraph.Lanes.Add(new WorldGraph.Lane { name = ln.name, p = WorldFile.V2s(ln.p), stairs = new List<int>(ln.stairs ?? new int[0]) });
+            foreach (var ln in d.lanes) WorldGraph.Lanes.Add(new WorldGraph.Lane { name = ln.name, p = WorldFile.V2s(ln.p), y = ln.y != null && ln.y.Length > 0 ? ln.y : null, stairs = new List<int>(ln.stairs ?? new int[0]) });
             foreach (var b in d.balloons) WorldGraph.Balloons.Add(new WorldGraph.BalloonRoute { from = b.from, to = b.to, a = new Vector3(b.ax, b.ay, b.az), b = new Vector3(b.bx, b.by, b.bz) });
             foreach (var r in d.rivers) WorldGraph.Rivers.Add(new WorldGraph.River { name = r.name, source = r.source, mouth = r.mouth, p = WorldFile.V2s(r.p) });
             ClearStreets();
             foreach (var st in d.streets) AddStreet(WorldFile.V2s(st.p), st.half > 0 ? st.half : 3f, st.dirt);
-            foreach (var pl in d.plazas) AddPlaza(WorldFile.V2s(pl.p), pl.cobble);
+            foreach (var pl in d.plazas) AddPlaza(WorldFile.V2s(pl.p), pl.cobble, pl.culture);
             foreach (var b in d.bridges) bridgeSpans.Add((new Vector2(b.cx, b.cz), new Vector2(b.dx, b.dz), b.len, b.width));
             Spots.Clear();
             foreach (var sp in d.spots) Spots[sp.name] = new Vector2(sp.x, sp.z);

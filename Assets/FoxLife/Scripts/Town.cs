@@ -10,7 +10,7 @@ namespace FoxLife
     /// с поляной для пикников, по долине течёт ручей. Извилистые улочки идут по рельефу и уходят за край карты.
     /// У каждого участка своя высота; дома стоят на земле, а не на одной плоскости.
     /// </summary>
-    public static class Town
+    public static partial class Town
     {
         /// <summary>Границы всего мира — острова (см. <see cref="Island"/>).</summary>
         public const int MinX = Island.X0, MinZ = Island.Z0, W = Island.W, H = Island.H;
@@ -724,119 +724,23 @@ namespace FoxLife
             var root = h.propsRoot;
             float G(float x, float z) => h.terrain.GroundAt(x, z);
             Vector3 At(float x, float z) => new Vector3(x, G(x, z), z);
-            // валун на склоне садится по самой низкой точке под собой, а не висит над ней краем
             Vector3 Low(float x, float z, float r)
             {
                 float y = G(x, z);
                 for (int a = 0; a < 8; a++) y = Mathf.Min(y, G(x + Mathf.Cos(a * 0.785f) * r, z + Mathf.Sin(a * 0.785f) * r));
                 return new Vector3(x, y, z);
             }
-            Vector3 OnLot(int lot, float x, float z) => new Vector3(x, LotElev(lot), z);
-            void Block(int x0, int z0, int w, int d) { for (int x = x0; x < x0 + w; x++) for (int z = z0; z < z0 + d; z++) h.blocked.Add(new Vector2Int(x, z)); }
 
-            // мосты
-            foreach (var b in Bridges())
-                Props.Bridge(root, new Vector3(b.c.x, b.y, b.c.y), b.yaw, b.length, b.width, b.wooden);
-
-            // площадь Часов
-            if (Alive(8, LotKind.Square)) {
-            Props.ClockTower(root, OnLot(8, 16.5f, -10.5f), 180f);
-            Block(15, -12, 3, 3);
-            Props.Well(root, OnLot(8, 16.5f, -19.5f), 30f);
-            Block(16, -20, 1, 1);
-
-            var poles = new[] { OnLot(8, 2.3f, -9.3f), OnLot(8, 17.7f, -22.7f), OnLot(8, 2.3f, -22.7f), OnLot(8, 13.6f, -9.3f) };
-            foreach (var p in poles) Props.Pole(root, p, 3.4f);
-            var top = Vector3.up * 3.4f;
-            var tower = OnLot(8, 16.5f, -10.5f) + Vector3.up * 6.2f;
-            Props.Bunting(root, poles[0] + top, poles[3] + top);
-            Props.Bunting(root, poles[0] + top, poles[2] + top);
-            Props.Bunting(root, poles[2] + top, poles[1] + top);
-            Props.Bunting(root, poles[3] + top, tower);
-            Props.Bunting(root, poles[1] + top, tower);
-            foreach (var p in new[] { OnLot(8, 2.5f, -21f), OnLot(8, 17.5f, -14f) }) Props.StreetLamp(root, p, 90f);
-            foreach (var tx in new[] { 3, 13 }) Props.Parasol(root, OnLot(8, tx + 1f, -20.5f), tx == 3 ? "#E57373" : "#64B5F6");
-            }
-
-            // древнее дерево
-            Props.AncientTree(root, At(AncientPos.x, AncientPos.y) - Vector3.up * 0.2f);
-            for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) if (x * x + z * z <= 10) h.blocked.Add(new Vector2Int((int)AncientPos.x + x, (int)AncientPos.y + z));
-            // мельница на холме
+            // украшения долины (башня, мельница, мосты, фонари, изгороди, палатки…) — записями из карты мира;
+            // без карты (или при запекании) — генератором, тем же путём
+            List<WorldFile.VPropRec> recs = null;
+            if (WorldFile.Loaded && !WorldFile.BakeMode)
             {
-                var toRoad = new Vector2(10f, 33f) - MillPos;
-                float millYaw = Mathf.Atan2(-toRoad.x, -toRoad.y) * Mathf.Rad2Deg;   // крылья (локальная -Z) — к тропе
-                Props.Windmill(root, Low(MillPos.x, MillPos.y, 2.6f) - Vector3.up * 0.3f, millYaw); // на склоне — по нижнему краю основания
+                recs = WorldFile.Data.valleyProps.FindAll(r => !string.IsNullOrEmpty(r.k));
+                if (recs.Count == 0) recs = null;
             }
-            // статуи
-            if (Alive(4, LotKind.Park)) { Props.FoxStatue(root, OnLot(4, -20.5f, -17.5f), 200f); Block(-21, -18, 1, 1); }
-            if (Alive(6, LotKind.Library)) { Props.FoxStatue(root, OnLot(6, 31.5f, -19.5f), 180f, true); Block(31, -20, 1, 1); }
-            // пруд
-            Props.LilyPads(root, new Vector3(PondCenter.x, -0.25f, PondCenter.y), 5);
-
-            // фонари вдоль улиц и тропинок (только в долине — в лесу и горах их нет)
-            int li = 0;
-            foreach (var s in Streets)
-            {
-                float step = s.footpath ? 7f : 9f;
-                for (float t = step * 0.5f; t < s.Length; t += step)
-                {
-                    li++;
-                    var q0 = s.PointAt(t);
-                    var dir = (s.PointAt(Mathf.Min(s.Length, t + 0.5f)) - s.PointAt(Mathf.Max(0, t - 0.5f))).normalized;
-                    float sd = (li & 1) == 0 ? 1 : -1;
-                    var side = new Vector2(dir.y, -dir.x) * sd;
-                    var q = q0 + side * (s.half + 0.55f);
-                    if (InForest(q.x, q.y) || MountainMask(q.x, q.y) > 0.4f) continue;
-                    int lot = LotIdAt(q.x, q.y);
-                    if (OnRoad(q.x, q.y) || OnBridge(q.x, q.y) || IsCreek(q.x, q.y) || OnLotPath(q.x, q.y)) continue;
-                    if (lot >= 0 && Lots[lot].kind == LotKind.Home) continue;
-                    if (q.x < VMinX + 1 || q.x > VMinX + VW - 1 || q.y < VMinZ + 1 || q.y > VMinZ + VH - 1) continue;
-                    bool near = false;
-                    foreach (var b2 in Bridges()) if ((b2.c - q).magnitude < 5f) near = true;
-                    if (near) continue;
-                    if ((q - MillPos).magnitude < 6f || (q - AncientPos).magnitude < 4f) continue; // не в мельнице и не в стволе великана
-                    float yaw = Mathf.Atan2(-side.x, -side.y) * Mathf.Rad2Deg;
-                    Props.StreetLamp(root, At(q.x, q.y), yaw);
-                    h.blocked.Add(new Vector2Int(Mathf.FloorToInt(q.x), Mathf.FloorToInt(q.y)));
-                }
-            }
-
-            // у домов: живая изгородь вдоль улицы, арка над дорожкой, почтовый ящик
-            for (int i = 1; i < Lots.Length; i++)
-            {
-                var l = Lots[i];
-                if (l.kind != LotKind.Home || l.removed || l.template < 0) continue; // у пустых участков — ничего лишнего
-                float e = LotElev(i);
-                int row = l.frontSouth ? l.rect.yMin : l.rect.yMax - 1;
-                float zc = row + 0.5f;
-                int gapA = Mathf.FloorToInt(l.pathX - 1.5f), gapB = Mathf.FloorToInt(l.pathX + 1.5f);
-                if (gapA - l.rect.xMin > 1)
-                {
-                    float x0 = l.rect.xMin + 0.5f, x1 = gapA;
-                    Props.Hedge(root, new Vector3((x0 + x1) / 2f, e, zc), 0, x1 - x0, i * 10);
-                    Block(l.rect.xMin, row, gapA - l.rect.xMin, 1);
-                }
-                if (l.rect.xMax - gapB > 2)
-                {
-                    float x0 = gapB + 1, x1 = l.rect.xMax - 0.5f;
-                    Props.Hedge(root, new Vector3((x0 + x1) / 2f, e, zc), 0, x1 - x0, i * 10 + 5);
-                    Block(gapB + 1, row, l.rect.xMax - gapB - 1, 1);
-                }
-                Props.FlowerArch(root, new Vector3(l.pathX, e, zc), 0);
-                Props.Mailbox(root, new Vector3(l.pathX + 1.2f, e, zc), l.frontSouth ? 180f : 0f, i % 2 == 0 ? "#6FA3D9" : "#E57373");
-            }
-            // вывески и маркизы
-            if (Alive(5, LotKind.Cafe))
-            {
-                Props.Sign(root, OnLot(5, 7.6f, -23.94f) + Vector3.up * 2f, 180f, 0);
-                Props.Awning(root, OnLot(5, 2.5f, -23.93f) + Vector3.up * 1.9f, 180f, 3.2f, "#E57373");
-                Props.Awning(root, OnLot(5, 10.5f, -23.93f) + Vector3.up * 1.9f, 180f, 3.2f, "#E57373");
-            }
-            if (Alive(6, LotKind.Library)) Props.Sign(root, OnLot(6, 36.6f, -19.94f) + Vector3.up * 2f, 180f, 1);
-
-            // обсерватория: купол на крыше
-            if (Alive(12, LotKind.Observatory)) h.RoofProp(12, Props.Dome(root, OnLot(12, 32f, 53f) + Vector3.up * 2.35f).gameObject);
-
+            if (recs == null) { recs = new List<WorldFile.VPropRec>(); GenValleyProps(h.terrain, recs.Add); }
+            foreach (var r in recs) PlayProp(h, r);
             // лес: грибы, поваленные брёвна, валуны, кусты — из карты мира (без карты — генератором)
             void Decor(int k, float x, float z, float arg, int seed)
             {
@@ -854,18 +758,6 @@ namespace FoxLife
                     if (!LiveAt(dr.x, dr.z) || FlatDist(dr.x, dr.z) >= 1.5f) Decor(dr.k, dr.x, dr.z, dr.a, dr.seed);
             }
             else GenValleyDecor(Decor);
-            foreach (var p in new[] { new Vector2(-35, -33), new Vector2(-25, -27), new Vector2(-34, -26), new Vector2(-43, -35), new Vector2(-19, -22) })
-                Props.Bush(root, Low(p.x, p.y, 0.6f), (int)(p.x * 7 + p.y));
-            // палатки на лесной поляне
-            if (Alive(13, LotKind.Camp))
-            {
-                Props.Tent(root, OnLot(13, -82.5f, -26f), 30f, "#E9A93E");
-                Block(-84, -28, 3, 3);
-                Props.Tent(root, OnLot(13, -70.5f, -27f), -20f, "#7FA36B");
-                Block(-72, -29, 3, 3);
-            }
-            // лесная тропа выходит к ручью: валуны — в стороне, не на тропе
-            Props.Rock(root, Low(-95f, 57f, 1.2f), 3, 2.0f);
         }
 
         /// <summary>Генератор лесных украшений долины (вид 0 грибы, 1 бревно, 2 валун, 3 куст) — только для запекания карты.</summary>

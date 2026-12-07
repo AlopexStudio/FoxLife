@@ -47,7 +47,8 @@ namespace FoxLife
             Town.GenValleyDecor((k, x, z, arg, seed) => d.valleyDecor.Add(new DecorRec { k = k, x = x, z = z, a = arg, seed = seed }));
             VoxelTerrain.GenValleyFlowers((x, z, seed) => d.valleyFlowers.Add(new FlowerRec { x = x, z = z, seed = seed }));
             int objs = 0, empty = 0;
-            foreach (var s in d.sites) { objs += s.objs.Count; if (s.objs.Count == 0 && s.kind != "Platform" && s.kind != "BridgeDeck") empty++; }
+            foreach (var s in d.sites) { objs += s.objs.Count; if (s.objs.Count == 0 && s.kind != "Platform" && s.kind != "BridgeDeck" && s.kind != "Removed") empty++; }
+            foreach (var tl in Landmarks.TransportLog) log("КАРТА МИРА транспорт: " + tl);
             log($"КАРТА МИРА план: мест {d.sites.Count}, деревьев долины {d.valleyTrees.Count}, записей сборок {objs} (мест без сборки {empty}), домов {d.homes.Count}, участков {d.lots.Count}, дорог {d.roads.Count}, тропинок {d.lanes.Count}, линий {d.trams.Count} — {sw.ElapsedMilliseconds} мс");
 
             // высота земли (весь остров с долиной) по сетке 1 м и зоны по сетке 2 м
@@ -124,7 +125,9 @@ namespace FoxLife
                 foreach (Transform c in house.propsRoot)
                 {
                     cur = d.sites.Count + d.valleyProps.Count;
-                    var rec = new VPropRec { name = c.name, x = c.position.x, z = c.position.z, yaw = c.eulerAngles.y, bridge = c.GetComponent<BridgeMark>() != null };
+                    var pr = c.GetComponent<PropRecipe>(); // украшение по рецепту — запись сохраняет и рецепт (игра строит по нему)
+                    var rec = pr != null ? pr.rec : new VPropRec { x = c.position.x, z = c.position.z, yaw = c.eulerAngles.y };
+                    rec.name = c.name; rec.bridge = c.GetComponent<BridgeMark>() != null;
                     bool any = false; var all = new Bounds();
                     foreach (var rr in c.GetComponentsInChildren<Renderer>())
                     {
@@ -135,7 +138,7 @@ namespace FoxLife
                             for (float fz = b.min.z + 0.25f; fz < b.max.z; fz += 0.5f)
                                 Vox.Foot(new Vector3(fx, b.min.y, fz), b.max.y);
                     }
-                    if (!any) continue;
+                    if (!any) { if (pr != null) d.valleyProps.Add(rec); continue; }
                     rec.y0 = all.min.y; rec.y1 = all.max.y; rec.bx = all.size.x; rec.bz = all.size.z; rec.cx = all.center.x; rec.cz = all.center.z;
                     d.valleyProps.Add(rec);
                 }

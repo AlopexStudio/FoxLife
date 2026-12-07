@@ -70,15 +70,16 @@ namespace FoxLife
 
         // ---------- дом ----------
 
-        public void House(Vector2 p, float yaw, int seed, HouseKind kind)
+        public void House(Vector2 p, float yaw, int seed, HouseKind kind, int culture)
         {
-            if (Rec("House", p, yaw, seed, kind)) return;
+            if (Rec("House", p, yaw, seed, kind, culture)) return;
             HouseSize(kind, seed, out float w, out float d, out int floors);
             var look = LookFor(kind, seed);
+            if (culture >= 0) ApplyCulture(ref look, Def(culture), kind, seed);
             float y0, found;
             if (kind == HouseKind.Stilt) { y0 = Mathf.Max(1.75f, Ground(p, w + 1f, d + 3f, yaw, out _) + 0.5f); found = 0; }
             else { y0 = Ground(p, w + 1f, d + 1f, yaw, out float low); found = y0 - low + 0.8f; }
-            BuildHouseAt(p, yaw, seed, kind, w, d, floors, look, y0, found);
+            BuildHouseAt(p, yaw, seed, kind, w, d, floors, look, y0, found, culture);
         }
 
         /// <summary>Размер дома (ширина по фасаду, глубина, этажи) — его знает и план (участок, место на улице), и сборка.</summary>
@@ -97,12 +98,12 @@ namespace FoxLife
             w = Mathf.Round(w * 4f) / 4f; d = Mathf.Round(d * 4f) / 4f;
         }
 
-        void BuildHouseAt(Vector2 p, float yaw, int seed, HouseKind kind, float w, float d, int floors, Look look, float y0, float found)
+        void BuildHouseAt(Vector2 p, float yaw, int seed, HouseKind kind, float w, float d, int floors, Look look, float y0, float found, int culture = -1)
         {
             float top = 0.5f + floors * 2.5f, roofH = (d * 0.5f + 0.4f) * look.pitch;
             float stiltDown = kind == HouseKind.Stilt ? y0 + 2.6f : 0f; // сваи до дна (на берегу уходят в землю)
             var v = new Vox(V(-w / 2 - 2f, -found - stiltDown - 0.5f, -d / 2 - 2.5f), V(w / 2 + 2f, top + roofH + 3f, d / 2 + 2.5f), 0.25f, seed);
-            BuildHouse(v, w, d, floors, look, seed, found, kind);
+            BuildHouse(v, w, d, floors, look, seed, found, kind, culture);
             if (kind == HouseKind.Stilt)
             {
                 // сваи до дна и мостки к берегу
@@ -114,17 +115,29 @@ namespace FoxLife
             Mesh(v, "дом", V(p.x, y0, p.y), yaw);
         }
 
-        static void BuildHouse(Vox v, float w, float d, int floors, Look k, int seed, float found, HouseKind kind)
+        static void BuildHouse(Vox v, float w, float d, int floors, Look k, int seed, float found, HouseKind kind, int culture = -1)
         {
             const float fh = 2.5f;
             float top = 0.5f + floors * fh;
+            var cd = culture >= 0 ? Def(culture) : null;
+            // верхние этажи нависают над улицей (фахверк столицы): на четверть метра спереди и сзади
+            float jet = cd != null && cd.jetty && floors > 1 ? 0.25f : 0f;
             // цоколь
             if (found > 0)
                 v.Box(V(-w / 2 - 0.25f, -found, -d / 2 - 0.25f), V(w / 2 + 0.25f, 0.5f, d / 2 + 0.25f), p => ((Mathf.FloorToInt(p.x * 2f) + Mathf.FloorToInt(p.y * 4f) * 3 + Mathf.FloorToInt(p.z * 2f)) & 1) == 0 ? Stone : StoneDark);
             else v.Box(V(-w / 2 - 0.25f, 0f, -d / 2 - 0.25f), V(w / 2 + 0.25f, 0.5f, d / 2 + 0.25f), p => Mathf.Repeat(p.x, 0.75f) < 0.25f ? WoodDark : Wood);
             bool stripes = kind == HouseKind.Beach;
-            // стены
-            v.Box(V(-w / 2, 0.5f, -d / 2), V(w / 2, top, d / 2), p =>
+            // стены: у культуры — свой материал (фахверк, сруб, камень, ракушечник, доски)
+            if (cd != null)
+            {
+                v.Box(V(-w / 2, 0.5f, -d / 2), V(w / 2, 0.5f + fh, d / 2), p => WallColor(cd, k, p, w, d, fh, seed));
+                if (floors > 1)
+                {
+                    v.Box(V(-w / 2, 0.5f + fh, -d / 2 - jet), V(w / 2, top, d / 2 + jet), p => WallColor(cd, k, p, w, d + 2f * jet, fh, seed));
+                    if (jet > 0f) v.Box(V(-w / 2, 0.5f + fh - 0.25f, -d / 2 - jet), V(w / 2, 0.5f + fh, d / 2 + jet), Timber); // балка под выступом
+                }
+            }
+            else v.Box(V(-w / 2, 0.5f, -d / 2), V(w / 2, top, d / 2), p =>
             {
                 bool corner = Mathf.Abs(p.x) > w / 2 - 0.26f && Mathf.Abs(p.z) > d / 2 - 0.26f;
                 bool band = p.y > 1f && Mathf.Repeat(p.y - 0.5f, fh) < 0.26f;
@@ -144,7 +157,8 @@ namespace FoxLife
                     float len = side < 2 ? w : d;
                     Vector3 along = side < 2 ? Vector3.right : Vector3.forward;
                     Vector3 outN = side == 0 ? Vector3.back : side == 1 ? Vector3.forward : side == 2 ? Vector3.left : Vector3.right;
-                    Vector3 face = side == 0 ? V(0, 0, -d / 2) : side == 1 ? V(0, 0, d / 2) : side == 2 ? V(-w / 2, 0, 0) : V(w / 2, 0, 0);
+                    float dj = d / 2 + (f > 0 ? jet : 0f);
+                    Vector3 face = side == 0 ? V(0, 0, -dj) : side == 1 ? V(0, 0, dj) : side == 2 ? V(-w / 2, 0, 0) : V(w / 2, 0, 0);
                     int n = Mathf.Max(1, Mathf.FloorToInt((len - 1.2f) / 2.1f));
                     for (int i = 0; i < n; i++)
                     {
@@ -177,11 +191,14 @@ namespace FoxLife
                 v.Box(V(-w / 2 + 0.5f, by, -d / 2 - 1.2f), V(w / 2 - 0.5f, by + 0.9f, -d / 2 - 0.95f), p => Mathf.Repeat(p.x, 0.5f) < 0.25f ? WoodDark : Wood);
             }
             // крыша и труба
-            v.Gable(w, d, top, k.pitch, k.roofA, k.roofB, k.frame ? k.wall : k.wall, 0.45f);
-            if (kind != HouseKind.Beach && Hs(seed, 9, 9) < 0.8f)
+            bool chimney = true;
+            float dr = d + 2f * jet;
+            if (cd != null) { CultureRoof(v, cd, k, w, dr, top, seed, out chimney); CultureExtras(v, cd, k, w, d, 0.5f + fh, seed); }
+            else v.Gable(w, d, top, k.pitch, k.roofA, k.roofB, k.frame ? k.wall : k.wall, 0.45f);
+            if (chimney && kind != HouseKind.Beach && Hs(seed, 9, 9) < 0.8f)
             {
-                float cx = (Hs(seed, 10, 9) - 0.5f) * (w - 2f), cz = (Hs(seed, 11, 9) > 0.5f ? 1 : -1) * d * 0.18f;
-                float roofAt = top + (d * 0.5f + 0.45f - Mathf.Abs(cz)) * k.pitch;
+                float cx = (Hs(seed, 10, 9) - 0.5f) * (w - 2f), cz = (Hs(seed, 11, 9) > 0.5f ? 1 : -1) * dr * 0.18f;
+                float roofAt = top + (dr * 0.5f + 0.45f - Mathf.Abs(cz)) * k.pitch;
                 v.Box(V(cx - 0.4f, top, cz - 0.4f), V(cx + 0.4f, roofAt + 0.9f, cz + 0.4f), p => p.y > roofAt + 0.6f ? StoneDark : H("#B8735A"));
             }
         }
@@ -417,7 +434,7 @@ namespace FoxLife
                 float y = Deck(z), gy = G(a + dir * z);
                 if (y - gy < 0.6f) continue; // у берега настил лежит на земле
                 foreach (var sx in new[] { -width / 2 + 0.2f, width / 2 - 0.2f })
-                    v.Box(V(sx - 0.15f, gy - 0.5f, z - 0.15f), V(sx + 0.15f, y + (sx > 0 ? 0.6f : 0f), z + 0.15f), WoodDark);
+                    v.Box(V(sx - 0.15f, gy - 0.5f, z - 0.15f), V(sx + 0.15f, y - 0.25f, z + 0.15f), WoodDark); // сваи — до настила, не сквозь него
             }
             Mesh(v, "Мостки", V(a.x, 0, a.y), yaw);
         }
@@ -537,12 +554,14 @@ namespace FoxLife
         public void GiantBlossom(Vector2 p, int seed)
         {
             if (Rec("GiantBlossom", p, seed)) return;
-            float y0 = Mathf.Round(G(p) * 4f) / 4f;
-            var v = new Vox(V(-13f, -2f, -13f), V(13f, 22f, 13f), 0.5f, seed);
+            float y0 = Mathf.Round(G(p) * 4f) / 4f, low = 0f;
+            var rootEnd = new float[5];
+            for (int r = 0; r < 5; r++) { var ra = Dir(r * 72f + seed); rootEnd[r] = G(p + ra * 4f) - y0; low = Mathf.Min(low, rootEnd[r]); }
+            var v = new Vox(V(-13f, low - 3f, -13f), V(13f, 22f, 13f), 0.5f, seed);
             var bark = H("#6E4B2E");
-            v.Seg(V(0, -2f, 0), V(0.8f, 6f, 0.4f), 2.6f, bark, 1.7f);
+            v.Seg(V(0, low - 2f, 0), V(0.8f, 6f, 0.4f), 2.6f, bark, 1.7f); // на склоне ствол уходит в землю ниже, не висит
             v.Seg(V(0.8f, 6f, 0.4f), V(-0.6f, 10f, 1.2f), 1.7f, bark, 1.1f);
-            for (int r = 0; r < 5; r++) { var ra = Dir(r * 72f + seed); v.Seg(V(0, 0.5f, 0), V(ra.x * 4f, -1.5f, ra.y * 4f), 1f, bark, 0.4f); } // корни
+            for (int r = 0; r < 5; r++) { var ra = Dir(r * 72f + seed); v.Seg(V(0, 0.5f, 0), V(ra.x * 4f, rootEnd[r] - 1f, ra.y * 4f), 1f, bark, 0.4f); } // корни — каждый в свою землю
             for (int i = 0; i < 6; i++)
             {
                 var a = Dir(i * 60f + Hs(seed, i, 1) * 30f);
@@ -581,11 +600,13 @@ namespace FoxLife
                 float rr = r + (Mathf.PerlinNoise(q.x * 0.6f + seed, q.z * 0.6f) - 0.5f) * 1.2f;
                 return q.x * q.x + q.z * q.z < (rr + 0.8f) * (rr + 0.8f);
             }, q => Hs(Mathf.FloorToInt(q.x * 4), seed, Mathf.FloorToInt(q.z * 4)) < 0.5f ? Stone : StoneDark);
-            v.Shape(V(-r, 0f, -r), V(r, 0.6f, r), q =>
+            bool Pool(Vector3 q)
             {
                 float rr = r + (Mathf.PerlinNoise(q.x * 0.6f + seed, q.z * 0.6f) - 0.5f) * 1.2f;
                 return q.x * q.x + q.z * q.z < rr * rr;
-            }, q => q.y > 0.3f ? null : (Color?)Vox.Glow(H("#7FD6D0"), 0.3f));
+            }
+            v.Erase(V(-r, 0.3f, -r), V(r, 0.6f, r), Pool); // чаша в каменном кольце
+            v.Shape(V(-r, 0f, -r), V(r, 0.3f, r), Pool, q => Vox.Glow(H("#7FD6D0"), 0.3f));
             Mesh(v, "Горячий источник", V(p.x, y0, p.y), 0);
             // пар над водой
             var steam = new GameObject("пар");

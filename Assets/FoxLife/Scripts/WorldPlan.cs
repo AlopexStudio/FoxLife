@@ -55,7 +55,7 @@ namespace FoxLife
 
         /// <summary>Не стоят на земле или сами — путь: проверки «в воде» и «налезает» их не касаются.</summary>
         static readonly HashSet<string> Floating = new HashSet<string>
-            { "Ship", "Balloon", "TramCarOn", "Rails", "SkyIslet", "RopeBridge", "Pier", "Bridge", "BridgeDeck", "Platform", "Ruins", "ValleyStop", "Stairs", "Spring" };
+            { "Ship", "Balloon", "TramCarOn", "Rails", "SkyIslet", "RopeBridge", "GorgeBridge", "Funicular", "Pier", "Bridge", "BridgeDeck", "Platform", "Ruins", "ValleyStop", "Stairs", "Spring" };
 
         static List<Lot> lots;
         public static List<Lot> Lots { get { if (lots == null) MakeLots(); return lots; } }

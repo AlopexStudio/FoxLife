@@ -19,7 +19,7 @@ namespace FoxLife
         public static float View = 1f;
         /// <summary>Сколько вокруг настоящих деревьев: множитель радиуса.</summary>
         public static float Trees = 1f;
-        /// <summary>Тени: 0 — нет, 1 — близко, 2 — обычно, 3 — далеко.</summary>
+        /// <summary>Тени: 0 — нет, 1 — близко, 2 — обычно, 3 — далеко, 4 — очень далеко, 5 — до горизонта.</summary>
         public static int Shadows = 2;
         /// <summary>Сглаживание краёв: 1, 2, 4 или 8 выборок.</summary>
         public static int Msaa = 4;
@@ -29,8 +29,13 @@ namespace FoxLife
         public static bool Fauna = true;
 
         static bool loaded;
-        public static readonly string[] ShadowNames = { "нет", "близко", "обычно", "далеко" };
-        static readonly float[] ShadowDist = { 0f, 25f, 45f, 90f };
+        public static readonly string[] ShadowNames = { "нет", "близко", "обычно", "далеко", "очень далеко", "до горизонта" };
+        static readonly float[] ShadowDist = { 0f, 25f, 45f, 90f, 200f, 500f };
+
+        // Пределы — только здравого смысла: остров 1,6 × 1,0 км, подробную землю можно включить на весь остров.
+        // Нагрузку выбирает игрок, игра не обрезает его выбор.
+        public const float DetailMin = 40f, DetailMax = 2000f, MidMin = 150f, MidMax = 2500f;
+        public const float ViewMin = 0.5f, ViewMax = 8f, TreesMin = 0.3f, TreesMax = 12f, ScaleMin = 0.5f, ScaleMax = 2f;
         public static readonly string[] PresetNames = { "Слабый компьютер", "Средний", "Мощный" };
 
         public static void Load()
@@ -50,13 +55,13 @@ namespace FoxLife
 
         static void Clamp()
         {
-            Detail = Mathf.Clamp(Detail, 60f, 170f);
-            Mid = Mid < 150f ? 0f : Mathf.Min(Mid, 800f);
-            View = Mathf.Clamp(View, 0.6f, 2.5f);
-            Trees = Mathf.Clamp(Trees, 0.5f, 1.6f);
-            Shadows = Mathf.Clamp(Shadows, 0, 3);
+            Detail = Mathf.Clamp(Detail, DetailMin, DetailMax);
+            Mid = Mid < MidMin ? 0f : Mathf.Min(Mid, MidMax);
+            View = Mathf.Clamp(View, ViewMin, ViewMax);
+            Trees = Mathf.Clamp(Trees, TreesMin, TreesMax);
+            Shadows = Mathf.Clamp(Shadows, 0, ShadowNames.Length - 1);
             Msaa = Msaa >= 8 ? 8 : Msaa >= 4 ? 4 : Msaa >= 2 ? 2 : 1;
-            Scale = Mathf.Clamp(Scale, 0.5f, 1f);
+            Scale = Mathf.Clamp(Scale, ScaleMin, ScaleMax);
         }
 
         public static void Save()
@@ -80,7 +85,7 @@ namespace FoxLife
             {
                 case 0: Detail = 70f; Mid = 0f; View = 0.7f; Trees = 0.6f; Shadows = 1; Msaa = 1; Scale = 0.75f; Fauna = false; break;
                 case 1: Detail = 100f; Mid = 380f; View = 1f; Trees = 1f; Shadows = 2; Msaa = 4; Scale = 1f; Fauna = true; break;
-                default: Detail = 150f; Mid = 650f; View = 1.8f; Trees = 1.4f; Shadows = 3; Msaa = 4; Scale = 1f; Fauna = true; break;
+                default: Detail = 160f; Mid = 700f; View = 1.8f; Trees = 1.5f; Shadows = 3; Msaa = 4; Scale = 1f; Fauna = true; break;
             }
             Apply();
             Save();

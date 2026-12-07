@@ -234,7 +234,10 @@ namespace FoxLife
         int VariV(int i, int k) => Filled(i, k).vari[PIdx(i, k)];
         Material mat;
 
-        enum Surf : byte { Grass, Road, Curb, Gravel, Path, Sand, Plaza, Forest, Rock, Snow, Wild, Meadow, PathX, Field, Lavender, Blossom, Glow, Elder, Beach, Sunflower, Plowed, Pebble, Dirt, Heather }
+        // номера хранятся в карте мира (5 бит): новые — только в конец, не больше 32
+        // Flag…Straw — мощение площадей поселений, у каждого своё (Landmarks.Cultures)
+        enum Surf : byte { Grass, Road, Curb, Gravel, Path, Sand, Plaza, Forest, Rock, Snow, Wild, Meadow, PathX, Field, Lavender, Blossom, Glow, Elder, Beach, Sunflower, Plowed, Pebble, Dirt, Heather,
+            Flag, Boards, Petal, Shell, Slate, Mossy, Straw }
 
         static Color H(string hex) { ColorUtility.TryParseHtmlString(hex, out var c); return c; }
         static readonly Color GrassA = H("#9ACB7C"), GrassB = H("#8BC071"), GrassC = H("#A9D488");
@@ -298,6 +301,63 @@ namespace FoxLife
             return Vary(c, x, y, z, 0.025f);
         }
 
+        /// <summary>Неровные плиты мощения: ряды высотой size столбиков, у каждого ряда свой сдвиг и своя длина плит.</summary>
+        static int Slab(int x, int z, int size, out bool joint)
+        {
+            int row = Mathf.FloorToInt(z / (float)size);
+            int off = (int)(Hash(row, 71, 3) * size * 2f);
+            int len = size + (int)(Hash(row, 72, 5) * size);
+            int col = Mathf.FloorToInt((x + off) / (float)len);
+            joint = (z - row * size) == 0 || ((x + off) - col * len) == 0;
+            return col * 7919 + row;
+        }
+
+        static readonly Color FlagA = H("#D3CABC"), FlagB = H("#C2B8A9"), FlagC = H("#DCD4C7"), FlagJ = H("#A39A8E");
+        static readonly Color BoardA = H("#A77B53"), BoardB = H("#93694A"), BoardC = H("#B88B60"), BoardJ = H("#6E4A2E");
+        static readonly Color PetalA = H("#E9D9D7"), PetalB = H("#DDC9CA"), PetalJ = H("#C4AFB1");
+        static readonly Color ShellA = H("#F4EEE3"), ShellB = H("#EAE1D0"), ShellJ = H("#D7CBB6");
+        static readonly Color SlateA = H("#8E99A3"), SlateB = H("#7D8892"), SlateC = H("#A3ADB5"), SlateJ = H("#636C74");
+        static readonly Color CobA = H("#A4A79E"), CobB = H("#8F948A"), StrawA = H("#E8C25E"), StrawB = H("#D9AE47");
+
+        /// <summary>Мощение площадей поселений: у каждого — своё (плиты, доски, ракушечник, сланец…).</summary>
+        static Color PlazaPaving(Surf s, int x, int y, int z)
+        {
+            switch (s)
+            {
+                case Surf.Flag: { int id = Slab(x, z, 3, out bool j); return j ? Vary(FlagJ, x, y, z, 0.02f) : Vary(Pick(id, 1, 0, FlagA, FlagB, FlagC), id, 2, 0, 0.02f); }
+                case Surf.Boards:
+                {
+                    // доски вдоль x шириной в столбик, стыки вразбежку
+                    int len = 6 + (int)(Hash(z, 73, 1) * 6f), off = (int)(Hash(z, 74, 1) * 12f);
+                    bool seam = ((x + off) % len) == 0;
+                    return seam ? Vary(BoardJ, x, y, z, 0.02f) : Vary(Pick((x + off) / len, 75, z, BoardA, BoardB, BoardC), x, y, z, 0.02f);
+                }
+                case Surf.Petal:
+                {
+                    if (Hash(x, 76, z) < 0.16f) return Vary(Hash(x, 77, z) > 0.5f ? Pink : WildPink, x, y, z, 0.03f); // лепестки
+                    int id = Slab(x, z, 3, out bool j); return j ? Vary(PetalJ, x, y, z, 0.02f) : Vary(Pick(id, 3, 0, PetalA, PetalB), id, 4, 0, 0.02f);
+                }
+                case Surf.Shell:
+                {
+                    float hs = Hash(x, 78, z);
+                    if (hs < 0.09f) return Vary(Pick(x, 79, z, H("#F2B8B0"), H("#A8D8E0"), H("#F6D9A0"), H("#E6C6E8")), x, y, z, 0.02f); // ракушки в камне
+                    int id = Slab(x, z, 2, out bool j); return j ? Vary(ShellJ, x, y, z, 0.02f) : Vary(Pick(id, 5, 0, ShellA, ShellB), id, 6, 0, 0.015f);
+                }
+                case Surf.Slate: { int id = Slab(x, z, 4, out bool j); return j ? Vary(SlateJ, x, y, z, 0.02f) : Vary(Pick(id, 7, 0, SlateA, SlateB, SlateC), id, 8, 0, 0.02f); }
+                case Surf.Mossy:
+                {
+                    int bz = z >> 1, bx = (x + (bz & 1)) >> 1;
+                    if (Hash(x, 80, z) < 0.28f) return Vary(Hash(x, 81, z) > 0.5f ? Moss : Fern, x, y, z, 0.03f);
+                    return Vary(Pick(bx, 82, bz, CobA, CobB), x, y, z, 0.025f);
+                }
+                default: // Straw: утоптанная земля, солома, камешки
+                {
+                    float hs = Hash(x, 83, z);
+                    return Vary(hs < 0.22f ? (Hash(x, 84, z) > 0.5f ? StrawA : StrawB) : hs < 0.3f ? GravelB : DirtA, x, y, z, 0.03f);
+                }
+            }
+        }
+
         // ---------- клетки под домами ----------
 
         float[,] houseFloor;   // высота пола первого этажа в клетке города (NaN — нет комнаты)
@@ -349,6 +409,17 @@ namespace FoxLife
 
         // ---------- столбики ----------
 
+        /// <summary>
+        /// Зона столбика: клетка зоны (2 м) со сдвигом на соседнюю по хэшу — граница зон рассыпается по столбикам
+        /// (без ступенек по 2 м). Сама карта зон на границах уже пятнистая (IslandGen).
+        /// </summary>
+        Zone JitZone(Page page, int x, int z)
+        {
+            int lx = ((x & (Chunk - 1)) >> 3) + (Hash(x, 61, z) < 0.3f ? -1 : Hash(x, 61, z) > 0.7f ? 1 : 0);
+            int lz = ((z & (Chunk - 1)) >> 3) + (Hash(x, 62, z) < 0.3f ? -1 : Hash(x, 62, z) > 0.7f ? 1 : 0);
+            return (Zone)page.zone[Mathf.Clamp(lx, 0, ZG - 1) + Mathf.Clamp(lz, 0, ZG - 1) * ZG];
+        }
+
         void FillColumn(int x, int z)
         {
             float wx = MinX + (x + 0.5f) * S, wz = MinZ + (z + 0.5f) * S;
@@ -368,7 +439,7 @@ namespace FoxLife
                 float slope0 = Mathf.Abs(BaseH(x + 4, z) - BaseH(x - 4, z)) + Mathf.Abs(BaseH(x, z + 4) - BaseH(x, z - 4));
                 int lx = (x & (Chunk - 1)) >> 3, lz = (z & (Chunk - 1)) >> 3;
                 page = PageAt(x, z);
-                s = IslandSurf((Zone)page.zone[lx + lz * ZG], wx, wz, tY0, slope0, Hash(x, 41, z), x, z, page.roadNear);
+                s = IslandSurf(JitZone(page, x, z), wx, wz, tY0, slope0, Hash(x, 41, z), x, z, page.roadNear);
             }
             else if (!house)
             {
@@ -393,7 +464,7 @@ namespace FoxLife
                     // остров: вид земли по зоне (зона — по сетке 2 м страницы)
                     float slope = Mathf.Abs(BaseH(x + 4, z) - BaseH(x - 4, z)) + Mathf.Abs(BaseH(x, z + 4) - BaseH(x, z - 4));
                     int lx = (x & (Chunk - 1)) >> 3, lz = (z & (Chunk - 1)) >> 3;
-                    s = IslandSurf((Zone)page.zone[lx + lz * ZG], wx, wz, tY, slope, Hash(x, 41, z), x, z, true);
+                    s = IslandSurf(JitZone(page, x, z), wx, wz, tY, slope, Hash(x, 41, z), x, z, true);
                 }
                 else
                 {
@@ -450,7 +521,8 @@ namespace FoxLife
             if (tY > 0.1f && (nodes != null ? nodes.town : Landmarks.TownNear(wx, wz, 0f)))
             {
                 // поселения: площадь (в деревне — луг), мощёные улицы столицы, грунтовые деревенские
-                if (Landmarks.PlazaAt(wx, wz, out bool cobble)) return cobble ? Surf.Plaza : hash < 0.22f ? Surf.Wild : Surf.Grass;
+                // площадь — мощёная, у каждого поселения по-своему (по ней ходят все — травой не зарастает)
+                if (Landmarks.PlazaAt(wx, wz, out _, out int pc)) return (Surf)Landmarks.PlazaSurf(pc);
                 if (zn == Zone.Capital && RiverD(wx, wz) < RiverH(wx, wz) + 2.2f && tY > -0.3f) return Surf.Curb; // каменные набережные
                 float se; bool dirt;
                 if (nodes != null && nodes.town) { se = nodes.Get(nodes.street, wx, wz); dirt = nodes.Get(nodes.streetDirt, wx, wz) > 0.5f; }
@@ -487,13 +559,22 @@ namespace FoxLife
             {
                 // откосы выемок и насыпей дорог и рельсов — травяные (их насыпали и засеяли), а не голая скала
                 float wd = nodes == null ? Mathf.Min(Island.RoadDist(wx, wz), WorldGraph.RailDist(wx, wz)) : nodes.roads ? nodes.Get(nodes.way, wx, wz) : 99f;
+                // береговой откос, прорезанный водой (озеро, река, ручей), — травяной, у воды галька: полоса
+                // скальных пластов вдоль берега озера смотрелась бетонной стенкой
+                if (zn != Zone.Frostpeak && zn != Zone.Crystal)
+                {
+                    float bw = Island.WaterNear(wx, wz, out float bhalf, out float bsurf, out _);
+                    if (bw > bhalf + 5f) bsurf = 0f; // далеко от рек — уровень моря и озера
+                    if ((bw < bhalf + 5f && tY < bsurf + 4f) || (Island.LakeDist(wx, wz) < 1.3f && tY < 3.5f))
+                        return tY < bsurf + 0.6f ? Surf.Pebble : hash < 0.2f ? Surf.Wild : Surf.Grass;
+                }
                 if (wd > 7f || zn == Zone.Frostpeak && tY > snow - 8f) return Surf.Rock;
                 // откос самой выемки или насыпи: внизу — трава, в горах — щебень (не бурая подстилка леса)
                 return zn == Zone.Frostpeak || zn == Zone.Crystal || zn == Zone.Highlands || zn == Zone.Cape ? Surf.Gravel : Surf.Grass;
             }
             if (tY < 0.15f && river < 9f) return Surf.Sand;
             if (zn == Zone.Coast || zn == Zone.Sunshell || zn == Zone.Sea) return tY < 1.4f || zn == Zone.Sunshell && tY < 2.4f ? Surf.Beach : Surf.Grass;
-            if (zn == Zone.Lake) return tY < 0.2f ? Surf.Sand : Surf.Grass;
+            if (zn == Zone.Lake && tY < 0.2f) return Surf.Sand; // дальше — луг, как вокруг (не ровная светлая трава с краем)
             switch (zn)
             {
                 case Zone.Fields:
@@ -763,6 +844,7 @@ namespace FoxLife
                     case Surf.Pebble: return Vary(Pick(x, 18, z, RockC, Gravel, GravelB, Sand), x, y, z, 0.03f);
                     case Surf.Dirt: return Vary(Hash(x, 19, z) > 0.8f ? GravelB : DirtA, x, y, z, 0.03f);
                     case Surf.Heather: { float hh = Hash(x, 20, z); return Vary(hh < 0.45f ? HeatherA : hh < 0.7f ? HeatherB : hh < 0.85f ? GrassB : HeatherLeaf, x, y, z, 0.035f); }
+                    case Surf.Flag: case Surf.Boards: case Surf.Petal: case Surf.Shell: case Surf.Slate: case Surf.Mossy: case Surf.Straw: return PlazaPaving(s, x, y, z);
                     default:
                     {
                         int patch = vr & 3;
@@ -770,7 +852,8 @@ namespace FoxLife
                     }
                 }
             }
-            if (depth < 4 && s != Surf.Road && s != Surf.Plaza) return Vary(Hash(x, y, z * 3) > 0.85f ? SoilDark : Soil, x, y, z, 0.03f);
+            if (s == Surf.Boards && depth < 2) return Vary(BoardJ, x, y, z, 0.02f); // настил — толщиной в два воксела
+            if (depth < 4 && s != Surf.Road && s != Surf.Plaza && s < Surf.Flag) return Vary(Hash(x, y, z * 3) > 0.85f ? SoilDark : Soil, x, y, z, 0.03f);
             return Vary(Hash(x, y * 7, z) > 0.8f ? StoneDark : Stone, x, y, z, 0.03f);
         }
 
@@ -1052,10 +1135,14 @@ namespace FoxLife
         void TopRect(Vector3 origin, int x, int z, int w, int h, int t, int[] ao)
         {
             int i0 = mv.Count;
+            // грань чуть шире (против щёлок на Т-стыках) — только туда, где за краем сосед не ниже: там лишнее
+            // уходит в его объём. На открытом ребре не выступает, иначе воксели выглядят «выпуклыми» со светлыми рёбрами
             float e = Voxelizer.Inflate;
+            float eW = SideHidden(x - 1, z, 0, 1, h, t) ? e : 0f, eE = SideHidden(x + w, z, 0, 1, h, t) ? e : 0f;
+            float eS = SideHidden(x, z - 1, 1, 0, w, t) ? e : 0f, eN = SideHidden(x, z + h, 1, 0, w, t) ? e : 0f;
             for (int k = 0; k < 4; k++)
             {
-                float px = QDu[k] < 0 ? x - e : x + w + e, pz = QDv[k] < 0 ? z - e : z + h + e;
+                float px = QDu[k] < 0 ? x - eW : x + w + eE, pz = QDv[k] < 0 ? z - eS : z + h + eN;
                 mv.Add(origin + new Vector3(px, t, pz) * S);
                 mn.Add(Vector3.up);
                 mu.Add(new Vector2(1f, 0f));
@@ -1111,12 +1198,23 @@ namespace FoxLife
         public static Color32 AoTint(Color32 c, float kk) => new Color32(
             (byte)(c.r * Mathf.Pow(kk, 1.2f)), (byte)(c.g * Mathf.Pow(kk, 1.04f)), (byte)(c.b * Mathf.Pow(kk, 0.82f)), c.a);
 
-        void Quad(Vector3 o, Vector3Int n, Vector3Int u, Vector3Int v, Color32 c, int[] ao, bool upLit = false)
+        /// <summary>Все столбики ряда (x, z) + (dx, dz)·i, i &lt; len, не ниже t: край грани на этой стороне скрыт.</summary>
+        bool SideHidden(int x, int z, int dx, int dz, int len, int t)
+        {
+            for (int i = 0; i < len; i++) if (WinTop(x + dx * i, z + dz * i) < t) return false;
+            return true;
+        }
+
+        void Quad(Vector3 o, Vector3Int n, Vector3Int u, Vector3Int v, Color32 c, int[] ao, bool upLit = false, int vx = 0, int vy = 0, int vz = 0)
         {
             int i0 = mv.Count;
+            float e = Voxelizer.Inflate;
             for (int k = 0; k < 4; k++)
             {
-                mv.Add(o + ((Vector3)u * QDu[k] + (Vector3)v * QDv[k]) * (0.5f + Voxelizer.Inflate) * S);
+                // шире — только в сторону соседа-воксела (стенка продолжается или угол вогнутый), на выпуклом ребре — нет
+                float eu = F(vx + u.x * QDu[k], vy + u.y * QDu[k], vz + u.z * QDu[k]) ? e : 0f;
+                float ev = F(vx + v.x * QDv[k], vy + v.y * QDv[k], vz + v.z * QDv[k]) ? e : 0f;
+                mv.Add(o + ((Vector3)u * (QDu[k] * (0.5f + eu)) + (Vector3)v * (QDv[k] * (0.5f + ev))) * S);
                 mn.Add(upLit ? Vector3.up : (Vector3)n);
                 mu.Add(Vector2.zero);
                 var tc = AoTint(c, AoK[ao[k]]);
@@ -1247,7 +1345,7 @@ namespace FoxLife
                                 c = tex[(x - x0) + (z - z0) * Chunk];
                             }
                             else FaceAo(nx, y, nz, f);
-                            Quad(origin + (new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) + (Vector3)N[f] * 0.5f) * S, N[f], U[f], V[f], c, aoBuf, step);
+                            Quad(origin + (new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) + (Vector3)N[f] * 0.5f) * S, N[f], U[f], V[f], c, aoBuf, step, x, y, z);
                         }
                     }
                 }
@@ -1318,7 +1416,9 @@ namespace FoxLife
                                 var c = o + U[f] * du[k] + V[f] * dv[k];
                                 bool s1 = filled(a.x, a.y, a.z), s2 = filled(b.x, b.y, b.z), s3 = filled(c.x, c.y, c.z);
                                 ao[k] = s1 && s2 ? 0 : 3 - ((s1 ? 1 : 0) + (s2 ? 1 : 0) + (s3 ? 1 : 0));
-                                v.Add(origin + (center + ((Vector3)U[f] * du[k] + (Vector3)V[f] * dv[k]) * (0.5f + Voxelizer.Inflate)) * s);
+                                var pu = new Vector3Int(x, y, z) + U[f] * du[k]; var pv = new Vector3Int(x, y, z) + V[f] * dv[k];
+                                float eu = filled(pu.x, pu.y, pu.z) ? Voxelizer.Inflate : 0f, ev = filled(pv.x, pv.y, pv.z) ? Voxelizer.Inflate : 0f;
+                                v.Add(origin + (center + (Vector3)U[f] * (du[k] * (0.5f + eu)) + (Vector3)V[f] * (dv[k] * (0.5f + ev))) * s);
                                 n.Add(N[f]);
                                 col.Add(AoTint(bc, AoK[ao[k]])); // альфа — свечение ночью
                             }

@@ -36,7 +36,7 @@ namespace FoxLife
         [Serializable] public class ObjRec { public string k; public float[] f; public int[] i; }
         [Serializable] public class SiteRec { public string kind; public float x, z, r, yaw, bx, bz; public bool way; public int home = -1; public List<ObjRec> objs = new List<ObjRec>(); }
         [Serializable] public class PathRec { public string name; public float[] p; public float[] y; public int[] stairs; public float half; public bool dirt; }
-        [Serializable] public class PlazaRec { public float[] p; public bool cobble; }
+        [Serializable] public class PlazaRec { public float[] p; public bool cobble; public int culture = -1; }
         [Serializable] public class StationRec { public string name; public float s, x, y, z, dx, dz; }
         [Serializable] public class TramRec { public string name; public float r, g, b; public float[] pts, acc; public int[] mode; public bool[] inValley; public List<StationRec> stations = new List<StationRec>(); }
         [Serializable] public class WayRec { public string name, mouth; public float[] p, surf; public float half0, half1, depth, length; public bool spring; }
@@ -50,7 +50,13 @@ namespace FoxLife
         [Serializable] public class FlowerRec { public float x, z; public int seed; }
         [Serializable] public class OverlapRec { public int a, b, cells; }
         [Serializable] public class DecorRec { public int k, seed; public float x, z, a; }
-        [Serializable] public class VPropRec { public string name; public float x, z, yaw, cx, cz, bx, bz, y0, y1; public bool bridge; }
+        [Serializable] public class VPropRec
+        {
+            public string name; public float x, z, yaw, cx, cz, bx, bz, y0, y1; public bool bridge;
+            // рецепт: вид сборки Props, высота, числа и строка; участок долины, без которого украшения нет
+            // (номер, вид, высота участка при запекании); занятые клетки — прямоугольники x, z, ш, г
+            public string k, s; public float y, le; public float[] a; public int lot = -1, lk; public int[] blk;
+        }
         [Serializable] public class CreekRec { public float[] p, level; public float half, pondX, pondZ, pondR; }
         [Serializable] public class VLotRec { public string name; public int x, z, w, h, kind; public bool removed; }
         [Serializable] public class LotRec { public string kind, use; public int home, site; public bool future; public float x, z, yaw, hw, front, back, doorX, doorZ; public int x0, z0, x1, z1; }
