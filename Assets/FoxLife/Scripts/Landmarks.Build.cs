@@ -336,8 +336,15 @@ namespace FoxLife
             if (Rec("Bridge", p, yaw, length, width)) return;
             float bank = Mathf.Max(1.2f, Mathf.Round(Mathf.Max(G(p + Dir(yaw) * length * 0.5f), G(p - Dir(yaw) * length * 0.5f)) * 4f) / 4f);
             float L = length * 0.5f;
-            var v = new Vox(V(-width / 2 - 0.5f, -bank - 2.5f, -L - 1f), V(width / 2 + 0.5f, 4f, L + 1f), 0.25f, 3);
+            // концы моста — пандусами до земли за бровкой берега (иначе между настилом и улицей остаётся уступ)
+            float gA = G(p - Dir(yaw) * (L + 1f)) - bank, gB = G(p + Dir(yaw) * (L + 1f)) - bank;
+            float rA = Mathf.Clamp(Mathf.Abs(gA) / 0.3f, 1f, 4f), rB = Mathf.Clamp(Mathf.Abs(gB) / 0.3f, 1f, 4f);
+            var v = new Vox(V(-width / 2 - 0.5f, -bank - 2.5f, -L - rA - 0.5f), V(width / 2 + 0.5f, 4f, L + rB + 0.5f), 0.25f, 3);
             Func<float, float> deck = z => 1.2f * (1f - (z / L) * (z / L));
+            Func<float, float> ramp = z => z < 0 ? Mathf.Lerp(0f, gA, (-z - L) / rA) : Mathf.Lerp(0f, gB, (z - L) / rB);
+            v.Shape(V(-width / 2, -bank - 2.5f, -L - rA), V(width / 2, 0.5f, L + rB), q =>
+                Mathf.Abs(q.z) > L && q.y <= ramp(q.z) && q.y >= Mathf.Min(ramp(q.z), 0f) - 1.5f,
+                q => q.y > ramp(q.z) - 0.3f ? H("#C9B9A4") : ((Mathf.FloorToInt(q.y * 2.5f) + Mathf.FloorToInt(q.z * 1.6f)) & 1) == 0 ? Stone : StoneDark);
             Func<float, float> under = z => Mathf.Abs(z) > L - 2.5f ? -bank - 2.5f : deck(z) - 0.75f - (bank + 0.6f) * (1f - Mathf.Pow(z / (L - 2.5f), 2f));
             v.Shape(V(-width / 2 - 0.3f, -bank - 2.5f, -L), V(width / 2 + 0.3f, 3f, L), q =>
             {
@@ -379,6 +386,40 @@ namespace FoxLife
                 for (int i = 0; i < 6; i++) { var a = Dir(i * 60f + 30f) * 3.2f; v.Ball(V(a.x, deckY + 2.4f, length + 2f + a.y), 0.25f, Lamp); }
             }
             Mesh(v, "Причал", V(p.x, 0, p.y), yaw);
+        }
+
+        /// <summary>
+        /// Мостки деревни на сваях от a (высота настила ya) к b: настил на сваях над водой; если b на берегу —
+        /// у берега плавно спускается к земле.
+        /// </summary>
+        public void Boardwalk(Vector2 a, Vector2 b, float ya, float width)
+        {
+            if (Rec("Boardwalk", a, b, ya, width)) return;
+            var ab = b - a; float len = ab.magnitude;
+            if (len < 0.5f) return;
+            var dir = ab / len;
+            float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg, gb = G(b), yb = gb > -0.1f ? gb + 0.2f : ya; // в воде — ровно, на берегу — спуск к земле
+            float low = Mathf.Min(-3f, yb - 1f);
+            var v = new Vox(V(-width / 2 - 0.5f, low - 0.5f, -0.5f), V(width / 2 + 0.5f, Mathf.Max(ya, yb) + 1.5f, len + 0.5f), 0.25f, 31);
+            float Deck(float z)
+            {
+                // над водой — на высоте крыльца, последние метры — спуск к земле (не круче ~35 %)
+                float ramp = Mathf.Clamp(Mathf.Abs(ya - yb) / 0.35f, 1f, len);
+                return Mathf.Lerp(ya, yb, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(len - ramp, len, z)));
+            }
+            for (float z = 0f; z < len; z += 0.5f)
+            {
+                float y = Deck(z + 0.25f);
+                v.Box(V(-width / 2, y - 0.25f, z), V(width / 2, y, Mathf.Min(len, z + 0.5f)), q => Mathf.Repeat(q.z, 0.75f) < 0.25f ? WoodDark : Wood);
+            }
+            for (float z = 1f; z < len - 0.5f; z += 2.5f)
+            {
+                float y = Deck(z), gy = G(a + dir * z);
+                if (y - gy < 0.6f) continue; // у берега настил лежит на земле
+                foreach (var sx in new[] { -width / 2 + 0.2f, width / 2 - 0.2f })
+                    v.Box(V(sx - 0.15f, gy - 0.5f, z - 0.15f), V(sx + 0.15f, y + (sx > 0 ? 0.6f : 0f), z + 0.15f), WoodDark);
+            }
+            Mesh(v, "Мостки", V(a.x, 0, a.y), yaw);
         }
 
         // ---------- маяк ----------

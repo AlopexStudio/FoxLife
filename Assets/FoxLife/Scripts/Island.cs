@@ -267,19 +267,30 @@ namespace FoxLife
                 if (h > -0.2f) h = Mathf.Lerp(h, SettleH(i), k);
             }
             if (Routes.NoWays) return h; // природная высота для прокладки путей
-            // дорога идёт по земле: выравниваем только поперёк (высота дороги — сама земля, сглаженная вдоль)
+            h = Ways(x, z, h);
+            return Landmarks.PadHeight(x, z, h); // площадки под постройками
+        }
+
+        /// <summary>Земля под путями: насыпи и выемки дорог и рельсов поверх рельефа (и после смешивания с долиной).</summary>
+        static float Ways(float x, float z, float h)
+        {
+            // дорога идёт по земле: выравниваем только поперёк (высота дороги — сама земля, сглаженная вдоль).
+            // Без резких порогов: где дорога далеко от земли, откос просто длиннее; у воды и у моря выравнивание
+            // плавно сходит на нет (там мосты) — иначе на границе условия получается обрыв в несколько метров.
             float rd = RoadDist(x, z, out float ryd);
-            if (rd < 12f && h > 0.1f && Mathf.Abs(ryd - h) < 2.6f && WaterNear(x, z, out float rwh) > rwh + 5f && RiverDist(x, z) > RiverHalf(z) + 5f)
+            if (rd < 22f)
             {
-                float reach = 2.2f + Mathf.Abs(ryd - h) * 1.4f + 1.2f; // откосы насыпи и выемки ~1 : 1,4
-                if (rd < reach) h = Mathf.Lerp(ryd, h, Smooth(1.7f, reach, rd));
+                float wd = WaterNear(x, z, out float rwh), k = Smooth(rwh + 3f, rwh + 5f, wd) * Smooth(RiverHalf(z) + 3f, RiverHalf(z) + 5f, RiverDist(x, z)) * Smooth(-0.2f, 0.4f, h);
+                float reach = Mathf.Min(21f, 2.2f + Mathf.Abs(ryd - h) * 2f + 1.2f); // откосы насыпи и выемки ~1 : 2 (травяные)
+                if (k > 0f && rd < reach) h = Mathf.Lerp(h, Mathf.Lerp(ryd, h, Smooth(1.7f, reach, rd)), k);
             }
             // рельсы: невысокая насыпь или неглубокая выемка (глубже — тоннель, выше — виадук, землю там не трогаем)
             float tr = WorldGraph.RailDist(x, z, out float ry, out int mode);
-            if (mode == 0 && tr < 12f && (h > 0.2f || ry - 0.15f < h))
+            if (mode == 0 && tr < 22f)
             {
-                float reach = 2.6f + Mathf.Abs(ry - h) * 1.4f + 1f;
-                if (tr < reach) h = Mathf.Lerp(ry - 0.15f, h, Smooth(2.2f, reach, tr));
+                float reach = Mathf.Min(21f, 2.6f + Mathf.Abs(ry - h) * 2f + 1f);
+                float k = Mathf.Max(Smooth(-0.1f, 0.3f, h), ry - 0.15f < h ? 1f : 0f);
+                if (tr < reach) h = Mathf.Lerp(h, Mathf.Lerp(ry - 0.15f, h, Smooth(2.2f, reach, tr)), k);
             }
             return h;
         }
@@ -318,9 +329,17 @@ namespace FoxLife
         {
             float w = ValleyWeight(x, z);
             if (w >= 0.999f) return valley(x, z);
-            float ih = IslandHeight(x, z);
-            if (w <= 0.001f) return ih;
-            return Mathf.Lerp(ih, valley(x, z), w);
+            float h = IslandHeight(x, z);
+            if (w > 0.001f)
+            {
+                h = Mathf.Lerp(h, valley(x, z), w);
+                // на переходе к долине дороги и рельсы острова по-прежнему лежат на своём полотне, а не висят над смешанной землёй
+                if (!Routes.NoWays && !WorldFile.Loaded) h = Ways(x, z, h);
+            }
+            // ручей долины начинается на острове, за её краем: русло режем и там (иначе лента воды лежит на траве)
+            float cd = Town.CreekDistT(x, z, out float ct);
+            if (cd < 3.2f) h = Mathf.Min(h, Mathf.Lerp(Town.CreekLevel(ct) - 0.7f, h, Mathf.SmoothStep(0, 1, (cd - Town.Creek.half) / 2f)));
+            return h;
         }
 
         /// <summary>Какая это зона (для цвета земли, растений, будущих построек).</summary>

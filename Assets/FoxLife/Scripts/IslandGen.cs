@@ -50,6 +50,12 @@ namespace FoxLife
             lock (mapLock) { if (hmap == null) BuildMap(); }
         }
 
+        /// <summary>
+        /// Земля без путей и воды, безопасная для любых расчётов (не обращается к рекам, дорогам и ручью долины):
+        /// при загруженной карте мира — её высоты, иначе — карта генератора.
+        /// </summary>
+        public static float BaseHeight(float x, float z) => WorldFile.Loaded ? WorldFile.IslandH(x, z) : MapHeight(x, z);
+
         /// <summary>Высота по карте (без рек, озера, ручьёв, поселений и дорог) — плавно между узлами.</summary>
         static float MapHeight(float x, float z)
         {

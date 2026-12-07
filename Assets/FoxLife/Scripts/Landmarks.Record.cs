@@ -86,6 +86,7 @@ namespace FoxLife
                 case "Fountain": Fountain(r.V2()); break;
                 case "Bridge": Bridge(r.V2(), r.F(), r.F(), r.F()); break;
                 case "Pier": Pier(r.V2(), r.V2(), r.F(), r.F(), r.B()); break;
+                case "Boardwalk": Boardwalk(r.V2(), r.V2(), r.F(), r.F()); break;
                 case "Lighthouse": Lighthouse(r.V2()); break;
                 case "Barn": Barn(r.V2(), r.F()); break;
                 case "HayBales": HayBales(r.V2(), r.I()); break;
@@ -114,7 +115,7 @@ namespace FoxLife
                 case "Signpost": Signpost(r.V2(), r.F(), r.I()); break;
                 case "Rails": Rails(r.Line(), r.I(), r.I()); break;
                 case "ValleyStop": ValleyStop(r.Station(), r.V2(), r.C()); break;
-                case "Stairs": Stairs(r.V2(), r.V2()); break;
+                case "Stairs": Stairs(r.VA()); break;
                 case "TramStop": TramStop(r.Station(), r.V2(), r.C()); break;
                 case "TramCarOn": TramCarOn(r.Line(), r.I(), r.F()); break;
                 case "Spring": Spring(r.V2(), r.I()); break;
@@ -189,6 +190,21 @@ namespace FoxLife
             foreach (var b in bridgeSpans) d.bridges.Add(new WorldFile.BridgeRec { cx = b.c.x, cz = b.c.y, dx = b.dir.x, dz = b.dir.y, len = b.len, width = b.width });
             foreach (var kv in Spots) d.spots.Add(new WorldFile.SpotRec { name = kv.Key, x = kv.Value.x, z = kv.Value.y });
             d.squareX = Square.x; d.squareZ = Square.y; d.tunnelYaw = TunnelYaw; d.doorsFixed = DoorsFixed;
+        }
+
+        /// <summary>
+        /// След построек для карты: каждая постройка собирается по своим записям, её вокселы ложатся в сетку 0,5 м
+        /// (номер места, низ и верх); сама постройка сразу удаляется. begin(i) — перед местом i.
+        /// </summary>
+        public void BakeFootprints(WorldFile.WorldJson d, Action<int> begin)
+        {
+            for (int i = 0; i < d.sites.Count; i++)
+            {
+                if (d.sites[i].objs == null || d.sites[i].objs.Count == 0) continue;
+                begin(i);
+                foreach (var o in d.sites[i].objs) Play(o, d.strings);
+                for (int c = root.childCount - 1; c >= 0; c--) { var g = root.GetChild(c).gameObject; VoxelTerrain.KillMeshes(g); Destroy(g); }
+            }
         }
 
         /// <summary>План из карты (вместо генераторов плана).</summary>

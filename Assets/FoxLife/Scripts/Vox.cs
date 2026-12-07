@@ -130,8 +130,24 @@ namespace FoxLife
             }, p => Mathf.Repeat(p.y * 2.2f, 1f) < 0.5f ? a : b);
         }
 
+        /// <summary>Запекание следа построек в карту: (низ, верх) каждого столбика вокселов в мире.</summary>
+        public static Action<Vector3, float> Foot;
+
         public GameObject Mesh(Material mat, Transform parent, string name, Vector3 pos, float yaw, bool shadows = true)
         {
+            if (Foot != null)
+            {
+                var rot = Quaternion.Euler(0, yaw, 0);
+                for (int z = 0; z < nz; z++)
+                    for (int x = 0; x < nx; x++)
+                    {
+                        int lo = -1, hi = -1;
+                        for (int y = 0; y < ny; y++) if (on[Idx(x, y, z)]) { if (lo < 0) lo = y; hi = y; }
+                        if (lo < 0) continue;
+                        var b = pos + rot * (Center(x, lo, z) - new Vector3(0, s * 0.5f, 0));
+                        Foot(b, pos.y + Center(x, hi, z).y + s * 0.5f);
+                    }
+            }
             var go = VoxelTerrain.MeshColored((x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < nx && y < ny && z < nz && on[Idx(x, y, z)],
                 (x, y, z) => col[Idx(x, y, z)], 0, 0, 0, nx, ny, nz, s, min, mat, parent, name);
             if (go == null) return null;

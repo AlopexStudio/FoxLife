@@ -36,3 +36,7 @@ sysinfo.txt
 crashlytics-build.properties
 .DS_Store
 Thumbs.db
+
+# проверка карты: в репозитории — problems.txt и обзор, крупные виды пересоздаются скриптом
+/WorldMap/check/check_[0-9]*.png
+/Tools/__pycache__/

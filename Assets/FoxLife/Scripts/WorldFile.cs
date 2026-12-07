@@ -7,25 +7,29 @@ using UnityEngine;
 namespace FoxLife
 {
     /// <summary>
-    /// Карта мира — единый источник стартового острова (папка <c>Assets/StreamingAssets/World</c>, едет со сборкой):
+    /// Карта мира — единственный источник острова (папка <c>Assets/StreamingAssets/World</c>, едет со сборкой).
+    /// На карте всё, кроме сущностей (лисички, трамваи, корабли, шары, звери):
     /// <list type="bullet">
-    /// <item><c>world.json</c> — всё векторное и предметное: места и постройки (вид + параметры сборки), дома с дверями,
-    ///   участки, дороги с профилем высоты, тропинки, рельсы (по земле / виадук / тоннель) и станции, реки и ручьи,
-    ///   мосты, рейсы шаров, улицы столицы, места на карте.</item>
-    /// <item><c>height.bin</c> — высота острова по сетке 1 м (сантиметры; между узлами — плавно), <c>zone.bin</c> — зоны по сетке 2 м.</item>
-    /// <item><c>surf.bin</c> — вид поверхности каждого столбика 25 см (трава, дорога, снег, лепестки…), сжатые куски 64 × 64 м.</item>
+    /// <item><c>world.json</c> — места и постройки (вид + параметры сборки), дома с дверями, участки, дороги с профилем
+    ///   высоты, тропинки со ступеньками, рельсы и станции, реки и ручьи с уровнем воды, мосты, рейсы шаров, улицы
+    ///   и площади; долина — участки, по которым запечена земля, ручей с уровнем воды по метрам, пруд, деревья.</item>
+    /// <item><c>ground.bin</c> — каждый столбик 25 см: верх (число вокселов) и вид поверхности с оттенком.</item>
+    /// <item><c>height.bin</c> — высота земли по сетке 1 м (для постановки вещей и путей), <c>zone.bin</c> — зоны по сетке 2 м.</item>
+    /// <item><c>plants.bin</c> — каждое растение острова (вид, заготовка, место, поворот, размер), плитками 64 м.</item>
+    /// <item><c>build.bin</c> — след построек по сетке 0,5 м: номер места, низ и верх вокселов (для проверок).</item>
     /// </list>
-    /// Игра ничего из этого не генерирует: земля, пути и постройки берутся из карты. Генераторы (<c>IslandGen</c>,
-    /// <c>Routes</c>, планы <c>Landmarks</c>) нужны только для черновика карты — <c>FoxLife.exe -worldbake папка</c>.
-    /// Долина (участки, улицы, ручей) пока живёт по своим правилам в <see cref="Town"/>: на карте её место отмечено.
+    /// Игра ничего из этого не генерирует и не досчитывает: земля, растения, пути и постройки — из карты; поверх
+    /// карты — только правки игрока (кисть, дома, редактор города). Генераторы (<c>IslandGen</c>, <c>Routes</c>, планы
+    /// <c>Landmarks</c>, правила вида земли) нужны только для черновика карты — <c>FoxLife.exe -worldbake папка</c>.
+    /// Проверка карты без игры — <c>python Tools/worldcheck.py</c>.
     /// </summary>
     public static partial class WorldFile
     {
-        public const int Version = 1;
-        public const int Region = 256;                  // столбиков в куске вида поверхности (64 м)
+        public const int Version = 2;
+        public const int Region = 256;                  // столбиков в куске земли (64 м)
         public const int CX = Island.W * 4, CZ = Island.H * 4; // столбиков 25 см
-        public const int RX = CX / Region, RZ = CZ / Region;
-        const int HW = Island.W + 1, HH = Island.H + 1, ZW = Island.W / 2 + 1, ZH = Island.H / 2 + 1;
+        public const int RX = (CX + Region - 1) / Region, RZ = (CZ + Region - 1) / Region;
+        public const int HW = Island.W + 1, HH = Island.H + 1, ZW = Island.W / 2 + 1, ZH = Island.H / 2 + 1;
 
         // ================= данные =================
 
@@ -42,6 +46,13 @@ namespace FoxLife
         [Serializable] public class RiverRec { public string name, source, mouth; public float[] p; }
         [Serializable] public class SpotRec { public string name; public float x, z; }
         [Serializable] public class BridgeRec { public float cx, cz, dx, dz, len, width; }
+        [Serializable] public class TreeRec { public float x, z, s; public bool pine; }
+        [Serializable] public class FlowerRec { public float x, z; public int seed; }
+        [Serializable] public class OverlapRec { public int a, b, cells; }
+        [Serializable] public class DecorRec { public int k, seed; public float x, z, a; }
+        [Serializable] public class VPropRec { public string name; public float x, z, yaw, cx, cz, bx, bz, y0, y1; public bool bridge; }
+        [Serializable] public class CreekRec { public float[] p, level; public float half, pondX, pondZ, pondR; }
+        [Serializable] public class VLotRec { public string name; public int x, z, w, h, kind; public bool removed; }
         [Serializable] public class LotRec { public string kind, use; public int home, site; public bool future; public float x, z, yaw, hw, front, back, doorX, doorZ; public int x0, z0, x1, z1; }
 
         [Serializable]
@@ -67,6 +78,15 @@ namespace FoxLife
             public List<BalloonRec> balloons = new List<BalloonRec>();
             public List<BridgeRec> bridges = new List<BridgeRec>();
             public List<SpotRec> spots = new List<SpotRec>();
+            // долина: ручей с уровнем воды по метрам, пруд, участки, по которым запечена земля, деревья
+            public CreekRec creek;
+            public List<VLotRec> valleyLots = new List<VLotRec>();
+            public List<TreeRec> valleyTrees = new List<TreeRec>();
+            public List<FlowerRec> valleyFlowers = new List<FlowerRec>();
+            public List<DecorRec> valleyDecor = new List<DecorRec>(); // лесные украшения долины: 0 грибы, 1 бревно, 2 валун, 3 куст
+            public List<VPropRec> valleyProps = new List<VPropRec>(); // украшения долины (их след — в build.bin, номера после мест)
+            public int plants;
+            public List<OverlapRec> overlaps = new List<OverlapRec>(); // постройки, задевшие друг друга вокселами (номера мест)
         }
 
         // ================= загрузка =================
@@ -79,7 +99,8 @@ namespace FoxLife
         static WorldJson data;
         static short[] hgrid;
         static byte[] zgrid;
-        static byte[][] surfPacked, surf;
+        static byte[][] groundPacked;
+        static IslandFoliage.Plant[][] plantTiles;
         public static float LoadMs;
 
         /// <summary>Карта загружена: земля, пути и постройки — из неё.</summary>
@@ -104,23 +125,24 @@ namespace FoxLife
                 Buffer.BlockCopy(hb, 0, hgrid, 0, hgrid.Length * 2);
                 zgrid = Inflate(File.ReadAllBytes(Path.Combine(dir, "zone.bin")));
                 long tGrid = sw.ElapsedMilliseconds;
-                // вид земли — один файл: число кусков, смещения, сжатые куски подряд (распаковка — по первому обращению)
-                surfPacked = new byte[RX * RZ][]; surf = new byte[RX * RZ][];
-                var sb = File.ReadAllBytes(Path.Combine(dir, "surf.bin"));
+                // земля по столбикам — один файл: число кусков, смещения, сжатые куски подряд (распаковка — по первому обращению)
+                groundPacked = new byte[RX * RZ][];
+                var sb = File.ReadAllBytes(Path.Combine(dir, "ground.bin"));
                 int n = BitConverter.ToInt32(sb, 0), head = 4 + (n + 1) * 4;
-                for (int r = 0; r < n && r < surfPacked.Length; r++)
+                for (int r = 0; r < n && r < groundPacked.Length; r++)
                 {
                     int a = BitConverter.ToInt32(sb, 4 + r * 4), b = BitConverter.ToInt32(sb, 8 + r * 4);
-                    if (b > a) { surfPacked[r] = new byte[b - a]; Buffer.BlockCopy(sb, head + a, surfPacked[r], 0, b - a); }
+                    if (b > a) { groundPacked[r] = new byte[b - a]; Buffer.BlockCopy(sb, head + a, groundPacked[r], 0, b - a); }
                 }
+                plantTiles = ReadPlants(Inflate(File.ReadAllBytes(Path.Combine(dir, "plants.bin"))));
                 data = d;
-                Debug.Log($"FoxLife: карта мира — json {tJson} мс, сетки {tGrid - tJson} мс, вид земли {sw.ElapsedMilliseconds - tGrid} мс");
+                Debug.Log($"FoxLife: карта мира — json {tJson} мс, сетки {tGrid - tJson} мс, земля и растения {sw.ElapsedMilliseconds - tGrid} мс");
             }
             catch (Exception e) { Debug.LogWarning("FoxLife: карта мира не загрузилась: " + e); data = null; }
             LoadMs = sw.ElapsedMilliseconds;
         }
 
-        /// <summary>Высота острова (без долины) — по сетке 1 м карты, между узлами плавно.</summary>
+        /// <summary>Высота земли (весь остров с долиной) — по сетке 1 м карты, между узлами плавно.</summary>
         public static float IslandH(float x, float z)
         {
             float fx = Mathf.Clamp(x - Island.X0, 0, HW - 1.001f), fz = Mathf.Clamp(z - Island.Z0, 0, HH - 1.001f);
@@ -136,25 +158,139 @@ namespace FoxLife
             return (Zone)zgrid[i + k * ZW];
         }
 
-        /// <summary>Вид поверхности столбика (номера столбиков — от угла острова). false — нет в карте.</summary>
-        public static bool SurfAt(int i, int k, out byte s)
+        // ---------- земля по столбикам 25 см: верх (число вокселов) и вид поверхности с оттенком ----------
+        // Кусок 256 × 256 столбиков: сначала верхи разностями вдоль ряда (младшие байты, затем старшие), потом байт
+        // вида: младшие 5 бит — вид поверхности, старшие 3 — оттенок (ряд поля, пятно травы, пласт скалы).
+        const int RegionCache = 48;
+        static readonly Dictionary<int, (short[] top, byte[] surf, int used)> regions = new Dictionary<int, (short[], byte[], int)>();
+        static int regionClock;
+
+        /// <summary>Столбик карты (номера — от угла острова): верх в вокселах (верх = −2 + top × 0,25 м) и байт вида.</summary>
+        public static bool Column(int i, int k, out int top, out byte surf)
         {
-            s = 0;
+            top = 0; surf = 0;
             if (i < 0 || k < 0 || i >= CX || k >= CZ) return false;
             int r = i / Region + k / Region * RX;
-            var a = surf[r];
-            if (a == null)
+            if (!regions.TryGetValue(r, out var reg))
             {
-                if (surfPacked[r] == null) return false;
-                a = surf[r] = Inflate(surfPacked[r]);
+                if (groundPacked[r] == null) return false;
+                reg = (null, null, 0);
+                DecodeRegion(r, Inflate(groundPacked[r]), out reg.top, out reg.surf);
+                if (regions.Count >= RegionCache)
+                {
+                    int old = -1, oldUse = int.MaxValue;
+                    foreach (var kv in regions) if (kv.Value.used < oldUse) { oldUse = kv.Value.used; old = kv.Key; }
+                    regions.Remove(old);
+                }
             }
-            s = a[i % Region + k % Region * Region];
-            return s != 255;
+            reg.used = ++regionClock;
+            regions[r] = reg;
+            int li = i % Region + k % Region * Region;
+            top = reg.top[li]; surf = reg.surf[li];
+            return true;
+        }
+
+        /// <summary>
+        /// Верх столбика, предсказанный по сетке высот 1 м (целочисленно — одинаково в игре и в проверке на Python):
+        /// в файле лежит только поправка к нему, почти всегда 0 — так земля по столбикам весит в разы меньше.
+        /// </summary>
+        public static int PredictTop(short[] hg, int i, int k)
+        {
+            int gi = i >> 2, gk = k >> 2, tx = 2 * (i & 3) + 1, tz = 2 * (k & 3) + 1;
+            int a = hg[gi + gk * HW], b = hg[gi + 1 + gk * HW], c = hg[gi + (gk + 1) * HW], e = hg[gi + 1 + (gk + 1) * HW];
+            int cm64 = a * (8 - tx) * (8 - tz) + b * tx * (8 - tz) + c * (8 - tx) * tz + e * tx * tz;
+            int v = cm64 + 200 * 64 + 800; // (см + 200) / 25 с округлением
+            return v < 0 ? 0 : v / 1600;
+        }
+
+        public static byte[] EncodeRegion(int rx, int rz, short[] top, byte[] surf, short[] hg)
+        {
+            int n = Region * Region;
+            var raw = new byte[n * 3];
+            for (int k = 0; k < Region; k++)
+                for (int i = 0; i < Region; i++)
+                {
+                    int li = i + k * Region, ci = rx * Region + i, ck = rz * Region + k;
+                    short d = ci < CX && ck < CZ ? (short)(top[li] - PredictTop(hg, ci, ck)) : (short)0;
+                    raw[li] = (byte)(d & 0xFF); raw[n + li] = (byte)((d >> 8) & 0xFF);
+                }
+            Buffer.BlockCopy(surf, 0, raw, n * 2, n);
+            return Deflate(raw);
+        }
+
+        static void DecodeRegion(int r, byte[] raw, out short[] top, out byte[] surf)
+        {
+            int n = Region * Region, rx = r % RX, rz = r / RX;
+            top = new short[n]; surf = new byte[n];
+            for (int k = 0; k < Region; k++)
+                for (int i = 0; i < Region; i++)
+                {
+                    int li = i + k * Region, ci = rx * Region + i, ck = rz * Region + k;
+                    if (ci >= CX || ck >= CZ) continue;
+                    top[li] = (short)(PredictTop(hgrid, ci, ck) + (short)(raw[li] | (raw[n + li] << 8)));
+                }
+            Buffer.BlockCopy(raw, n * 2, surf, 0, n);
+        }
+
+        // ---------- растения: плитки 64 м, в каждой — список (сдвиг в плитке в мм, высота в см, вид, заготовка, поворот, размер) ----------
+
+        /// <summary>Растения плитки 64 м (пусто — за краем острова).</summary>
+        public static IslandFoliage.Plant[] PlantsIn(int tx, int tz)
+        {
+            if (!Loaded || tx < 0 || tz < 0 || tx >= IslandFoliage.TilesX || tz >= IslandFoliage.TilesZ) return Array.Empty<IslandFoliage.Plant>();
+            return plantTiles[tx + tz * IslandFoliage.TilesX];
+        }
+
+        public static byte[] WritePlants(List<IslandFoliage.Plant>[] tiles)
+        {
+            using (var ms = new MemoryStream())
+            using (var w = new BinaryWriter(ms))
+            {
+                w.Write(tiles.Length);
+                for (int t = 0; t < tiles.Length; t++)
+                {
+                    float x0 = Island.X0 + (t % IslandFoliage.TilesX) * 64f, z0 = Island.Z0 + (t / IslandFoliage.TilesX) * 64f;
+                    w.Write(tiles[t].Count);
+                    foreach (var p in tiles[t])
+                    {
+                        w.Write((ushort)Mathf.Clamp(Mathf.RoundToInt((p.x - x0) * 1000f), 0, 65535));
+                        w.Write((ushort)Mathf.Clamp(Mathf.RoundToInt((p.z - z0) * 1000f), 0, 65535));
+                        w.Write((short)Mathf.RoundToInt(p.y * 100f));
+                        w.Write(p.kind); w.Write(p.seed);
+                        w.Write((byte)(Mathf.RoundToInt(Mathf.Repeat(p.yaw, 360f) / 360f * 256f) & 255));
+                        w.Write((byte)Mathf.Clamp(Mathf.RoundToInt(p.sc * 100f), 0, 255));
+                    }
+                }
+                w.Flush();
+                return Deflate(ms.ToArray());
+            }
+        }
+
+        static IslandFoliage.Plant[][] ReadPlants(byte[] raw)
+        {
+            using (var r = new BinaryReader(new MemoryStream(raw)))
+            {
+                int n = r.ReadInt32();
+                var tiles = new IslandFoliage.Plant[IslandFoliage.TilesX * IslandFoliage.TilesZ][];
+                for (int t = 0; t < n; t++)
+                {
+                    float x0 = Island.X0 + (t % IslandFoliage.TilesX) * 64f, z0 = Island.Z0 + (t / IslandFoliage.TilesX) * 64f;
+                    var a = new IslandFoliage.Plant[r.ReadInt32()];
+                    for (int j = 0; j < a.Length; j++)
+                    {
+                        a[j].x = x0 + r.ReadUInt16() * 0.001f; a[j].z = z0 + r.ReadUInt16() * 0.001f; a[j].y = r.ReadInt16() * 0.01f;
+                        a[j].kind = r.ReadByte(); a[j].seed = r.ReadByte(); a[j].yaw = r.ReadByte() / 256f * 360f; a[j].sc = r.ReadByte() * 0.01f;
+                    }
+                    if (t < tiles.Length) tiles[t] = a;
+                }
+                for (int t = 0; t < tiles.Length; t++) if (tiles[t] == null) tiles[t] = Array.Empty<IslandFoliage.Plant>();
+                return tiles;
+            }
         }
 
         // ================= файлы =================
 
-        static byte[] Deflate(byte[] raw)
+        public static byte[] Deflate(byte[] raw)
         {
             using (var ms = new MemoryStream())
             {

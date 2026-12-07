@@ -132,7 +132,7 @@ namespace FoxLife
                 // мимо Лисьей Долины (не по жилым улицам): остановка у восточного выезда, к ней от долины — дорога
                 list.Add(MakeLine("Красная линия", new Color(0.79f, 0.29f, 0.25f), new[]
                     {
-                        Find(S[1].c, ValleyStop),
+                        Find(S[1].c + (ValleyStop - S[1].c).normalized * S[1].r * 1.25f, ValleyStop), // от края деревни, не через её лужайку
                         Find(ValleyStop, M(0.47f, 0.605f)),
                         Fixed(M(0.47f, 0.605f), M(0.495f, 0.625f), M(0.53f, 0.63f), M(0.555f, 0.62f)), // южнее площади, через реку — виадуком
                         Find(M(0.555f, 0.62f), S[5].c),
@@ -171,6 +171,10 @@ namespace FoxLife
                     route = clean; fixedPt = fx;
                 }
             }
+            // настоящая железная дорога: без петель, без крюков на концах и без поворотов круче радиуса ~28 м
+            RemoveLoops(route, fixedPt);
+            TrimHooks(route, fixedPt);
+            LimitCurvature(route, fixedPt, 28f);
             int n = route.Count;
             // высота: природная земля; в долине — сама улица (рельсы вровень с мостовой)
             var nat = new float[n]; var y = new float[n]; var lockY = new bool[n];
@@ -225,14 +229,16 @@ namespace FoxLife
             {
                 if (lockY[i]) continue;
                 float d = y[i] - nat[i];
-                mode[i] = d < -4f ? 2 : (d > 3f || nat[i] < 0.2f) ? 1 : 0;
+                mode[i] = d < -5f ? 2 : (d > 3f || nat[i] < 0.2f) ? 1 : 0;
             }
-            // короткие тоннели и виадуки — это просто выемка или насыпь
+            // тоннель — только сквозь настоящий холм: длинный (от ~36 м) и где-то над ним 8 м земли и больше;
+            // иначе это выемка с пологими травяными откосами. Короткие виадуки — насыпь.
             for (int pass = 0; pass < 2; pass++)
                 for (int i = 0; i < n;)
                 {
                     int j = i; while (j < n && mode[j] == mode[i]) j++;
-                    if ((mode[i] == 2 && j - i < 10) || (mode[i] == 1 && j - i < 5)) for (int k = i; k < j; k++) mode[k] = 0;
+                    float cover = 0; for (int k = i; k < j; k++) cover = Mathf.Max(cover, nat[k] - y[k]);
+                    if ((mode[i] == 2 && (j - i < 24 || cover < 8f)) || (mode[i] == 1 && j - i < 5)) for (int k = i; k < j; k++) mode[k] = 0;
                     i = j;
                 }
             // у входа в тоннель выемка заходит на пару метров внутрь: за порталом — проём, а не стенка земли
@@ -247,12 +253,20 @@ namespace FoxLife
             for (int i = 1; i < n; i++) line.acc[i] = line.acc[i - 1] + (line.pts[i] - line.pts[i - 1]).magnitude;
             foreach (var st in stops)
             {
-                // станция — ближайшая к месту точка линии по земле (не в тоннеле и не на виадуке)
+                // станция — у места, по земле (не в тоннеле и не на виадуке, и не у портала), на прямом участке:
+                // перрон длиной 12 м вдоль изогнутых путей не встаёт
                 float best = float.MaxValue, bs = 0;
                 for (int i = 0; i < n; i++)
                 {
-                    if (mode[i] != 0) continue;
-                    float d = (route[i] - st.near).sqrMagnitude;
+                    bool ground = true;
+                    for (int k = Mathf.Max(0, i - 8); k <= Mathf.Min(n - 1, i + 8); k++) if (mode[k] != 0) ground = false;
+                    if (!ground) continue;
+                    var da = route[Mathf.Min(n - 1, i + 6)] - route[i]; var db = route[i] - route[Mathf.Max(0, i - 6)];
+                    float turn = da.sqrMagnitude > 0.01f && db.sqrMagnitude > 0.01f ? Vector2.Angle(da, db) : 0f;
+                    // изгиб под перроном дорог: лучше отойти от места на сотню метров, чем ставить перрон на дугу
+                    float d = (route[i] - st.near).magnitude + turn * 4f + Mathf.Max(0f, turn - 12f) * 30f;
+                    // две станции в одном месте не ставим: до соседней — не меньше 80 м
+                    foreach (var o in line.stations) if (Mathf.Abs(line.acc[i] - o.s) < 80f) d += 9999f;
                     if (d < best) { best = d; bs = line.acc[i]; }
                 }
                 bs = Mathf.Clamp(bs, 6f, line.Length - 6f);
@@ -261,6 +275,77 @@ namespace FoxLife
             }
             line.stations.Sort((a, b) => a.s.CompareTo(b.s));
             return line;
+        }
+
+        /// <summary>Петля трассы (путь вернулся к себе ближе 8 м) — вырезаем её.</summary>
+        static void RemoveLoops(List<Vector2> r, List<bool> fx)
+        {
+            for (int i = 0; i < r.Count; i++)
+                for (int j = r.Count - 1; j > i + 12; j--)
+                    if ((r[j] - r[i]).sqrMagnitude < 64f)
+                    {
+                        // путь по петле (j − i шагов по 1,5 м) намного длиннее прямой — это петля
+                        if ((j - i) * 1.5f > (r[j] - r[i]).magnitude * 3f + 20f) { r.RemoveRange(i + 1, j - i - 1); fx.RemoveRange(i + 1, j - i - 1); }
+                        break;
+                    }
+        }
+
+        /// <summary>Крюк на конце линии (последние метры круто заворачивают к точке поселения) — обрезаем.</summary>
+        static void TrimHooks(List<Vector2> r, List<bool> fx)
+        {
+            float Turn(int from, int dir)
+            {
+                float tot = 0;
+                for (int k = 1; k < 10; k++)
+                {
+                    int a = from + dir * (k - 1), b = from + dir * k, c = from + dir * (k + 1);
+                    if (c < 0 || c >= r.Count) break;
+                    tot += Vector2.Angle(r[b] - r[a], r[c] - r[b]);
+                }
+                return tot;
+            }
+            while (r.Count > 30 && Turn(0, 1) > 40f) { r.RemoveAt(0); fx.RemoveAt(0); }
+            while (r.Count > 30 && Turn(r.Count - 1, -1) > 40f) { r.RemoveAt(r.Count - 1); fx.RemoveAt(fx.Count - 1); }
+        }
+
+        /// <summary>Повороты не круче радиуса minR: точки на крутом изгибе понемногу сдвигаем к середине соседей.</summary>
+        static void LimitCurvature(List<Vector2> r, List<bool> fx, float minR)
+        {
+            for (int pass = 0; pass < 6000; pass++) // широкая дуга расходится по трассе медленно (как диффузия) — проходов нужно много
+            {
+                bool changed = false;
+                for (int i = 1; i + 1 < r.Count; i++)
+                {
+                    var a = r[i - 1]; var b = r[i]; var c = r[i + 1];
+                    float seg = ((b - a).magnitude + (c - b).magnitude) * 0.5f;
+                    float ang = Vector2.Angle(b - a, c - b) * Mathf.Deg2Rad;
+                    if (ang <= seg / minR * 1.05f) continue;
+                    r[i] = Vector2.Lerp(b, (a + c) * 0.5f, fx[i] ? 0.2f : 0.5f);
+                    changed = true;
+                }
+                if (!changed) break;
+            }
+            // шаг снова ровный
+            var res = Routes.Resample(r, 1.5f);
+            var nfx = new List<bool>();
+            foreach (var q in res) { int bi = 0; float bd = float.MaxValue; for (int i = 0; i < r.Count; i++) { float d = (r[i] - q).sqrMagnitude; if (d < bd) { bd = d; bi = i; } } nfx.Add(fx[bi]); }
+            r.Clear(); r.AddRange(res); fx.Clear(); fx.AddRange(nfx);
+        }
+
+        /// <summary>Наименьший радиус поворота линии (м) и где он (для проверок плана).</summary>
+        public static float MinRadius(TramLine t, out Vector2 at)
+        {
+            float best = float.MaxValue; at = Vector2.zero;
+            for (int i = 3; i + 3 < t.pts.Length; i++)
+            {
+                if (t.inValley != null && (t.inValley[i - 3] || t.inValley[i + 3])) continue; // по улицам долины — трамвай, ему можно
+                var a = new Vector2(t.pts[i - 3].x, t.pts[i - 3].z); var b = new Vector2(t.pts[i].x, t.pts[i].z); var c = new Vector2(t.pts[i + 3].x, t.pts[i + 3].z);
+                float ang = Vector2.Angle(b - a, c - b) * Mathf.Deg2Rad;
+                if (ang < 1e-3f) continue;
+                float rad = ((b - a).magnitude + (c - b).magnitude) * 0.5f / ang;
+                if (rad < best) { best = rad; at = b; }
+            }
+            return best;
         }
 
         /// <summary>Расстояние до ближайших рельсов (до ~14 м; дальше — 999), высота полотна и способ: 0 — по земле, 1 — виадук, 2 — тоннель.</summary>
@@ -336,16 +421,39 @@ namespace FoxLife
             float x = Routes.X(i1), z = Routes.Z(k1);
             if (Routes.Coast(i1, k1) < 1f) return float.PositiveInfinity;
             float gr = Routes.Grade(i0, k0, i1, k1, len);
-            float c = len * (1f + 4f * gr + 120f * Mathf.Max(0f, gr - 0.3f) * Mathf.Max(0f, gr - 0.3f));
-            if (gr > 0.7f) return float.PositiveInfinity; // по обрыву тропинок нет
+            if (gr > 0.6f) return float.PositiveInfinity; // по обрыву тропинок нет — серпантином
+            // сетка поиска — 4 м, а гребни и уступы бывают мельче: где склон заметен, меряем уклон по итоговой земле;
+            // короткий крутой уступ — ступеньками (до 85 %), круче — в обход
+            if (gr > 0.12f)
+            {
+                float fg = FineGrade(Routes.X(i0), Routes.Z(k0), x, z);
+                if (fg > 0.85f) return float.PositiveInfinity;
+                gr = Mathf.Max(gr, fg * 0.8f);
+            }
+            float c = len * (1f + 4f * gr + 160f * Mathf.Max(0f, gr - 0.25f) * Mathf.Max(0f, gr - 0.25f));
             if (Routes.Wet(i1, k1)) c += len * 8f;
             if (RailDist(x, z, out float lry, out int lm) < 4f && (lm != 0 || Mathf.Abs(lry - Routes.NatAt(i1, k1)) > 0.8f)) c += len * 30f; // через выемку или насыпь рельсов — в обход
             bool blocked = Routes.Blocked(i1, k1) || Routes.Blocked((i0 + i1) / 2, (k0 + k1) / 2) || Routes.Blocked((i0 + i1 + 1) / 2, (k0 + k1 + 1) / 2);
-            if (blocked && (new Vector2(x, z) - laneFrom).sqrMagnitude > 36f) c += len * 60f; // в обход построек (и шагом через клетку — тоже)
+            if (blocked && (new Vector2(x, z) - laneFrom).sqrMagnitude > 36f) c += len * 250f; // в обход построек (и шагом через клетку — тоже)
             if (Routes.Valley(i1, k1) > 0.6f) c += len * 15f;
             return c;
         }
         static Vector2 laneFrom;
+
+        /// <summary>Самый крутой уклон отрезка по итоговой высоте земли, точками через ~1,4 м.</summary>
+        static float FineGrade(float ax, float az, float bx, float bz)
+        {
+            float len = new Vector2(bx - ax, bz - az).magnitude;
+            int n = Mathf.Max(2, Mathf.CeilToInt(len / 1.4f));
+            float m = 0f, prev = Town.Height(ax, az);
+            for (int j = 1; j <= n; j++)
+            {
+                float t = j / (float)n, y = Town.Height(ax + (bx - ax) * t, az + (bz - az) * t);
+                m = Mathf.Max(m, Mathf.Abs(y - prev) / (len / n));
+                prev = y;
+            }
+            return m;
+        }
 
         /// <summary>Тропинка от точки к ближайшему пути (дороге или уже проложенной тропинке) — по рельефу и в обход построек.</summary>
         public static Lane AddLane(string name, Vector2 from, float maxLen = 400f) => AddLane(name, from, Vector2.zero, maxLen);
@@ -376,9 +484,10 @@ namespace FoxLife
                 for (int s = 0; s < 30 && Landmarks.ClearanceAt(from.x, from.y) < 0.8f; s++) from += dir * 0.75f;
             }
             laneFrom = from;
-            var path = Routes.Find(from, best, LaneCost, Mathf.Min(160f, bd * 0.6f + 40f),
-                (i, k) => { float x = Routes.X(i), z = Routes.Z(k); return (new Vector2(x, z) - from).sqrMagnitude > 100f && (Island.RoadDist(x, z) < 2.5f || LaneDist(x, z) < 1.5f); });
-            if (path == null) path = new List<Vector2> { from, best };
+            System.Func<int, int, bool> goal = (i, k) => { float x = Routes.X(i), z = Routes.Z(k); return (new Vector2(x, z) - from).sqrMagnitude > 100f && (Island.RoadDist(x, z) < 2.5f || LaneDist(x, z) < 1.5f); };
+            var path = Routes.Find(from, best, LaneCost, Mathf.Min(160f, bd * 0.6f + 40f), goal)
+                ?? Routes.Find(from, best, LaneCost, 240f, goal); // в горах серпантин уходит далеко в сторону
+            if (path == null) { NoLane.Add((name, from)); return null; } // напрямую по круче тропинку не тянем
             // конец — точно на пути, к которому пришли
             var end = path[path.Count - 1]; bd = float.MaxValue; var join = end; var from0 = from; from = end;
             foreach (var r in Island.Roads) Try(r);
@@ -386,23 +495,54 @@ namespace FoxLife
             join = best; from = from0;
             if ((join - end).magnitude < 6f) path.Add(join);
             if (outDir != Vector2.zero) path.Insert(0, door);
-            if (started) path.Insert(0, inside);
+            // из постройки (стоянка, родник) тропинка начинается у её края, а не изнутри — иначе прошла бы сквозь неё
             var pts = Island.SquareCrossings(Routes.Resample(Routes.Smooth(path, 2), 2f)); // ручей — поперёк, мостик прямой
+            // сглаживание срезает повороты серпантина — где вышло круче, чем можно пройти, берём путь без сглаживания
+            if (MaxGrade(pts) > 0.75f) pts = Routes.Resample(path, 2f);
             var lane = new Lane { name = name, p = pts };
             for (int i = 0; i + 1 < pts.Length; i++)
             {
-                float gr = Mathf.Abs(Routes.Nat(pts[i + 1].x, pts[i + 1].y) - Routes.Nat(pts[i].x, pts[i].y)) / Mathf.Max(0.1f, (pts[i + 1] - pts[i]).magnitude);
+                float gr = FineGrade(pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y); // по итоговой земле
                 if (gr > 0.25f) lane.stairs.Add(i); // круто — ступеньки
             }
             Lanes.Add(lane);
             return lane;
         }
 
+        /// <summary>
+        /// Можно ли уйти от точки пешком (по склонам, где бывают тропинки) хотя бы на radius метров или до дороги.
+        /// Плато среди круч — нельзя: дом там остался бы без тропинки. toward — куда сначала искать (к дороге).
+        /// </summary>
+        public static bool Reachable(Vector2 from, Vector2 toward, float radius = 45f)
+        {
+            laneFrom = from;
+            float r2 = radius * radius;
+            System.Func<int, int, bool> goal = (i, k) => { float x = Routes.X(i), z = Routes.Z(k); return (new Vector2(x, z) - from).sqrMagnitude > r2 || Island.RoadDist(x, z) < 2.5f; };
+            var to = from + (toward.sqrMagnitude > 1e-6f ? toward.normalized : Vector2.down) * (radius + 10f);
+            return Routes.Find(from, to, LaneCost, radius + 20f, goal) != null;
+        }
+
+        /// <summary>Тропинки, которые не удалось проложить по рельефу (для проверок плана).</summary>
+        public static readonly List<(string name, Vector2 p)> NoLane = new List<(string, Vector2)>();
+
+        /// <summary>Самый крутой уклон ломаной по итоговой земле (с проверкой середины каждого шага).</summary>
+        public static float MaxGrade(Vector2[] p)
+        {
+            float m = 0;
+            for (int i = 0; i + 1 < p.Length; i++)
+            {
+                var a = p[i]; var b = p[i + 1]; float len = Mathf.Max(0.3f, (b - a).magnitude);
+                float ya = Town.Height(a.x, a.y), yb = Town.Height(b.x, b.y), ym = Town.Height((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
+                m = Mathf.Max(m, Mathf.Max(Mathf.Abs(ym - ya), Mathf.Abs(yb - ym)) / (len * 0.5f));
+            }
+            return m;
+        }
+
         // ================= сборка и проверка =================
 
         public static void Clear()
         {
-            Nodes.Clear(); Homes.Clear(); Lanes.Clear(); Balloons.Clear(); Rivers.Clear();
+            Nodes.Clear(); Homes.Clear(); Lanes.Clear(); Balloons.Clear(); Rivers.Clear(); NoLane.Clear();
             laneGrid = null;
             WorldPlan.Clear();
         }
@@ -465,7 +605,7 @@ namespace FoxLife
             var lb = new System.Text.StringBuilder();
             foreach (var l in Lanes)
                 for (int i = 2; i + 1 < l.p.Length; i++)
-                    if ((l.p[i] - l.p[0]).magnitude > 12f && Landmarks.BlockClearance(l.p[i].x, l.p[i].y) < -0.3f)
+                    if ((l.p[i] - l.p[0]).magnitude > 12f && (l.p[i] - l.p[l.p.Length - 1]).magnitude > 10f && Landmarks.BlockClearance(l.p[i].x, l.p[i].y) < -0.3f) // у концов тропинка входит в своё место
                     {
                         lanesBlocked++;
                         if (lanesBlocked <= 5) lb.Append($" {l.name} {l.p[i].x:0},{l.p[i].y:0}: {Landmarks.BlockName(l.p[i].x, l.p[i].y)};");

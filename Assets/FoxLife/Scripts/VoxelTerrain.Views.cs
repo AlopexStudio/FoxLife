@@ -143,6 +143,12 @@ namespace FoxLife
                 surf = (Surf)p.surf[PIdx(i, k)];
                 return MinY + p.top[PIdx(i, k)] * S;
             }
+            if (WorldFile.Loaded && !Town.LiveAt(x, z) && WorldFile.Column(i - IslandCol0X, k - IslandCol0Z, out int mt, out byte ms))
+            {
+                fromPage = true; // из карты мира: тот же верх и вид, что у подробной земли
+                surf = (Surf)(ms & 31);
+                return MinY + mt * S;
+            }
             return MinY + Mathf.Round((h - MinY) / S) * S;
         }
 
@@ -353,7 +359,7 @@ namespace FoxLife
                                 float dpt = (wy - hc) / S;
                                 col = Color.Lerp(Sand, new Color(0.25f, 0.42f, 0.42f), Mathf.Clamp01(dpt / 7f));
                             }
-                            else col = LodColor(LodSurf(x + LodStep * 0.5f, z + LodStep * 0.5f, hc, (hi - lo) * 0.5f), hc);
+                            else col = LodColor(MapLodSurf(x + LodStep * 0.5f, z + LodStep * 0.5f, hc, (hi - lo) * 0.5f), hc);
                             // грани: у каждой клетки свой чуть другой оттенок — издали земля «зернистая», как вокселы вблизи
                             Color32 c1 = Vary(col, i, 3, k, 0.05f), c2 = Vary(col, i, 4, k, 0.05f);
                             const float sink = 0.3f; // чуть ниже среднего вида: на стыке он перекрывает

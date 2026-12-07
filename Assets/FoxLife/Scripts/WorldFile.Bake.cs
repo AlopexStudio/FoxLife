@@ -33,17 +33,29 @@ namespace FoxLife
             }
             foreach (var lot in WorldPlan.Lots)
                 d.lots.Add(new LotRec { kind = lot.kind, home = lot.home, site = lot.site, future = lot.future, use = lot.use, x0 = lot.x0, z0 = lot.z0, x1 = lot.x1, z1 = lot.z1, x = lot.c.x, z = lot.c.y, yaw = lot.yaw, hw = lot.hw, front = lot.front, back = lot.back, doorX = lot.door.x, doorZ = lot.door.y });
+            // долина: участки, по которым запечена земля, ручей с уровнем воды по метрам, пруд, деревья
+            foreach (var vl in Town.Lots)
+                d.valleyLots.Add(new VLotRec { name = vl.name, x = vl.rect.x, z = vl.rect.y, w = vl.rect.width, h = vl.rect.height, kind = (int)vl.kind, removed = vl.removed });
+            {
+                int n = Mathf.CeilToInt(Town.Creek.Length) + 2;
+                var lv = new float[n];
+                for (int i = 0; i < n; i++) lv[i] = Town.CreekLevel(i);
+                d.creek = new CreekRec { p = Flat(Town.Creek.p), level = lv, half = Town.Creek.half, pondX = Town.PondCenter.x, pondZ = Town.PondCenter.y, pondR = Town.PondR };
+            }
+            var tg = Town.GenTownTrees((p, sc, pine) => d.valleyTrees.Add(new TreeRec { x = p.x, z = p.z, s = sc, pine = pine }));
+            while (tg.MoveNext()) { }
+            Town.GenValleyDecor((k, x, z, arg, seed) => d.valleyDecor.Add(new DecorRec { k = k, x = x, z = z, a = arg, seed = seed }));
+            VoxelTerrain.GenValleyFlowers((x, z, seed) => d.valleyFlowers.Add(new FlowerRec { x = x, z = z, seed = seed }));
             int objs = 0, empty = 0;
             foreach (var s in d.sites) { objs += s.objs.Count; if (s.objs.Count == 0 && s.kind != "Platform" && s.kind != "BridgeDeck") empty++; }
-            File.WriteAllText(Path.Combine(dir, "world.json"), JsonUtility.ToJson(d));
-            log($"КАРТА МИРА план: мест {d.sites.Count}, записей сборок {objs} (мест без сборки {empty}), домов {d.homes.Count}, участков {d.lots.Count}, дорог {d.roads.Count}, тропинок {d.lanes.Count}, линий {d.trams.Count} — {sw.ElapsedMilliseconds} мс");
+            log($"КАРТА МИРА план: мест {d.sites.Count}, деревьев долины {d.valleyTrees.Count}, записей сборок {objs} (мест без сборки {empty}), домов {d.homes.Count}, участков {d.lots.Count}, дорог {d.roads.Count}, тропинок {d.lanes.Count}, линий {d.trams.Count} — {sw.ElapsedMilliseconds} мс");
 
-            // высота острова по сетке 1 м и зоны по сетке 2 м
+            // высота земли (весь остров с долиной) по сетке 1 м и зоны по сетке 2 м
             sw.Restart();
             var hg = new short[HW * HH];
             for (int k = 0; k < HH; k++)
                 for (int i = 0; i < HW; i++)
-                    hg[i + k * HW] = (short)Mathf.Clamp(Mathf.RoundToInt(Island.IslandHeight(Island.X0 + i, Island.Z0 + k) * 100f), short.MinValue, short.MaxValue);
+                    hg[i + k * HW] = (short)Mathf.Clamp(Mathf.RoundToInt(Town.Height(Island.X0 + i, Island.Z0 + k) * 100f), short.MinValue, short.MaxValue);
             var hb = new byte[hg.Length * 2];
             Buffer.BlockCopy(hg, 0, hb, 0, hb.Length);
             File.WriteAllBytes(Path.Combine(dir, "height.bin"), Deflate(hb));
@@ -54,18 +66,26 @@ namespace FoxLife
             File.WriteAllBytes(Path.Combine(dir, "zone.bin"), Deflate(zg));
             log($"КАРТА МИРА высоты и зоны — {sw.ElapsedMilliseconds} мс");
 
-            // вид поверхности каждого столбика
+            // земля по столбикам 25 см: верх и вид поверхности с оттенком — весь остров вместе с долиной
             sw.Restart();
-            var buf = new byte[Region * Region];
+            var top = new short[Region * Region];
+            var surfB = new byte[Region * Region];
+            var allTop = new short[CX * CZ]; var allSurf = new byte[CX * CZ]; // весь остров — для растений ниже
             var parts = new List<byte[]>();
             for (int rz = 0; rz < RZ; rz++)
                 for (int rx = 0; rx < RX; rx++)
                 {
-                    t.BakeSurf(rx * Region, rz * Region, Region, buf);
-                    parts.Add(Deflate(buf));
+                    t.BakeGround(rx * Region, rz * Region, Region, top, surfB);
+                    parts.Add(EncodeRegion(rx, rz, top, surfB, hg));
+                    for (int kk = 0; kk < Region && rz * Region + kk < CZ; kk++)
+                        for (int ii = 0; ii < Region && rx * Region + ii < CX; ii++)
+                        {
+                            int j = rx * Region + ii + (rz * Region + kk) * CX;
+                            allTop[j] = top[ii + kk * Region]; allSurf[j] = surfB[ii + kk * Region];
+                        }
                 }
             long bytes = 0;
-            using (var w = new BinaryWriter(File.Create(Path.Combine(dir, "surf.bin"))))
+            using (var w = new BinaryWriter(File.Create(Path.Combine(dir, "ground.bin"))))
             {
                 w.Write(parts.Count);
                 int off = 0;
@@ -73,7 +93,95 @@ namespace FoxLife
                 foreach (var p in parts) { off += p.Length; w.Write(off); }
                 foreach (var p in parts) { w.Write(p); bytes += p.Length; }
             }
-            log($"КАРТА МИРА вид земли: {RX * RZ} кусков, {bytes / 1024} КБ — {sw.ElapsedMilliseconds} мс");
+            log($"КАРТА МИРА земля: {RX * RZ} кусков, {bytes / 1024} КБ — {sw.ElapsedMilliseconds} мс");
+
+            // след построек по сетке 0,5 м: номер места + 1 (старший бит — тут же и другое место), низ и верх в сантиметрах
+            sw.Restart();
+            int fw = Island.W * 2, fh = Island.H * 2, cur = 0, cells = 0;
+            var fSite = new ushort[fw * fh]; var fLo = new short[fw * fh]; var fHi = new short[fw * fh];
+            var overlap = new Dictionary<long, int>(); // пары мест, чьи вокселы заняли одну клетку
+            Vox.Foot = (b, hi) =>
+            {
+                int i = Mathf.FloorToInt((b.x - Island.X0) * 2f), k = Mathf.FloorToInt((b.z - Island.Z0) * 2f);
+                if (i < 0 || k < 0 || i >= fw || k >= fh) return;
+                int j = i + k * fw;
+                short lo = (short)Mathf.Clamp(Mathf.RoundToInt(b.y * 100f), -32000, 32000), up = (short)Mathf.Clamp(Mathf.RoundToInt(hi * 100f), -32000, 32000);
+                if (fSite[j] == 0) { fSite[j] = (ushort)(cur + 1); fLo[j] = lo; fHi[j] = up; cells++; return; }
+                int other = (fSite[j] & 0x7FFF) - 1;
+                if (other != cur)
+                {
+                    fSite[j] |= 0x8000;
+                    long key = (long)Mathf.Min(other, cur) << 32 | (uint)Mathf.Max(other, cur);
+                    overlap.TryGetValue(key, out int oc); overlap[key] = oc + 1;
+                }
+                fLo[j] = (short)Mathf.Min(fLo[j], lo); fHi[j] = (short)Mathf.Max(fHi[j], up);
+            };
+            try { l.BakeFootprints(d, i => cur = i); }
+            catch (Exception e) { log("КАРТА МИРА след построек: ошибка " + e); }
+            // украшения долины (часовая башня, мельница, мосты, фонари…): место, габарит и след частей
+            var house = Game.I != null ? Game.I.house : null;
+            if (house != null && house.propsRoot != null)
+                foreach (Transform c in house.propsRoot)
+                {
+                    cur = d.sites.Count + d.valleyProps.Count;
+                    var rec = new VPropRec { name = c.name, x = c.position.x, z = c.position.z, yaw = c.eulerAngles.y, bridge = c.GetComponent<BridgeMark>() != null };
+                    bool any = false; var all = new Bounds();
+                    foreach (var rr in c.GetComponentsInChildren<Renderer>())
+                    {
+                        if (rr is ParticleSystemRenderer || !rr.enabled) continue;
+                        var b = rr.bounds;
+                        if (!any) { all = b; any = true; } else all.Encapsulate(b);
+                        for (float fx = b.min.x + 0.25f; fx < b.max.x; fx += 0.5f)
+                            for (float fz = b.min.z + 0.25f; fz < b.max.z; fz += 0.5f)
+                                Vox.Foot(new Vector3(fx, b.min.y, fz), b.max.y);
+                    }
+                    if (!any) continue;
+                    rec.y0 = all.min.y; rec.y1 = all.max.y; rec.bx = all.size.x; rec.bz = all.size.z; rec.cx = all.center.x; rec.cz = all.center.z;
+                    d.valleyProps.Add(rec);
+                }
+            Vox.Foot = null;
+            foreach (var kv in overlap) d.overlaps.Add(new OverlapRec { a = (int)(kv.Key >> 32), b = (int)(kv.Key & 0xFFFFFFFF), cells = kv.Value });
+            var fb = new byte[fw * fh * 6];
+            Buffer.BlockCopy(fSite, 0, fb, 0, fw * fh * 2);
+            Buffer.BlockCopy(fLo, 0, fb, fw * fh * 2, fw * fh * 2);
+            Buffer.BlockCopy(fHi, 0, fb, fw * fh * 4, fw * fh * 2);
+            File.WriteAllBytes(Path.Combine(dir, "build.bin"), Deflate(fb));
+            log($"КАРТА МИРА след построек: {cells} клеток 0,5 м, украшений долины {d.valleyProps.Count} — {sw.ElapsedMilliseconds} мс");
+            // растения острова плитками 64 м: стоят ровно на верху своего столбика; на путях, в воде и в постройках — нет
+            sw.Restart();
+            var tiles = new List<IslandFoliage.Plant>[IslandFoliage.TilesX * IslandFoliage.TilesZ];
+            var gen = new List<IslandFoliage.Plant>();
+            int plants = 0, dropped = 0;
+            for (int ti = 0; ti < tiles.Length; ti++)
+            {
+                tiles[ti] = new List<IslandFoliage.Plant>();
+                gen.Clear();
+                IslandFoliage.GenTile(ti % IslandFoliage.TilesX, ti / IslandFoliage.TilesX, gen);
+                foreach (var pl0 in gen)
+                {
+                    var pl = pl0;
+                    // не ровно на границе столбиков: в карте место хранится с точностью 1 мм, столбик должен быть однозначен
+                    float Snap(float v, float o) { float c = Mathf.Floor((v - o) * 4f); return o + (c + Mathf.Clamp((v - o) * 4f - c, 0.04f, 0.96f)) * 0.25f; }
+                    pl.x = Snap(pl.x, Island.X0); pl.z = Snap(pl.z, Island.Z0);
+                    int ci = Mathf.FloorToInt((pl.x - Island.X0) * 4f), ck = Mathf.FloorToInt((pl.z - Island.Z0) * 4f);
+                    if (ci < 0 || ck < 0 || ci >= CX || ck >= CZ) { dropped++; continue; }
+                    float g = -2f + allTop[ci + ck * CX] * 0.25f;
+                    int sv = allSurf[ci + ck * CX] & 31;
+                    bool reed = pl.kind == IslandFoliage.KindReed, small = reed || pl.kind == IslandFoliage.KindFlowers;
+                    if (!small && IslandFoliage.OnWaySurf(sv) || g < -0.3f && !reed) { dropped++; continue; }
+                    int fi = Mathf.FloorToInt((pl.x - Island.X0) * 2f), fk = Mathf.FloorToInt((pl.z - Island.Z0) * 2f);
+                    if (fSite[fi + fk * fw] != 0 && fHi[fi + fk * fw] * 0.01f > g + 0.3f) { dropped++; continue; }
+                    pl.y = g - (pl.kind == IslandFoliage.KindRock ? 0.3f : small ? 0.05f : 0f);
+                    tiles[ti].Add(pl);
+                }
+                plants += tiles[ti].Count;
+            }
+            var pb = WritePlants(tiles);
+            File.WriteAllBytes(Path.Combine(dir, "plants.bin"), pb);
+            log($"КАРТА МИРА растения: {plants} (убрано с путей, воды и построек {dropped}), {pb.Length / 1024} КБ — {sw.ElapsedMilliseconds} мс");
+            d.plants = plants;
+
+            File.WriteAllText(Path.Combine(dir, "world.json"), JsonUtility.ToJson(d));
         }
     }
 }

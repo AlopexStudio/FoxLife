@@ -71,6 +71,13 @@ namespace FoxLife
                     a.dir = args[i + 1];
                     a.islandOnly = true; a.worldQuick = true;
                 }
+                else if (args[i] == "-foxspots")
+                {
+                    // снимки мест для проверки глазами: проблемы плана и выборка «опасных» мест (или spots.txt в папке)
+                    var a = new GameObject("AutoShots").AddComponent<AutoShots>();
+                    a.dir = args[i + 1];
+                    a.spotsOnly = true;
+                }
                 else if (args[i] == "-foxwardrobe")
                 {
                     var a = new GameObject("AutoShots").AddComponent<AutoShots>();
@@ -98,6 +105,7 @@ namespace FoxLife
             if (wardrobeOnly) { StartCoroutine(WardrobeShots()); return; }
             if (catalogOnly) { StartCoroutine(CatalogShots()); return; }
             if (islandOnly) { StartCoroutine(IslandOnly()); return; }
+            if (spotsOnly) { StartCoroutine(SpotsOnly()); return; }
             if (mapOnly) { StartCoroutine(MapOnly()); return; }
             if (worldBake) { StartCoroutine(WorldBake()); return; }
             if (keysOnly) { StartCoroutine(KeysOnly()); return; }

@@ -91,25 +91,23 @@ namespace FoxLife
                 {
                     v.Clear(); n.Clear(); c.Clear(); t.Clear();
                     var budget = System.Diagnostics.Stopwatch.StartNew();
-                    for (float gx = 0; gx < tile; gx += step)
-                    {
-                        if (budget.ElapsedMilliseconds > 5) { yield return null; budget.Restart(); } // не больше ~5 мс за кадр
-                        for (float gz = 0; gz < tile; gz += step)
+                    // дальний лес — те же растения карты (каждое второе дерево), только кронами-кубиками
+                    for (int ptx = 0; ptx < tile / Tile; ptx++)
+                        for (int ptz = 0; ptz < tile / Tile; ptz++)
                         {
-                            int hx = Mathf.RoundToInt((tx + gx) / step) + 5000, hz = Mathf.RoundToInt((tz + gz) / step) + 5000;
-                            float x = tx + gx + Hs(hx, 21, hz) * step, z = tz + gz + Hs(hx, 22, hz) * step;
-                            if (Island.CoastDist(x, z) < 6f || Island.ValleyWeight(x, z) > 0.7f) continue;
-                            var zone = Island.ZoneAt(x, z);
-                            float h = Town.Height(x, z);
-                            if (h < 0.3f) continue;
-                            var kind = Pick(zone, h, Hs(hx, 23, hz), x, z, out float density);
+                            if (budget.ElapsedMilliseconds > 5) { yield return null; budget.Restart(); } // не больше ~5 мс за кадр
+                            int ti = Mathf.RoundToInt((tx - Town.MinX) / Tile) + ptx, tk = Mathf.RoundToInt((tz - Town.MinZ) / Tile) + ptz;
+                            IList<Plant> plants;
+                            if (WorldFile.Loaded) plants = WorldFile.PlantsIn(ti, tk);
+                            else { genBuf.Clear(); GenTile(ti, tk, genBuf); plants = genBuf; }
+                            foreach (var pl in plants)
+                            {
+                            var kind = (Kind?)(Kind)pl.kind;
                             if (kind == Kind.Flowers || kind == Kind.Rock || kind == Kind.Reed) continue; // издали мелочь не видна
-                            density *= Mathf.Lerp(0.25f, 1.6f, Mathf.PerlinNoise(x * 0.012f + 9f, z * 0.012f + 2f));
-                            if (kind == null || Hs(hx, 24, hz) > density * 1.6f * (step * step / 16f) * 0.55f) continue;
-                            if (Island.RiverDist(x, z) < 12f || Island.LakeDist(x, z) < 1.1f || !Landmarks.Free(x, z)) continue;
-                            if (Landmarks.StreetEdge(x, z, 5f, out _) < 2.5f || Landmarks.PlazaAt(x, z, out _)) continue;
-                            float sc = 0.8f + Hs(hx, 25, hz) * 0.45f, yaw = Hs(hx, 26, hz) * 90f, r = Hs(hx, 27, hz);
-                            var p = new Vector3(x, Mathf.Round(h * 4f) / 4f - 0.1f, z);
+                            int hx = Mathf.RoundToInt(pl.x * 4f), hz = Mathf.RoundToInt(pl.z * 4f);
+                            if (Hs(hx, 24, hz) > 0.55f) continue;
+                            float sc = pl.sc, yaw = pl.yaw, r = pl.seed / 255f;
+                            var p = new Vector3(pl.x, pl.y - 0.1f, pl.z);
                             switch (kind.Value)
                             {
                                 case Kind.Tree: case Kind.Orchard: case Kind.Blossom: case Kind.Birch: case Kind.Palm:
@@ -452,16 +450,23 @@ namespace FoxLife
             return go;
         }
 
-        GameObject BuildTileInner(Vector2Int t, out int count)
+        /// <summary>Растение карты: где стоит (метры), вид, заготовка (0–255), поворот и размер.</summary>
+        public struct Plant { public float x, y, z, yaw, sc; public byte kind, seed; }
+
+        /// <summary>
+        /// Генератор растений плитки — только для запекания карты (<c>-worldbake</c>) и запуска без карты:
+        /// игра с картой берёт готовый список (<see cref="WorldFile.PlantsIn"/>).
+        /// </summary>
+        public static void GenTile(int tx, int tz, List<Plant> list)
         {
-            count = 0;
-            var parts = new Dictionary<Kind, List<CombineInstance>>();
-            float x0 = Town.MinX + t.x * Tile, z0 = Town.MinZ + t.y * Tile;
+            float x0 = Town.MinX + tx * Tile, z0 = Town.MinZ + tz * Tile;
+            void Put(float x, float y, float z, Kind k, float seed, float yaw, float sc) =>
+                list.Add(new Plant { x = x, y = y, z = z, kind = (byte)k, seed = (byte)Mathf.Min(255, (int)(seed * 256f)), yaw = yaw, sc = sc });
             // точки на сетке 4 м со сдвигом — живой разброс без рядов
             for (int gx = 0; gx < Tile / 4; gx++)
                 for (int gz = 0; gz < Tile / 4; gz++)
                 {
-                    int hx = t.x * 16 + gx, hz = t.y * 16 + gz;
+                    int hx = tx * 16 + gx, hz = tz * 16 + gz;
                     float x = x0 + gx * 4f + 0.4f + Hs(hx, 1, hz) * 3.2f, z = z0 + gz * 4f + 0.4f + Hs(hx, 2, hz) * 3.2f;
                     if (Island.ValleyWeight(x, z) > 0.7f) continue;
                     var zone = Island.ZoneAt(x, z);
@@ -480,44 +485,66 @@ namespace FoxLife
                     {
                         // поля чистые; по межам — живые изгороди (кусты сплошной полосой, изредка дерево)
                         int fid = Island.FieldCell(x, z, out float border);
-                        if (border < 1.6f && !Landmarks.NearHamlet(x, z)) continue; // межи — отдельным проходом ниже
+                        float yard = Landmarks.HamletEdge(x, z);
+                        if (yard >= 0f && Mathf.Min(border, yard) < 1.6f) continue; // межи и край двора — отдельным проходом ниже
+                        if (yard < 0f) { if (kind == Kind.Tree || kind == Kind.Birch) density *= 0.5f; } else
                         if (VoxelTerrain.Hash(fid, 91, 7) < 0.8f) continue; // пашня, пшеница, лаванда, подсолнухи — без деревьев
                         else if (kind == Kind.Tree || kind == Kind.Birch) density *= 0.25f; // пастбище: редкие одинокие деревья
                     }
                     if (kind == null || Hs(hx, 4, hz) > density * 1.6f) continue;
                     if ((kind != Kind.Reed && (rvd < 12f || ld < 1.1f)) || Island.CoastDist(x, z) < (kind == Kind.Palm || kind == Kind.Rock ? 2f : 6f) || !Landmarks.Free(x, z)) continue;
                     if (Landmarks.StreetEdge(x, z, 5f, out _) < (kind == Kind.Flowers ? 0.3f : 2.5f) || Landmarks.PlazaAt(x, z, out bool pc) && (pc || kind != Kind.Flowers)) continue;
-                    float y = Mathf.Round(h * 4f) / 4f; // верх столбика земли (правки игрока тут, вдали от долины, не учитываем)
-                    var arr = protos[kind.Value];
-                    var mesh = arr[(int)(Hs(hx, 5, hz) * arr.Length) % arr.Length];
-                    float sc = 0.8f + Hs(hx, 6, hz) * 0.45f;
+                    if (kind != Kind.Flowers && (Island.RoadDist(x, z) < 3.2f || WorldGraph.PathDist(x, z) < 1.8f)) continue; // дороги и тропинки — свободны
+                    float y = Mathf.Round(h * 4f) / 4f; // верх столбика земли (при запекании — точно по столбику карты)
                     if (kind == Kind.Flowers || kind == Kind.Reed) y -= 0.05f; else if (kind == Kind.Rock) y -= 0.3f;
-                    var m = Matrix4x4.TRS(new Vector3(x - x0, y, z - z0), Quaternion.Euler(0, Hs(hx, 7, hz) * 360f, 0), Vector3.one * sc);
-                    if (!parts.TryGetValue(kind.Value, out var l)) parts[kind.Value] = l = new List<CombineInstance>();
-                    l.Add(new CombineInstance { mesh = mesh, transform = m });
+                    Put(x, y, z, kind.Value, Hs(hx, 5, hz), Hs(hx, 7, hz) * 360f, 0.8f + Hs(hx, 6, hz) * 0.45f);
                 }
             // живые изгороди по межам полей: кусты через ~2 м сплошной полосой, изредка дерево, кое-где проход
             for (int gx = 0; gx < Tile / 2; gx++)
                 for (int gz = 0; gz < Tile / 2; gz++)
                 {
-                    int hx = t.x * 32 + gx, hz = t.y * 32 + gz;
+                    int hx = tx * 32 + gx, hz = tz * 32 + gz;
                     float x = x0 + gx * 2f + 0.4f + Hs(hx, 21, hz) * 1.2f, z = z0 + gz * 2f + 0.4f + Hs(hx, 22, hz) * 1.2f;
                     if (Island.ZoneAt(x, z) != Zone.Fields || Island.ValleyWeight(x, z) > 0.7f) continue;
                     Island.FieldCell(x, z, out float border);
+                    float yardE = Landmarks.HamletEdge(x, z);
+                    border = Mathf.Min(border, yardE); // двор хутора тоже обнесён изгородью
                     if (border > 0.75f || Mathf.PerlinNoise(x * 0.06f + 3f, z * 0.06f + 7f) < 0.22f) continue;
                     float h = Town.Height(x, z);
-                    if (h < 0.3f || Landmarks.NearHamlet(x, z) || !Landmarks.Free(x, z)) continue;
+                    if (h < 0.3f || yardE < 0f || !Landmarks.Free(x, z)) continue;
                     if (Island.RiverDist(x, z) < 12f || Island.LakeDist(x, z) < 1.1f || Island.StreamDist(x, z) < 3.5f || Island.CoastDist(x, z) < 6f) continue;
                     if (Island.RoadDist(x, z) < 4.5f || WorldGraph.PathDist(x, z) < 2.2f || Landmarks.StreetEdge(x, z, 5f, out _) < 2.5f) continue;
                     float rr = Hs(hx, 23, hz);
                     var kind = rr < 0.9f ? Kind.Bush : rr < 0.97f ? Kind.Tree : Kind.Birch;
-                    var arr = protos[kind];
-                    var mesh = arr[(int)(Hs(hx, 24, hz) * arr.Length) % arr.Length];
                     float sc = kind == Kind.Bush ? 0.95f + Hs(hx, 25, hz) * 0.4f : 0.85f + Hs(hx, 25, hz) * 0.35f;
-                    var m = Matrix4x4.TRS(new Vector3(x - x0, Mathf.Round(h * 4f) / 4f, z - z0), Quaternion.Euler(0, Hs(hx, 26, hz) * 360f, 0), Vector3.one * sc);
-                    if (!parts.TryGetValue(kind, out var l)) parts[kind] = l = new List<CombineInstance>();
-                    l.Add(new CombineInstance { mesh = mesh, transform = m });
+                    Put(x, Mathf.Round(h * 4f) / 4f, z, kind, Hs(hx, 24, hz), Hs(hx, 26, hz) * 360f, sc);
                 }
+        }
+
+        public const int TilesX = Island.W / (int)Tile, TilesZ = Island.H / (int)Tile;
+        public const byte KindReed = (byte)Kind.Reed, KindFlowers = (byte)Kind.Flowers, KindRock = (byte)Kind.Rock;
+
+        /// <summary>Вид поверхности — путь (дорога, мостовая, тропинка, улица): на нём растений нет.</summary>
+        public static bool OnWaySurf(int s) => s == 1 || s == 2 || s == 4 || s == 6 || s == 12 || s == 22; // Road, Curb, Path, Plaza, PathX, Dirt
+        static readonly List<Plant> genBuf = new List<Plant>();
+
+        GameObject BuildTileInner(Vector2Int t, out int count)
+        {
+            count = 0;
+            var parts = new Dictionary<Kind, List<CombineInstance>>();
+            float x0 = Town.MinX + t.x * Tile, z0 = Town.MinZ + t.y * Tile;
+            IList<Plant> plants;
+            if (WorldFile.Loaded) plants = WorldFile.PlantsIn(t.x, t.y); // растения — из карты мира
+            else { genBuf.Clear(); GenTile(t.x, t.y, genBuf); plants = genBuf; }
+            foreach (var pl in plants)
+            {
+                var kind = (Kind)pl.kind;
+                var arr = protos[kind];
+                var mesh = arr[pl.seed * arr.Length / 256];
+                var m = Matrix4x4.TRS(new Vector3(pl.x - x0, pl.y, pl.z - z0), Quaternion.Euler(0, pl.yaw, 0), Vector3.one * pl.sc);
+                if (!parts.TryGetValue(kind, out var l)) parts[kind] = l = new List<CombineInstance>();
+                l.Add(new CombineInstance { mesh = mesh, transform = m });
+            }
             if (parts.Count == 0) return null;
             var all = new List<CombineInstance>();
             foreach (var l in parts.Values) all.AddRange(l);

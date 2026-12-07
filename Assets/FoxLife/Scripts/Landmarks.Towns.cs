@@ -407,7 +407,7 @@ namespace FoxLife
                         {
                             var n = g.normalized;
                             float dev = Mathf.Abs(Mathf.DeltaAngle(AngleOf(n), NearestAxis(AngleOf(n))));
-                            q = new Vector2(bx, z) + n * (rh + 2.4f + t.mainHalf);
+                            q = new Vector2(bx, z) + n * (rh + 3.6f + t.mainHalf); // край мостовой — за стенкой набережной (берег до ~rh + 3 м)
                             ok = dev < 26f && (q - t.c).magnitude < t.R * 0.95f && !WorldPlan.Wet(q.x, q.y, t.mainHalf * 0.5f) && Island.CoastDist(q.x, q.y) > 8f;
                         }
                     }
@@ -548,7 +548,7 @@ namespace FoxLife
                     if (StreetEdge(q, 1f, -1, out _, out int bad, out _) < 0.3f) { return Fail(0); }
                     if (PlazaAt(q.x, q.y, out _)) return Fail(1);
                     if (WorldPlan.Wet(q.x, q.y, 0.8f) || !DryOfRiver(q, 1.5f) || Island.CoastDist(q.x, q.y) < 3f) return Fail(2);
-                    if (Island.RoadDist(q.x, q.y) < 2.4f || WorldGraph.RailDist(q.x, q.y) < 3f) return Fail(3);
+                    if (Island.RoadDist(q.x, q.y) < 2.4f || WorldGraph.RailDist(q.x, q.y) < 3f || NearStation(q, 10f)) return Fail(3);
                     float y = G(q); lo = Mathf.Min(lo, y); hi = Mathf.Max(hi, y);
                 }
             if (hi - lo > maxDrop) return Fail(4);
@@ -562,10 +562,23 @@ namespace FoxLife
             return true;
         }
 
+        /// <summary>Прямоугольник (полуразмеры по осям мира) не задевает ни одной постройки (двор за домом).</summary>
+        static bool SitesFree(Vector2 c, Vector2 half)
+        {
+            var me = new Site { p = c, box = half, r = half.magnitude };
+            int c0x = Mathf.FloorToInt((c.x - me.r) / 32f), c1x = Mathf.FloorToInt((c.x + me.r) / 32f), c0z = Mathf.FloorToInt((c.y - me.r) / 32f), c1z = Mathf.FloorToInt((c.y + me.r) / 32f);
+            for (int i = c0x; i <= c1x; i++)
+                for (int k = c0z; k <= c1z; k++)
+                    if (cells.TryGetValue(Key(i, k), out var l))
+                        foreach (int si in l) { var s = sites[si]; if (!s.way && s.r > 0.3f && s.kind == "House" && SiteOverlap(me, s) > 0.01f) return Fail(7); }
+            return true;
+        }
+
         /// <summary>Жилой дом по сетке: прямоугольник ex × ez (полуразмеры по x и z), дверь — к улице.</summary>
         static void AddGridHome(Vector2 c, float yaw, int seed, HouseKind kind, float ex, float ez)
         {
             float r = Mathf.Sqrt(ex * ex + ez * ez);
+            AddPad(c, new Vector2(ex + 0.5f, ez + 0.5f), 1.5f);
             Add("House", c, r, l => l.House(c, yaw, seed, kind), yaw, new Vector2(ex, ez));
             var face = new Vector2(-Mathf.Sin(yaw * Mathf.Deg2Rad), -Mathf.Cos(yaw * Mathf.Deg2Rad));
             float depth = Mathf.Abs(face.x) > 0.5f ? ex : ez;
@@ -606,7 +619,13 @@ namespace FoxLife
                     c = Snap(c + nrm * (0.45f - e + 0.25f));
                 }
                 float gap = Mathf.Lerp(t.gapIn, t.gapOut, dc) * (0.4f + Hs(sd, 5, 9) * 1.2f);
-                if (BoxFits(c, ex, ez, Mathf.Min(0.4f, gap * 0.5f)))
+                // зазор до соседей: в деревне — широкий проход, в городе — узкий проулок (не меньше ~1,2 м: щель
+                // в полметра между стенами выглядит ошибкой); за домом — двор (задними стенами дома не стоят)
+                float pad = t.dirt ? 1.6f : 1.25f, yard = t.dirt ? 4f : 2.2f;
+                var back = c - f * (Mathf.Abs(f.x) > 0.5f ? ex : ez);
+                var yardC = back - f * yard * 0.5f;
+                var yardH = Mathf.Abs(f.x) > 0.5f ? new Vector2(yard * 0.5f, ez) : new Vector2(ex, yard * 0.5f);
+                if (BoxFits(c, ex, ez, pad) && SitesFree(yardC, yardH))
                 {
                     AddGridHome(c, yaw, sd, kind, ex, ez);
                     s += 2f * et + gap;

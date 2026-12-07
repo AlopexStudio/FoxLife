@@ -19,7 +19,7 @@ namespace FoxLife
                 if (Mathf.Abs(t) > 1f) AddWay("BridgeDeck", c + dir * t, width * 0.5f + 0.5f, null);
         }
 
-        static bool Ok(Vector2 p, float r) => Land(p, r) && DryOfRiver(p, r) && !Overlaps(p, r) && !OnWay(p, r);
+        static bool Ok(Vector2 p, float r) => Land(p, r) && DryOfRiver(p, r) && !Overlaps(p, r) && !OnWay(p, r) && !NearStation(p, r + 9f);
 
         /// <summary>Идём от точки в сторону dir, пока не дойдём до моря (возвращает последнюю точку на суше).</summary>
         static Vector2 WalkToSea(Vector2 from, Vector2 dir, float max = 500f)
@@ -109,8 +109,9 @@ namespace FoxLife
                 var pp = p - dir * 2f;
                 Add("Pier", pp + dir * len * 0.5f, 2f, l => l.Pier(pp, dir, len, 3f, false));
                 // лодки у причала
-                var bpos = p + dir * (len - 5f) + perp * 3.6f; float byaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg; int bs = seed++;
+                // у борта: полширины настила + полширины корпуса (большой 2,2 м, малый 1,1) + метр воды; малая лодка повёрнута на 8°
                 bool big = k % 2 == 0;
+                var bpos = p + dir * (len - 5f) + perp * (1.5f + (big ? 2.2f : 1.1f + 0.45f) + 1.1f); float byaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg; int bs = seed++;
                 Add("Ship", bpos, 0f, l => l.ShipBob(V(bpos.x, big ? -0.35f : -0.3f, bpos.y), byaw + (big ? 0 : 8f), bs, big, 0.08f, 0.9f, big ? 0.8f : 2f));
                 // склады и дома на набережной — лицом к морю
                 for (int j = -2; j <= 2; j++)
@@ -148,16 +149,10 @@ namespace FoxLife
 
             var c = Island.Settlements[4].c;
             var shore = WalkToSea(c, Vector2.right, 500f);
-            var dir = SeaDir(shore); var perp = new Vector2(dir.y, -dir.x);
+            // ось деревни — по сетке (дома ортогональны): dir — к морю, perp — вдоль берега
+            var dir = Dir(Q90(FaceYaw(-SeaDir(shore)))); var perp = new Vector2(dir.y, -dir.x);
             int seed = 4000;
-            for (int j = -3; j <= 3; j++)
-            {
-                var p = shore + perp * (j * 11f + (Hs(seed, j, 1) - 0.5f) * 5f) + dir * (6f + Hs(seed, j, 2) * 11f);
-                float h = G(p);
-                if (h > -0.3f || h < -2.2f || Overlaps(p, 4f)) continue;
-                float yaw = FaceYaw(-dir) + (Hs(seed, j, 3) - 0.5f) * 40f; int sd = seed++;
-                AddHome(p, 4f, yaw, sd, HouseKind.Stilt);
-            }
+            StiltVillage(shore, dir, perp, ref seed);
             // рыбацкие домики на берегу
             for (int j = -2; j <= 2; j++)
             {
@@ -167,6 +162,79 @@ namespace FoxLife
                 AddHome(p, 4f, yaw, sd, HouseKind.Keeper);
             }
         }
+
+        /// <summary>
+        /// Деревня на сваях: мостки от удобного места на берегу (откуда можно уйти пешком, а не со скалы) уходят
+        /// в воду, от них вдоль берега — настил, а дома стоят по обе стороны настила дверями к нему.
+        /// </summary>
+        static void StiltVillage(Vector2 shore, Vector2 dir, Vector2 perp, ref int seed)
+        {
+            const float ya = 2.25f, bw = 2f; // высота настила (как крыльцо дома на сваях) и ширина мостков
+            bool found = false; Vector2 land = shore, mid = shore;
+            for (int j = 0; j <= 70 && !found; j++)
+            {
+                float t = ((j & 1) == 0 ? j / 2 : -(j + 1) / 2) * 2f;
+                // с моря к берегу: первая сухая точка — место, где мостки выходят на землю
+                var s0 = shore + perp * t + dir * 30f; Vector2 l = s0; bool dry = false;
+                for (float u = 0f; u < 60f; u += 0.5f) { var q = s0 - dir * u; if (G(q) > 0.3f && Island.CoastDist(q.x, q.y) > 1.5f) { l = q - dir; dry = true; break; } }
+                if (!dry) continue;
+                // от берега в море — до глубины, где стоят сваи
+                Vector2 e = l; bool deep = false;
+                for (float u = 0f; u < 30f; u += 0.5f) { e = l + dir * u; if (OverlapsSites(e, 1.5f)) break; if (G(e) < -0.6f) { deep = true; break; } }
+                if (!deep || !WorldGraph.Reachable(l, -dir)) continue;
+                land = l; mid = e + dir * 5f; found = true;
+            }
+            if (!found) return;
+            void Walk(Vector2 a, Vector2 b)
+            {
+                var m = (a + b) * 0.5f; var ab = b - a; float len = ab.magnitude;
+                var half = Mathf.Abs(ab.x) > Mathf.Abs(ab.y) ? new Vector2(len * 0.5f, bw * 0.5f) : new Vector2(bw * 0.5f, len * 0.5f);
+                AddWay("Boardwalk", m, len * 0.5f, l => l.Boardwalk(a, b, ya, bw), FaceYaw(-ab), half);
+            }
+            Walk(mid, land);
+            walkEnds.Add((land, -dir));
+            // настил вдоль берега — пока под ним вода и место свободно
+            var ends = new List<(Vector2 d, float len)>();
+            foreach (var sgn in new[] { 1f, -1f })
+            {
+                float len = 0f;
+                for (float u = 1f; u <= 30f; u += 1f)
+                {
+                    var q = mid + perp * sgn * u;
+                    if (G(q) > -0.3f || OverlapsSites(q, 1.2f) && u > 3f) break;
+                    len = u;
+                }
+                if (len < 4f) continue;
+                Walk(mid, mid + perp * sgn * len);
+                ends.Add((perp * sgn, len));
+            }
+            // дома — по обе стороны настила, дверями к нему; не ровным рядом
+            // места вдоль настила: с морской стороны — у развилки и через 9,5 м, с береговой — в стороне от мостков
+            var spots = new (float along, bool sea)[] { (0f, true), (8f, false), (9.5f, true), (-8f, false), (-9.5f, true),
+                (17.5f, false), (19f, true), (-17.5f, false), (-19f, true), (28.5f, true), (-28.5f, true) };
+            int homes = 0;
+            for (int k = 0; k < spots.Length && homes < 7; k++)
+            {
+                var (along, sea) = spots[k];
+                along += (Hs(seed, k, 1) - 0.5f) * 1.2f;
+                bool onWalk = Mathf.Abs(along) < 1f;
+                foreach (var (d, len) in ends) if (Vector2.Dot(d, perp) * along > 0f && Mathf.Abs(along) <= len - 1f) onWalk = true;
+                if (!onWalk) continue;
+                int sd = seed + 7 * k;
+                HouseSize(HouseKind.Stilt, sd, out _, out float hd, out _);
+                var side = sea ? dir : -dir;
+                var p = mid + perp * along + side * (bw * 0.5f + 2.4f + hd * 0.5f - 0.3f - Hs(seed, k, 2) * 0.5f); // крыльцо чуть заходит на настил — дома не по линейке
+                float h = G(p);
+                if (h > -0.3f || h < -2.6f) continue;
+                int n0 = WorldGraph.Homes.Count;
+                AddHome(p, 4f, FaceYaw(-side), sd, HouseKind.Stilt);
+                if (WorldGraph.Homes.Count > n0) homes++;
+            }
+            seed += 100;
+        }
+
+        /// <summary>Концы мостков на берегу: от них — тропинка к ближайшему пути (как от двери дома).</summary>
+        static readonly List<(Vector2 p, Vector2 dir)> walkEnds = new List<(Vector2, Vector2)>();
 
         // ================= Золотые поля =================
 
@@ -191,9 +259,9 @@ namespace FoxLife
             {
                 var p = Best(Island.FieldsC, 155f, 70 + i, q =>
                 {
-                    if (!Land(q, 12f) || !DryOfRiver(q, 6f) || Overlaps(q, 7f)) return -9999f;
+                    if (!Land(q, 12f) || !DryOfRiver(q, 6f) || Overlaps(q, 7f) || Slope(q) > 1.4f) return -9999f;
                     foreach (var m in mills) if ((m - q).magnitude < 60f) return -9999f;
-                    return G(q);
+                    return G(q) - Slope(q) * 8f; // на холме, но на ровной макушке, а не на склоне
                 }, 300);
                 mills.Add(p);
                 float yaw = Q90(30f + i * 50f);
@@ -212,7 +280,7 @@ namespace FoxLife
             Spots["сакура"] = s;
             var gz = Best(s, 28f, 32, q => Land(q, 6f) && !Overlaps(q, 4f) && (q - s).magnitude > 14f ? G(q) : -9999f);
             Add("Gazebo", gz, 4f, l => l.Gazebo(gz, H("#D98B9C")));
-            var mill = Best(Island.BlossomC, 140f, 33, q => Land(q, 12f) && !Overlaps(q, 7f) && (q - s).magnitude > 50f ? G(q) : -9999f, 300);
+            var mill = Best(Island.BlossomC, 140f, 33, q => Land(q, 12f) && !Overlaps(q, 7f) && (q - s).magnitude > 50f && Slope(q) < 1.4f ? G(q) - Slope(q) * 8f : -9999f, 300);
             Add("Windmill", mill, 7f, l => l.Windmill(mill, 180f), 180f);
         }
 

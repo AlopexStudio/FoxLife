@@ -43,6 +43,47 @@ namespace FoxLife
             lots = l;
             lotElev = null; flat = null; lotPaths = null;
             foreach (var s in Streets) s.prof = null;
+            UpdateLive();
+        }
+
+        // ---------- правки редактора города поверх карты ----------
+        // Земля долины запечена в карту с участками по умолчанию. Если участок передвинут, изменён или снесён,
+        // земля вокруг него (с запасом 20 м — дальше участок на рельеф не влияет) считается по правилам долины:
+        // это правка игрока, как мазок кисти, а не генератор между картой и сценой.
+        static readonly List<Rect> live = new List<Rect>();
+        public static bool Edited => live.Count > 0;
+
+        static void UpdateLive()
+        {
+            live.Clear();
+            if (!WorldFile.Loaded) return;
+            var m = WorldFile.Data.valleyLots;
+            void Add(RectInt r) { if (r.width > 0) live.Add(new Rect(r.x - 20f, r.y - 20f, r.width + 40f, r.height + 40f)); }
+            for (int i = 0; i < Mathf.Max(lots.Length, m.Count); i++)
+            {
+                bool hasNew = i < lots.Length && !lots[i].removed, hasOld = i < m.Count && !m[i].removed;
+                var rn = hasNew ? lots[i].rect : default; var ro = hasOld ? new RectInt(m[i].x, m[i].z, m[i].w, m[i].h) : default;
+                if (hasNew == hasOld && (!hasNew || rn.Equals(ro))) continue;
+                if (hasNew) Add(rn);
+                if (hasOld) Add(ro);
+            }
+        }
+
+        /// <summary>Точка на земле, которую правит редактор города (считается по правилам долины, а не из карты).</summary>
+        public static bool LiveAt(float x, float z)
+        {
+            if (!WorldFile.Loaded) return true;
+            for (int i = 0; i < live.Count; i++) if (live[i].Contains(new Vector2(x, z))) return true;
+            return false;
+        }
+
+        /// <summary>Квадрат задевает правку редактора города.</summary>
+        public static bool LiveNear(float x0, float z0, float span)
+        {
+            if (!WorldFile.Loaded) return true;
+            var q = new Rect(x0, z0, span, span);
+            for (int i = 0; i < live.Count; i++) if (live[i].Overlaps(q)) return true;
+            return false;
         }
 
         /// <summary>Участок есть и он нужного вида (для достопримечательностей, привязанных к участкам).</summary>
@@ -288,6 +329,8 @@ namespace FoxLife
         /// </summary>
         public static float CreekLevel(float t)
         {
+            if (creekLevel == null && WorldFile.Loaded && WorldFile.Data.creek != null && WorldFile.Data.creek.level != null && WorldFile.Data.creek.level.Length > 1)
+                creekLevel = WorldFile.Data.creek.level; // уровень воды ручья — из карты мира
             if (creekLevel == null)
             {
                 if (creekBuilding) return -0.05f;
@@ -297,10 +340,18 @@ namespace FoxLife
                 for (int i = 0; i < n; i++)
                 {
                     var p = Creek.PointAt(i);
-                    float l = p.y < 40f ? -0.05f : Natural(p.x, p.y) - 0.9f;
+                    // выше по долине вода идёт по руслу (на 0,9 м ниже земли), к пруду плавно сходит к его уровню —
+                    // без ступеньки, на которой лента воды обрывалась
+                    // земля — та, что на самом деле под ручьём: за краем долины это уже остров, а не рельеф долины
+                    float vw = Island.ValleyWeight(p.x, p.y);
+                    float g = vw >= 0.999f ? Natural(p.x, p.y) : Mathf.Lerp(Island.BaseHeight(p.x, p.y), Natural(p.x, p.y), vw); // не IslandHeight: та во время расчёта рек снова спросила бы ручей
+                    float l = Mathf.Lerp(-0.05f, g - 0.9f, Mathf.SmoothStep(0f, 1f, (p.y - 28f) / 30f));
                     if (i > 0) l = Mathf.Min(l, lv[i - 1]);
                     lv[i] = Mathf.Max(l, -0.05f);
                 }
+                // вода не падает больше чем на 0,25 м за метр: выше крутого спуска русло врезается глубже (перекаты),
+                // а не обрывается лента воды
+                for (int i = n - 2; i >= 0; i--) lv[i] = Mathf.Min(lv[i], lv[i + 1] + 0.25f);
                 creekLevel = lv;
                 creekBuilding = false;
             }
@@ -542,7 +593,7 @@ namespace FoxLife
         }
 
         /// <summary>Высота земли мира: остров, в который плавно вписана долина.</summary>
-        public static float Height(float x, float z) => Island.Height(x, z, ValleyHeight);
+        public static float Height(float x, float z) => WorldFile.Loaded && !LiveAt(x, z) ? WorldFile.IslandH(x, z) : Island.Height(x, z, ValleyHeight);
 
         /// <summary>Высота земли в долине: природа, к которой прижаты улицы (по своему профилю) и участки (по своей высоте).</summary>
         public static float ValleyHeight(float x, float z)
@@ -583,12 +634,31 @@ namespace FoxLife
 
         public static System.Collections.IEnumerator PlantTownTreesAsync(House h)
         {
+            if (WorldFile.Loaded && WorldFile.Data.valleyTrees.Count > 0)
+            {
+                // деревья долины — из карты мира; на участках, переделанных в редакторе города, — только вне участков
+                int n = 0;
+                foreach (var t in WorldFile.Data.valleyTrees)
+                {
+                    if (LiveAt(t.x, t.z) && (FlatDist(t.x, t.z) < 1.2f || LotIdAt(t.x, t.z) >= 0)) continue;
+                    h.PlantTree(new Vector3(t.x, 0, t.z), t.s, t.pine);
+                    if (++n % 12 == 0) yield return null;
+                }
+                yield break;
+            }
+            var e = GenTownTrees((p, sc, pine) => h.PlantTree(p, sc, pine));
+            while (e.MoveNext()) yield return e.Current;
+        }
+
+        /// <summary>Генератор деревьев долины — только для запекания карты и запуска без карты.</summary>
+        public static System.Collections.IEnumerator GenTownTrees(System.Action<Vector3, float, bool> put)
+        {
             var rnd = new System.Random(77);
             float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
             // двор игрока
-            h.PlantTree(new Vector3(16.5f, 0, 2.5f), 1.1f, false);
-            h.PlantTree(new Vector3(17f, 0, 12.5f), 0.9f, true);
-            h.PlantTree(new Vector3(2.5f, 0, 13.5f), 1f, false);
+            put(new Vector3(16.5f, 0, 2.5f), 1.1f, false);
+            put(new Vector3(17f, 0, 12.5f), 0.9f, true);
+            put(new Vector3(2.5f, 0, 13.5f), 1f, false);
             bool Free(float x, float z, float fdMin)
             {
                 if (FlatDist(x, z) < fdMin || CreekDist(x, z) < 2.5f || PondDist(x, z) < PondR + 1.5f) return false;
@@ -603,7 +673,7 @@ namespace FoxLife
                 float x = R(VMinX + 1, -40f), z = R(VMinZ + 1, VMinZ + VH - 1);
                 if (!InForest(x, z) || !Free(x, z, 1.2f)) continue;
                 if (Natural(x, z) > SnowLine - 1f) continue;
-                h.PlantTree(new Vector3(x, 0, z), R(0.9f, 1.6f), rnd.NextDouble() < 0.55);
+                put(new Vector3(x, 0, z), R(0.9f, 1.6f), rnd.NextDouble() < 0.55);
                 placed++;
                 if (placed % 12 == 0) yield return null;
             }
@@ -615,7 +685,7 @@ namespace FoxLife
                 if (MountainMask(x, z) < 0.3f || !Free(x, z, 1.2f)) continue;
                 float ht = Natural(x, z);
                 if (ht > SnowLine - 0.5f || rnd.NextDouble() < ht / SnowLine * 0.7f) continue;
-                h.PlantTree(new Vector3(x, 0, z), R(0.8f, 1.3f), rnd.NextDouble() < 0.85);
+                put(new Vector3(x, 0, z), R(0.8f, 1.3f), rnd.NextDouble() < 0.85);
                 placed++;
                 if (placed % 12 == 0) yield return null;
             }
@@ -628,14 +698,14 @@ namespace FoxLife
                 float fd = FlatDist(x, z);
                 float clump = Mathf.PerlinNoise(x * 0.08f + 11f, z * 0.08f + 3f);
                 if (rnd.NextDouble() > clump * 1.2f + (fd > 8 ? 0.2f : -0.2f)) continue;
-                h.PlantTree(new Vector3(x, 0, z), R(0.8f, 1.4f), fd > 6 && rnd.NextDouble() < 0.4);
+                put(new Vector3(x, 0, z), R(0.8f, 1.4f), fd > 6 && rnd.NextDouble() < 0.4);
                 placed++;
                 if (placed % 12 == 0) yield return null;
             }
             // парк
             Vector2[] spots = { new Vector2(-42, -16), new Vector2(-41, -30), new Vector2(-40, -39), new Vector2(-20, -39), new Vector2(-34, -40),
                 new Vector2(-19, -30), new Vector2(-19, -16), new Vector2(-37, -15), new Vector2(-21, -38), new Vector2(-36, -24) };
-            foreach (var s in spots) h.PlantTree(new Vector3(s.x + 0.5f, 0, s.y + 0.5f), R(1f, 1.45f), rnd.NextDouble() < 0.25);
+            foreach (var s in spots) put(new Vector3(s.x + 0.5f, 0, s.y + 0.5f), R(1f, 1.45f), rnd.NextDouble() < 0.25);
             // поляна в лесу: кольцо деревьев
             for (int i = 0; i < 9; i++)
             {
@@ -643,7 +713,7 @@ namespace FoxLife
                 var p = new Vector2(-76f, -22f) + new Vector2(Mathf.Cos(a) * 11.5f, Mathf.Sin(a) * 9.5f);
                 if (FlatDist(p.x, p.y) < 0.5f && LotIdAt(p.x, p.y) < 0) continue;
                 if (LotIdAt(p.x, p.y) >= 0) continue;
-                h.PlantTree(new Vector3(p.x, 0, p.y), R(1.1f, 1.6f), i % 2 == 0);
+                put(new Vector3(p.x, 0, p.y), R(1.1f, 1.6f), i % 2 == 0);
             }
         }
 
@@ -654,6 +724,13 @@ namespace FoxLife
             var root = h.propsRoot;
             float G(float x, float z) => h.terrain.GroundAt(x, z);
             Vector3 At(float x, float z) => new Vector3(x, G(x, z), z);
+            // валун на склоне садится по самой низкой точке под собой, а не висит над ней краем
+            Vector3 Low(float x, float z, float r)
+            {
+                float y = G(x, z);
+                for (int a = 0; a < 8; a++) y = Mathf.Min(y, G(x + Mathf.Cos(a * 0.785f) * r, z + Mathf.Sin(a * 0.785f) * r));
+                return new Vector3(x, y, z);
+            }
             Vector3 OnLot(int lot, float x, float z) => new Vector3(x, LotElev(lot), z);
             void Block(int x0, int z0, int w, int d) { for (int x = x0; x < x0 + w; x++) for (int z = z0; z < z0 + d; z++) h.blocked.Add(new Vector2Int(x, z)); }
 
@@ -688,7 +765,7 @@ namespace FoxLife
             {
                 var toRoad = new Vector2(10f, 33f) - MillPos;
                 float millYaw = Mathf.Atan2(-toRoad.x, -toRoad.y) * Mathf.Rad2Deg;   // крылья (локальная -Z) — к тропе
-                Props.Windmill(root, new Vector3(MillPos.x, G(MillPos.x, MillPos.y) - 0.3f, MillPos.y), millYaw);
+                Props.Windmill(root, Low(MillPos.x, MillPos.y, 2.6f) - Vector3.up * 0.3f, millYaw); // на склоне — по нижнему краю основания
             }
             // статуи
             if (Alive(4, LotKind.Park)) { Props.FoxStatue(root, OnLot(4, -20.5f, -17.5f), 200f); Block(-21, -18, 1, 1); }
@@ -717,6 +794,7 @@ namespace FoxLife
                     bool near = false;
                     foreach (var b2 in Bridges()) if ((b2.c - q).magnitude < 5f) near = true;
                     if (near) continue;
+                    if ((q - MillPos).magnitude < 6f || (q - AncientPos).magnitude < 4f) continue; // не в мельнице и не в стволе великана
                     float yaw = Mathf.Atan2(-side.x, -side.y) * Mathf.Rad2Deg;
                     Props.StreetLamp(root, At(q.x, q.y), yaw);
                     h.blocked.Add(new Vector2Int(Mathf.FloorToInt(q.x), Mathf.FloorToInt(q.y)));
@@ -759,33 +837,25 @@ namespace FoxLife
             // обсерватория: купол на крыше
             if (Alive(12, LotKind.Observatory)) h.RoofProp(12, Props.Dome(root, OnLot(12, 32f, 53f) + Vector3.up * 2.35f).gameObject);
 
-            // лес: грибы, поваленные брёвна, валуны, палатки на поляне
-            var rnd = new System.Random(31);
-            int n = 0;
-            for (int i = 0; i < 4000 && n < 90; i++)
+            // лес: грибы, поваленные брёвна, валуны, кусты — из карты мира (без карты — генератором)
+            void Decor(int k, float x, float z, float arg, int seed)
             {
-                float x = VMinX + 1 + (float)rnd.NextDouble() * (VW - 2), z = VMinZ + 1 + (float)rnd.NextDouble() * (VH - 2);
-                if (FlatDist(x, z) < 3.2f || CreekDist(x, z) < 2.5f || PondDist(x, z) < PondR + 1.5f) continue;
-                if (new Vector2(x - AncientPos.x, z - AncientPos.y).magnitude < 12f) continue;
-                bool forest = InForest(x, z);
-                float m = MountainMask(x, z);
-                if (forest && rnd.NextDouble() < 0.45) Props.Mushrooms(root, At(x, z), i);
-                else if (forest && rnd.NextDouble() < 0.3) Props.Log(root, At(x, z), (float)rnd.NextDouble() * 180f);
-                else if (m > 0.3f || rnd.NextDouble() < 0.25) Props.Rock(root, At(x, z) - Vector3.up * 0.15f, i, 0.8f + m * 1.6f);
-                else Props.Bush(root, At(x, z), i);
-                n++;
+                switch (k)
+                {
+                    case 0: Props.Mushrooms(root, At(x, z), seed); break;
+                    case 1: Props.Log(root, At(x, z), arg); break;
+                    case 2: Props.Rock(root, Low(x, z, 0.6f * arg) - Vector3.up * 0.15f, seed, arg); break;
+                    default: Props.Bush(root, Low(x, z, 0.6f), seed); break;
+                }
             }
-            // кусты на пригорках долины
-            for (int i = 0; i < 1500 && n < 160; i++)
+            if (WorldFile.Loaded && WorldFile.Data.valleyDecor.Count > 0)
             {
-                float x = -50 + (float)rnd.NextDouble() * 180, z = -80 + (float)rnd.NextDouble() * 115;
-                if (InForest(x, z) || FlatDist(x, z) < 1.5f || CreekDist(x, z) < 2.2f || PondDist(x, z) < PondR + 1f) continue;
-                if (new Vector2(x - AncientPos.x, z - AncientPos.y).magnitude < 10f) continue;
-                Props.Bush(root, At(x, z), i);
-                n++;
+                foreach (var dr in WorldFile.Data.valleyDecor)
+                    if (!LiveAt(dr.x, dr.z) || FlatDist(dr.x, dr.z) >= 1.5f) Decor(dr.k, dr.x, dr.z, dr.a, dr.seed);
             }
+            else GenValleyDecor(Decor);
             foreach (var p in new[] { new Vector2(-35, -33), new Vector2(-25, -27), new Vector2(-34, -26), new Vector2(-43, -35), new Vector2(-19, -22) })
-                Props.Bush(root, At(p.x, p.y), (int)(p.x * 7 + p.y));
+                Props.Bush(root, Low(p.x, p.y, 0.6f), (int)(p.x * 7 + p.y));
             // палатки на лесной поляне
             if (Alive(13, LotKind.Camp))
             {
@@ -795,7 +865,41 @@ namespace FoxLife
                 Block(-72, -29, 3, 3);
             }
             // лесная тропа выходит к ручью: валуны — в стороне, не на тропе
-            Props.Rock(root, At(-95f, 57f), 3, 2.0f);
+            Props.Rock(root, Low(-95f, 57f, 1.2f), 3, 2.0f);
+        }
+
+        /// <summary>Генератор лесных украшений долины (вид 0 грибы, 1 бревно, 2 валун, 3 куст) — только для запекания карты.</summary>
+        public static void GenValleyDecor(System.Action<int, float, float, float, int> put)
+        {
+            // украшения не налезают друг на друга (валун в кусте, два бревна крест-накрест)
+            var placed = new List<Vector2>();
+            var put0 = put;
+            put = (k, x, z, a, sd) => { placed.Add(new Vector2(x, z)); put0(k, x, z, a, sd); };
+            bool Busy(float x, float z) { foreach (var q in placed) if ((q - new Vector2(x, z)).sqrMagnitude < 2.4f * 2.4f) return true; return false; }
+            var rnd = new System.Random(31);
+            int n = 0;
+            for (int i = 0; i < 4000 && n < 90; i++)
+            {
+                float x = VMinX + 1 + (float)rnd.NextDouble() * (VW - 2), z = VMinZ + 1 + (float)rnd.NextDouble() * (VH - 2);
+                if (FlatDist(x, z) < 3.2f || CreekDist(x, z) < 2.5f || PondDist(x, z) < PondR + 1.5f) continue;
+                if (new Vector2(x - AncientPos.x, z - AncientPos.y).magnitude < 12f || Busy(x, z)) continue;
+                bool forest = InForest(x, z);
+                float m = MountainMask(x, z);
+                if (forest && rnd.NextDouble() < 0.45) put(0, x, z, 0f, i);
+                else if (forest && rnd.NextDouble() < 0.3) put(1, x, z, (float)rnd.NextDouble() * 180f, i);
+                else if (m > 0.3f || rnd.NextDouble() < 0.25) put(2, x, z, 0.8f + m * 1.6f, i);
+                else put(3, x, z, 0f, i);
+                n++;
+            }
+            // кусты на пригорках долины
+            for (int i = 0; i < 1500 && n < 160; i++)
+            {
+                float x = -50 + (float)rnd.NextDouble() * 180, z = -80 + (float)rnd.NextDouble() * 115;
+                if (InForest(x, z) || FlatDist(x, z) < 1.5f || CreekDist(x, z) < 2.2f || PondDist(x, z) < PondR + 1f) continue;
+                if (new Vector2(x - AncientPos.x, z - AncientPos.y).magnitude < 10f || Busy(x, z)) continue;
+                put(3, x, z, 0f, i);
+                n++;
+            }
         }
 
         // ================= постройки и жители =================

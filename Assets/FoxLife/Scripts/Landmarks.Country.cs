@@ -47,7 +47,7 @@ namespace FoxLife
             Add("StoneCircle", circle2, 10f, l => l.StoneCircle(circle2, 5102));
             Spots["круг"] = circle;
             Sight("Каменный круг", circle); Sight("Каменный круг на нагорье", circle2);
-            var chapel = Best(Island.M(0.40f, 0.43f), 90f, 5103, q => Ok(q, 8f) && Island.RoadDist(q.x, q.y) > 8f ? -Island.RoadDist(q.x, q.y) : -9999f);
+            var chapel = Best(Island.M(0.40f, 0.43f), 90f, 5103, q => Ok(q, 8f) && Island.RoadDist(q.x, q.y) > 10f && Island.ValleyWeight(q.x, q.y) == 0f && Slope(q) < 1.4f ? -Island.RoadDist(q.x, q.y) - Slope(q) * 6f : -9999f);
             float chapelYaw = Q90(FaceYaw(RoadDir(chapel)));
             Add("Chapel", chapel, 8f, l => l.Chapel(chapel, chapelYaw), chapelYaw);
             Spots["часовня"] = chapel;
@@ -60,7 +60,7 @@ namespace FoxLife
             for (int i = 0; i < 4; i++)
             {
                 int sd = 5200 + i;
-                var camp = Best(Island.M(0.2f + i * 0.2f, 0.45f + (i % 2) * 0.2f), 160f, sd, q => Ok(q, 7f) && Island.ZoneAt(q.x, q.y) != Zone.Capital && Island.ValleyWeight(q.x, q.y) == 0f
+                var camp = Best(Island.M(0.2f + i * 0.2f, 0.45f + (i % 2) * 0.2f), 160f, sd, q => Ok(q, 7f) && Island.ZoneAt(q.x, q.y) is var cz && cz != Zone.Capital && cz != Zone.Fields && Island.ValleyWeight(q.x, q.y) == 0f && Slope(q) < 1f
                     ? -Mathf.Min(Island.StreamDist(q.x, q.y), Island.LakeDist(q.x, q.y) * 60f) * 0.2f + Mathf.PerlinNoise(q.x * 0.011f + 31f, q.y * 0.011f + 7f) * 20f : -9999f);
                 Add("Campsite", camp, 6f, l => l.Campsite(camp, sd));
                 Sight("Стоянка", camp);
@@ -136,7 +136,7 @@ namespace FoxLife
             for (int i = 0; i < n; i++)
             {
                 var p = i == 0 ? c : c + Dir(Hs(seed, i, 2) * 360f) * (11f + Hs(seed, i, 3) * 6f);
-                if (!Ok(p, 4.6f)) continue;
+                if (!Ok(p, 4.6f) || !WorldGraph.Reachable(p, face)) continue; // на плато среди круч к дому не подойти
                 float yaw = FaceYaw(face) + (Hs(seed, i, 4) - 0.5f) * 50f; int sd = seed + i;
                 AddHome(p, 4.6f, yaw, sd, kind);
                 homes.Add(p);
@@ -147,7 +147,7 @@ namespace FoxLife
             if (Ok(gp, 4.5f) && Slope(gp) < 1.2f) { float gy = FaceYaw(face) + (Hs(seed, 6, 6) - 0.5f) * 20f; int sd = seed + 10; Add("Garden", gp, 4.5f, l => l.Garden(gp, gy, sd)); }
             // ульи, дрова, колодец
             var xp = homes[0] + new Vector2(face.y, -face.x) * 8f + face * 2f;
-            if (Ok(xp, 2.5f))
+            if (Ok(xp, 2.5f) && Slope(xp) < 1.2f)
             {
                 int sd = seed + 20; float r = Hs(seed, 7, 7);
                 if (r < 0.35f) Add("Beehives", xp, 2.5f, l => l.Beehives(xp, sd));
@@ -228,13 +228,22 @@ namespace FoxLife
         {
             if (Rec("StoneCircle", p, seed)) return;
             float y0 = Mathf.Round(G(p) * 4f) / 4f;
-            var v = new Vox(V(-8f, -2f, -8f), V(8f, 5f, 8f), 0.25f, seed);
+            // каждый камень стоит на земле под собой (круг бывает и на склоне), а не на высоте середины
+            var gy = new float[9]; float lo = -2f, hi = 5f;
+            for (int i = 0; i < 9; i++)
+            {
+                var a = Dir(i * 40f + Hs(seed, i, 1) * 10f) * (5.8f + Hs(seed, i, 2) * 0.8f);
+                gy[i] = G(p + a) - y0;
+                lo = Mathf.Min(lo, gy[i] - 2f); hi = Mathf.Max(hi, gy[i] + 4.5f);
+            }
+            var v = new Vox(V(-8f, lo, -8f), V(8f, hi, 8f), 0.25f, seed);
             for (int i = 0; i < 9; i++)
             {
                 var a = Dir(i * 40f + Hs(seed, i, 1) * 10f) * (5.8f + Hs(seed, i, 2) * 0.8f);
                 float h = 2.2f + Hs(seed, i, 3) * 1.8f, w = 0.7f + Hs(seed, i, 4) * 0.4f;
                 float lean = (Hs(seed, i, 5) - 0.5f) * 0.6f;
-                v.Seg(V(a.x, -1.5f, a.y), V(a.x + lean, h, a.y + lean * 0.5f), w, q => q.y > 0.6f && q.y < 1.1f && Mathf.Repeat(q.x + q.z, 0.8f) < 0.25f ? Vox.Glow(H("#9FE3D6"), 0.8f) : (Color)(Hs(Mathf.FloorToInt(q.x * 4), Mathf.FloorToInt(q.y * 4), Mathf.FloorToInt(q.z * 4)) < 0.15f ? H("#8FB07A") : H("#A9A39E")), w * 0.85f);
+                float gi = gy[i];
+                v.Seg(V(a.x, gi - 1.5f, a.y), V(a.x + lean, gi + h, a.y + lean * 0.5f), w, q => q.y - gi > 0.6f && q.y - gi < 1.1f && Mathf.Repeat(q.x + q.z, 0.8f) < 0.25f ? Vox.Glow(H("#9FE3D6"), 0.8f) : (Color)(Hs(Mathf.FloorToInt(q.x * 4), Mathf.FloorToInt(q.y * 4), Mathf.FloorToInt(q.z * 4)) < 0.15f ? H("#8FB07A") : H("#A9A39E")), w * 0.85f);
             }
             v.Cyl(V(0, -0.5f, 0), 1.2f, 0.7f, H("#C4BDB0"));
             v.Ball(V(0, 0.45f, 0), 0.35f, Vox.Glow(H("#B48CF0"), 1f));
@@ -387,10 +396,17 @@ namespace FoxLife
             order.Sort((a, b) => dist[a].CompareTo(dist[b]));
             foreach (var h in order)
             {
-                if (WorldGraph.PathDist(h.door.x, h.door.y) < 14f || AtStreet(h.door)) continue;
+                if (WorldGraph.PathDist(h.door.x, h.door.y) < 2.5f || AtStreet(h.door)) continue; // своя тропинка — к каждой двери, что не стоит прямо на пути
                 var outDir = h.door - h.p;
                 if (WorldGraph.AddLane("к дому", h.door, outDir.sqrMagnitude > 0.01f ? outDir : Vector2.zero) != null) WorldGraph.BuildLaneGrid();
             }
+            // от мостков домов на сваях — к ближайшему пути
+            foreach (var (p, dir) in walkEnds)
+            {
+                if (WorldGraph.PathDist(p.x, p.y) < 2.5f || AtStreet(p)) continue;
+                if (WorldGraph.AddLane("к мосткам", p) != null) WorldGraph.BuildLaneGrid(); // берег бывает крутым — сразу по рельефу, без прямого шага
+            }
+            walkEnds.Clear();
             FixDoors();
             LanesMs = lw.ElapsedMilliseconds;
             // мосты — только над настоящей водой (река, ручей, пруд), и не два рядом
@@ -423,15 +439,29 @@ namespace FoxLife
             }
             foreach (var r in Island.Roads) Cross(r, 5f);
             foreach (var l in WorldGraph.Lanes) Cross(l.p, 2.6f);
-            // ступеньки на крутых местах тропинок
+            // ступеньки — где тропинка по итоговой земле круче ~30 % (не по «природной» высоте: под ней могли
+            // выровнять площадку, дорогу или рельсы); каждый пролёт — по изгибам самой тропинки
             foreach (var l in WorldGraph.Lanes)
+            {
+                l.stairs.Clear();
+                for (int i = 0; i + 1 < l.p.Length; i++)
+                {
+                    var a = l.p[i]; var b = l.p[i + 1]; float len = Mathf.Max(0.5f, (b - a).magnitude);
+                    float gr = Mathf.Max(Mathf.Abs(G((a + b) * 0.5f) - G(a)), Mathf.Abs(G(b) - G((a + b) * 0.5f))) / (len * 0.5f);
+                    if (gr > 0.3f) l.stairs.Add(i);
+                }
                 for (int i = 0; i < l.stairs.Count; i++)
                 {
                     int a = l.stairs[i], b = a + 1;
-                    while (i + 1 < l.stairs.Count && l.stairs[i + 1] == b) { b++; i++; }
-                    var p0 = l.p[a]; var p1 = l.p[Mathf.Min(b, l.p.Length - 1)];
-                    AddWay("Stairs", (p0 + p1) * 0.5f, 0.8f, lm => lm.Stairs(p0, p1));
+                    while (i + 1 < l.stairs.Count && l.stairs[i + 1] <= b + 1) { b = l.stairs[i + 1] + 1; i++; } // разрыв в один шаг — тоже ступеньки
+                    b = Mathf.Min(b, l.p.Length - 1);
+                    var run = new Vector3[b - a + 1];
+                    for (int k = a; k <= b; k++) run[k - a] = new Vector3(l.p[k].x, 0f, l.p[k].y);
+                    if (Mathf.Abs(G(l.p[b]) - G(l.p[a])) < 0.6f) continue; // перепад меньше пары ступенек — хватит самой земли
+                    var mid = l.p[(a + b) / 2];
+                    AddWay("Stairs", mid, 0.8f, lm => lm.Stairs(run));
                 }
+            }
         }
 
         // ================= трамвай =================
@@ -615,22 +645,40 @@ namespace FoxLife
         }
 
         /// <summary>Каменные ступеньки на крутом месте тропинки (по земле, шаг — по высоте подъёма).</summary>
-        public void Stairs(Vector2 a, Vector2 b)
+        /// <summary>
+        /// Каменные ступеньки на крутом участке тропинки: идут по самой тропинке (по её изгибам), верх каждой
+        /// ступеньки — на итоговой земле под ней, основание уходит в землю. Не висят и не зарываются.
+        /// </summary>
+        public void Stairs(Vector3[] path)
         {
-            if (Rec("Stairs", a, b)) return;
-            float ya = G(a), yb = G(b);
-            if (yb < ya) { var tq = a; a = b; b = tq; var ty = ya; ya = yb; yb = ty; }
-            var flat = b - a; float len = flat.magnitude;
-            if (len < 0.5f) return;
-            float yaw = Mathf.Atan2(flat.x, flat.y) * Mathf.Rad2Deg, rise = yb - ya;
-            int steps = Mathf.Max(2, Mathf.RoundToInt(rise / 0.25f));
-            var v = new Vox(V(-1.2f, -1.5f, -0.5f), V(1.2f, rise + 1f, len + 0.5f), 0.25f, 64);
-            for (int k = 0; k < steps; k++)
+            if (Rec("Stairs", path)) return;
+            if (path == null || path.Length < 2) return;
+            // точки через 0,5 м, высота — земля под ними, ступенями по 0,25 м
+            var pts = new List<Vector2>(); var top = new List<float>();
+            for (int i = 0; i + 1 < path.Length; i++)
             {
-                float z0 = len * k / steps, z1 = len * (k + 1) / steps + 0.05f, top = rise * (k + 1) / steps;
-                v.Box(V(-0.9f, -1.5f, z0), V(0.9f, top, z1), q => q.y > top - 0.26f ? (Hs(k, 1, 7) < 0.5f ? Stone : Mortar) : StoneDark);
+                var a = new Vector2(path[i].x, path[i].z); var b = new Vector2(path[i + 1].x, path[i + 1].z);
+                int n = Mathf.Max(1, Mathf.CeilToInt((b - a).magnitude / 0.5f));
+                for (int k = 0; k < n; k++) { var q = Vector2.Lerp(a, b, k / (float)n); pts.Add(q); }
             }
-            Mesh(v, "Ступеньки", V(a.x, Mathf.Round(ya * 4f) / 4f, a.y), yaw);
+            pts.Add(new Vector2(path[path.Length - 1].x, path[path.Length - 1].z));
+            foreach (var q in pts) top.Add(Mathf.Round(G(q) * 4f) / 4f + 0.125f);
+            var o = pts[0]; float y0 = top[0];
+            float lo = float.MaxValue, hi = float.MinValue, x0 = float.MaxValue, x1 = float.MinValue, z0 = float.MaxValue, z1 = float.MinValue;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                lo = Mathf.Min(lo, top[i]); hi = Mathf.Max(hi, top[i]);
+                x0 = Mathf.Min(x0, pts[i].x); x1 = Mathf.Max(x1, pts[i].x); z0 = Mathf.Min(z0, pts[i].y); z1 = Mathf.Max(z1, pts[i].y);
+            }
+            var v = new Vox(V(x0 - o.x - 1.2f, lo - y0 - 1.4f, z0 - o.y - 1.2f), V(x1 - o.x + 1.2f, hi - y0 + 0.5f, z1 - o.y + 1.2f), 0.25f, 64);
+            for (int i = 0; i < pts.Count; i++)
+            {
+                var c = pts[i] - o; float t = top[i] - y0; int k = i;
+                v.Shape(V(c.x - 0.8f, t - 1.1f, c.y - 0.8f), V(c.x + 0.8f, t, c.y + 0.8f),
+                    q => (new Vector2(q.x, q.z) - c).sqrMagnitude < 0.62f,
+                    q => q.y > t - 0.26f ? (Hs(k / 3, 1, 7) < 0.5f ? Stone : Mortar) : StoneDark);
+            }
+            Mesh(v, "Ступеньки", V(o.x, y0, o.y), 0f);
         }
 
         /// <summary>Остановка: перрон вдоль путей, навес со скамейкой, столб с табличкой цвета линии и фонарём.</summary>

@@ -87,6 +87,7 @@ namespace FoxLife
         {
             if (sites != null) return;
             sites = new List<Site>();
+            pads.Clear(); padCells.Clear();
             bridgeSpans.Clear();
             ClearStreets();
             cells = new Dictionary<long, List<int>>();
@@ -122,7 +123,13 @@ namespace FoxLife
             yaw = kind != HouseKind.Stilt && kind != HouseKind.Beach ? DoorYaw(p, r, yaw) : Q90(yaw);
             if (kind != HouseKind.Stilt && Island.RoadDist(p.x, p.y) < r * 0.72f + 3.2f) return; // стена дома у самой проезжей части
             var box = new[] { yaw }; // поворот можно поправить после прокладки тропинок (FixDoors)
-            Add("House", p, r, l => l.House(p, box[0], seed, kind), yaw);
+            // габарит — настоящий размер дома (а не круг): по нему огород, поленница и соседи не налезут
+            HouseSize(kind, seed, out float hw, out float hd, out _);
+            var half = Mathf.Abs(Mathf.Sin(yaw * Mathf.Deg2Rad)) > 0.5f ? new Vector2(hd * 0.5f, hw * 0.5f) : new Vector2(hw * 0.5f, hd * 0.5f);
+            // место проверяли кругом, а дом — прямоугольник: его углы не должны подойти к соседнему дому ближе прохода
+            if (!SitesFree(p, half + Vector2.one * 1.5f)) return;
+            if (kind != HouseKind.Stilt && kind != HouseKind.Beach) AddPad(p, half + Vector2.one * 0.5f, 1.5f);
+            Add("House", p, r, l => l.House(p, box[0], seed, kind), yaw, half);
             var face = new Vector2(-Mathf.Sin(yaw * Mathf.Deg2Rad), -Mathf.Cos(yaw * Mathf.Deg2Rad));
             AddHomeNode(p, yaw, kind, p + face * (r * 0.75f + 1.2f), r);
             WorldGraph.Homes[WorldGraph.Homes.Count - 1].yawBox = box;
@@ -135,22 +142,42 @@ namespace FoxLife
             var s = sites[sites.Count - 1]; s.home = WorldGraph.Homes.Count - 1; if (float.IsNaN(s.yaw)) s.yaw = yaw; sites[sites.Count - 1] = s;
         }
 
-        static HashSet<long> hamletCells;
+        static Dictionary<long, List<Vector2>> hamletCells;
 
-        /// <summary>Рядом хутор или дом (~22 м): поля здесь — двор и лужайка.</summary>
-        public static bool NearHamlet(float x, float z)
+        /// <summary>
+        /// Край двора хутора или дома в полях: &lt; 0 — внутри двора (лужайка, без пашни), &gt; 0 — расстояние до двора.
+        /// Двор — неровное пятно ~15–21 м вокруг дома (шум по направлению), а не клетки сетки: по его краю идёт изгородь.
+        /// </summary>
+        public static float HamletEdge(float x, float z)
         {
             Ensure();
             if (hamletCells == null)
             {
-                hamletCells = new HashSet<long>();
+                hamletCells = new Dictionary<long, List<Vector2>>();
                 foreach (var h in WorldGraph.Homes)
-                    for (int i = Mathf.FloorToInt((h.p.x - 22f) / 8f); i <= Mathf.FloorToInt((h.p.x + 22f) / 8f); i++)
-                        for (int k = Mathf.FloorToInt((h.p.y - 22f) / 8f); k <= Mathf.FloorToInt((h.p.y + 22f) / 8f); k++)
-                            if (new Vector2(i * 8f + 4f - h.p.x, k * 8f + 4f - h.p.y).magnitude < 20f) hamletCells.Add(Key(i, k));
+                    for (int i = Mathf.FloorToInt((h.p.x - 26f) / 16f); i <= Mathf.FloorToInt((h.p.x + 26f) / 16f); i++)
+                        for (int k = Mathf.FloorToInt((h.p.y - 26f) / 16f); k <= Mathf.FloorToInt((h.p.y + 26f) / 16f); k++)
+                        {
+                            if (!hamletCells.TryGetValue(Key(i, k), out var l)) hamletCells[Key(i, k)] = l = new List<Vector2>();
+                            l.Add(h.p);
+                        }
             }
-            return hamletCells.Contains(Key(Mathf.FloorToInt(x / 8f), Mathf.FloorToInt(z / 8f)));
+            if (!hamletCells.TryGetValue(Key(Mathf.FloorToInt(x / 16f), Mathf.FloorToInt(z / 16f)), out var hs)) return 99f;
+            float best = 99f;
+            foreach (var h in hs)
+            {
+                float dx = x - h.x, dz = z - h.y, d = Mathf.Sqrt(dx * dx + dz * dz);
+                float a = Mathf.Atan2(dz, dx);
+                // радиус двора плавно гуляет по кругу: два шума по направлению, свой у каждого дома
+                float r = 15f + Mathf.PerlinNoise(Mathf.Cos(a) * 1.3f + h.x * 0.37f, Mathf.Sin(a) * 1.3f + h.y * 0.29f) * 6f
+                    + Mathf.PerlinNoise(x * 0.09f + 5f, z * 0.09f + 11f) * 2f;
+                best = Mathf.Min(best, d - r);
+            }
+            return best;
         }
+
+        /// <summary>Внутри двора хутора или дома в полях.</summary>
+        public static bool NearHamlet(float x, float z) => HamletEdge(x, z) < 0f;
 
         /// <summary>Место на дороге или рельсах (с запасом r): постройки сюда не ставим.</summary>
         static bool OnWay(Vector2 p, float r) => Island.RoadDist(p.x, p.y) < r + 2.2f || WorldGraph.RailDist(p.x, p.y) < r + 2.6f;
@@ -158,9 +185,9 @@ namespace FoxLife
         static long Key(int cx, int cz) => ((long)cx << 32) ^ (uint)cz;
 
         /// <summary>Постройка, которая сама стоит на пути (мост, перрон, ступеньки): проверка «путь закрыт» её не считает.</summary>
-        static void AddWay(string kind, Vector2 p, float r, Action<Landmarks> build, float yaw = float.NaN)
+        static void AddWay(string kind, Vector2 p, float r, Action<Landmarks> build, float yaw = float.NaN, Vector2 box = default)
         {
-            Add(kind, p, r, build, yaw);
+            Add(kind, p, r, build, yaw, box);
             var s = sites[sites.Count - 1]; s.way = true; sites[sites.Count - 1] = s;
         }
 
@@ -191,9 +218,87 @@ namespace FoxLife
             return "";
         }
 
+        // ================= площадки: земля под постройками выровнена =================
+
+        struct Pad { public Vector2 p, half; public float y, lim; }
+        static readonly List<Pad> pads = new List<Pad>();
+        static readonly Dictionary<long, List<int>> padCells = new Dictionary<long, List<int>>();
+
+        /// <summary>Постройки, под которыми землю выравнивают (как настоящие строители): огород не висит, палатка не кренится.</summary>
+        public static readonly HashSet<string> PadKinds = new HashSet<string>
+            { "Garden", "Campsite", "WoodPile", "Beehives", "Well", "HayBales", "MarketStall", "Gazebo", "FoxStatue", "Fountain",
+              "Barn", "Chapel", "DomeHall", "ClockTower", "BalloonTower", "Windmill", "Signpost" };
+
+        /// <summary>
+        /// Выровнять землю под постройкой: прямоугольник half (по осям мира) на средней высоте, края — плавным
+        /// откосом. Только при сборке острова из генераторов (в карте мира площадки уже запечены в высоты).
+        /// lim — на сколько можно срезать или подсыпать (дальше — фундамент самой постройки).
+        /// </summary>
+        static void AddPad(Vector2 p, Vector2 half, float lim)
+        {
+            if (WorldFile.Loaded) return;
+            float sum = 0; int n = 0;
+            for (int i = -1; i <= 1; i++) for (int k = -1; k <= 1; k++) { sum += G(p.x + i * half.x, p.y + k * half.y); n++; }
+            float py = sum / n;
+            // соседние площадки — уступами не круче ~1 : 2,5: иначе между двумя дворами вырастает стенка,
+            // и тропинка к двери идёт по обрыву
+            if (padCells.TryGetValue(Key(Mathf.FloorToInt(p.x / 16f), Mathf.FloorToInt(p.y / 16f)), out var near))
+                foreach (int oi in near)
+                {
+                    var o = pads[oi];
+                    float gx = Mathf.Abs(p.x - o.p.x) - half.x - o.half.x, gz = Mathf.Abs(p.y - o.p.y) - half.y - o.half.y;
+                    float gap = new Vector2(Mathf.Max(0f, gx), Mathf.Max(0f, gz)).magnitude;
+                    float allow = 0.25f + gap * 0.4f;
+                    py = Mathf.Clamp(py, o.y - allow, o.y + allow);
+                }
+            var pad = new Pad { p = p, half = half, y = Mathf.Round(py * 4f) / 4f, lim = lim };
+            if (pad.y < 0.4f) return; // у воды не выравниваем
+            int idx = pads.Count; pads.Add(pad);
+            float reach = half.magnitude + 2f + lim * 2.6f;
+            for (int i = Mathf.FloorToInt((p.x - reach) / 16f); i <= Mathf.FloorToInt((p.x + reach) / 16f); i++)
+                for (int k = Mathf.FloorToInt((p.y - reach) / 16f); k <= Mathf.FloorToInt((p.y + reach) / 16f); k++)
+                {
+                    if (!padCells.TryGetValue(Key(i, k), out var l)) padCells[Key(i, k)] = l = new List<int>();
+                    l.Add(idx);
+                }
+        }
+
+        /// <summary>Высота земли с учётом площадок под постройками (вызывает <see cref="Island.IslandHeight"/>).</summary>
+        public static float PadHeight(float x, float z, float h)
+        {
+            if (pads.Count == 0 || !padCells.TryGetValue(Key(Mathf.FloorToInt(x / 16f), Mathf.FloorToInt(z / 16f)), out var l)) return h;
+            // площадки смешиваются взвешенно, а не прибавляются одна к другой: между двумя соседними площадками
+            // разной высоты — плавный переход, а не стенка на краю второй
+            float wSum = 0f, tSum = 0f, wMax = 0f;
+            foreach (int i in l)
+            {
+                var d = pads[i];
+                float dx = Mathf.Abs(x - d.p.x) - d.half.x, dz = Mathf.Abs(z - d.p.y) - d.half.y;
+                float out_ = new Vector2(Mathf.Max(dx, 0f), Mathf.Max(dz, 0f)).magnitude;
+                float dy = Mathf.Clamp(d.y - h, -d.lim, d.lim);
+                float m = 1.5f + Mathf.Abs(dy) * 2.6f; // откос ~1 : 2,6 (в самом крутом месте ~1 : 1,7), травой — тропинка к двери не обрывом
+                if (out_ >= m) continue;
+                float k = 1f - Mathf.SmoothStep(0f, 1f, out_ / m);
+                wSum += k; tSum += k * (h + dy); wMax = Mathf.Max(wMax, k);
+            }
+            if (wSum <= 0f) return h;
+            return Mathf.Lerp(h, tSum / wSum, wMax);
+        }
+
+        /// <summary>У станции трамвая (перрон, навес и подход к нему) — место занято, даже пока перрон не поставлен.</summary>
+        public static bool NearStation(Vector2 p, float r)
+        {
+            foreach (var t in WorldGraph.Trams)
+                foreach (var st in t.stations)
+                    if ((new Vector2(st.pos.x, st.pos.z) - p).sqrMagnitude < r * r) return true;
+            return false;
+        }
+
         static void Add(string kind, Vector2 p, float r, Action<Landmarks> build, float yaw = float.NaN, Vector2 box = default)
         {
             int idx = sites.Count;
+            if (build != null && PadKinds.Contains(kind))
+                AddPad(p, box.x > 0f ? box : new Vector2(r, r) * (kind == "Garden" ? 1.2f : 0.8f), 2.5f); // огород повёрнут — площадка по описанному кругу
             if (box.x > 0f) r = Mathf.Max(r, box.magnitude);
             sites.Add(new Site { kind = kind, p = p, r = r, build = build, yaw = yaw, home = -1, box = box });
             int c0x = Mathf.FloorToInt((p.x - r) / 32f), c1x = Mathf.FloorToInt((p.x + r) / 32f);
@@ -338,7 +443,7 @@ namespace FoxLife
 
         static void MakePlan()
         {
-            ports.Clear(); pendingLanes.Clear();
+            ports.Clear(); pendingLanes.Clear(); walkEnds.Clear();
             PlanCapital();
             PlanHarbor();
             PlanCape();

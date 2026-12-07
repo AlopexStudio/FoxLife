@@ -423,6 +423,85 @@ namespace FoxLife
                 Flush();
             }
 
+            // ---------- тропинки: по обрыву, недостроенные ----------
+            foreach (var l in WorldGraph.Lanes)
+            {
+                // короткая крутая лестница (до ~2 м) — нормально; обрыв — когда круто подряд выше 2,5 м
+                float run = 0f; Vector2 runAt = Vector2.zero; float worst = 0f;
+                for (int i = 0; i + 1 < l.p.Length; i++)
+                {
+                    var a = l.p[i]; var b = l.p[i + 1]; float len = Mathf.Max(0.5f, (b - a).magnitude);
+                    float rise = Mathf.Abs(Town.Height(b.x, b.y) - Town.Height(a.x, a.y)), gr = rise / len;
+                    if (gr > 0.85f && Island.ValleyWeight(a.x, a.y) < 0.3f) { if (run == 0f) runAt = a; run += rise; worst = Mathf.Max(worst, gr); }
+                    else run = 0f;
+                    if (run > 2.5f)
+                    {
+                        P(1, "тропинка по обрыву", runAt, $"тропинка «{l.name}» в {Where(runAt)}: подъём {run:0.0} м при уклоне до {worst * 100:0} % — даже ступенькам круто");
+                        break;
+                    }
+                }
+            }
+            foreach (var (name, from) in WorldGraph.NoLane)
+                P(1, "нет тропинки", from, $"тропинка «{name}» от {Where(from)}: путь по земле не найден (прямой линией не рисуем)");
+
+            // ---------- постройки на склоне, дома вплотную, постройки у станций ----------
+            for (int ai = 0; ai < sites.Count; ai++)
+            {
+                var a = sites[ai];
+                if (a.way || a.build == null || a.r < 1.2f || Floating.Contains(a.kind)) continue;
+                if (Landmarks.PadKinds.Contains(a.kind))
+                {
+                    // под огородом, стоянкой, сараем земля должна быть выровнена: перепад по габариту
+                    float lo = 1e9f, hi = -1e9f; float rr = a.box.x > 0f ? Mathf.Min(a.box.x, a.box.y) : a.r * 0.7f;
+                    for (int k = 0; k < 9; k++)
+                    {
+                        var q = k == 0 ? a.p : a.p + new Vector2(Mathf.Sin(k * 45f * Mathf.Deg2Rad), Mathf.Cos(k * 45f * Mathf.Deg2Rad)) * rr;
+                        float y = Town.Height(q.x, q.y); lo = Mathf.Min(lo, y); hi = Mathf.Max(hi, y);
+                    }
+                    if (hi - lo > 1.2f && lo > 0.3f) P(1, "на склоне", a.p, $"{a.kind} в {Where(a.p)}: перепад земли под ним {hi - lo:0.0} м (площадка не выровнена)");
+                }
+                if (a.kind != "TramStop" && a.kind != "Signpost" && Island.ValleyWeight(a.p.x, a.p.y) < 0.3f && Landmarks.NearStation(a.p, a.r + 4f))
+                    P(1, "у станции", a.p, $"{a.kind} в {Where(a.p)} стоит на перроне или вплотную к станции");
+                if (a.home < 0 || a.box.x <= 0f) continue;
+                for (int bi = ai + 1; bi < sites.Count; bi++)
+                {
+                    var b = sites[bi];
+                    if (b.home < 0 || b.box.x <= 0f || (a.p - b.p).sqrMagnitude > 900f) continue;
+                    float gx = Mathf.Abs(a.p.x - b.p.x) - a.box.x - b.box.x, gz = Mathf.Abs(a.p.y - b.p.y) - a.box.y - b.box.y;
+                    float gap = Mathf.Max(gx, gz);
+                    if (gap < 0.9f && gap > -1f) P(1, "дома вплотную", (a.p + b.p) * 0.5f, $"дома в {Where(a.p)} и {Where(b.p)}: между стенами {Mathf.Max(0f, gap):0.0} м");
+                }
+            }
+
+            // ---------- рельсы: крутые повороты, станции на изгибе и у порталов ----------
+            foreach (var t in WorldGraph.Trams)
+            {
+                float rad = WorldGraph.MinRadius(t, out var at);
+                if (rad < 22f) P(1, "крутой поворот рельсов", at, $"{t.name}: радиус поворота {rad:0} м в {Where(at)} (вагон так не повернёт)");
+                foreach (var st in t.stations)
+                {
+                    var sp = new Vector2(st.pos.x, st.pos.z);
+                    int bestI = 0; float bd = 1e9f;
+                    for (int i = 0; i < t.pts.Length; i++) { float d = (new Vector2(t.pts[i].x, t.pts[i].z) - sp).sqrMagnitude; if (d < bd) { bd = d; bestI = i; } }
+                    bool portal = false; float turn = 0f;
+                    for (int i = Mathf.Max(1, bestI - 6); i < Mathf.Min(t.pts.Length - 1, bestI + 6); i++)
+                    {
+                        if (t.mode[i] != 0 && !t.inValley[i]) portal = true;
+                        var d0 = t.pts[i] - t.pts[i - 1]; var d1 = t.pts[i + 1] - t.pts[i];
+                        turn += Vector2.Angle(new Vector2(d0.x, d0.z), new Vector2(d1.x, d1.z));
+                    }
+                    if (portal) P(1, "станция у портала", sp, $"{t.name}: станция «{st.name}» в {Where(sp)} — рядом тоннель или виадук");
+                    else if (turn > 24f) P(1, "станция на изгибе", sp, $"{t.name}: станция «{st.name}» в {Where(sp)} на изгибе {turn:0}° (перрон прямой)");
+                }
+            }
+
+            // ---------- ручей долины: уровень воды без ступенек ----------
+            for (float d = 0; d + 1f <= Town.Creek.Length; d += 1f)
+            {
+                float drop = Town.CreekLevel(d) - Town.CreekLevel(d + 1f);
+                if (drop > 0.35f) { P(1, "ручей ступенькой", Town.Creek.PointAt(d), $"ручей долины в {Where(Town.Creek.PointAt(d))}: вода падает на {drop:0.00} м за метр"); break; }
+            }
+
             // ---------- проверки графа мира ----------
             foreach (var s in WorldGraph.Check())
             {

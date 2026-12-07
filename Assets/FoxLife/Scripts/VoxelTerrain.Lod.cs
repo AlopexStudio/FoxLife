@@ -44,7 +44,29 @@ namespace FoxLife
             }
         }
 
-        /// <summary>Вид земли в точке для дальнего вида (без дорожек и правок).</summary>
+        /// <summary>Номер столбика карты мира для столбика земли (земля и карта начинаются в одном углу).</summary>
+        const int IslandCol0X = 0, IslandCol0Z = 0;
+
+        /// <summary>Вид земли для дальнего вида: из карты мира (столбик в середине клетки), без карты — по правилам.</summary>
+        Surf MapLodSurf(float x, float z, float h, float slope)
+        {
+            if (WorldFile.Loaded && WorldFile.Column(Mathf.FloorToInt((x - MinX) / S), Mathf.FloorToInt((z - MinZ) / S), out _, out byte ms))
+            {
+                var surf = (Surf)(ms & 31);
+                if (surf == Surf.Grass || surf == Surf.Forest)
+                {
+                    // издали зона читается целиком: сады — розовым, Мшистый лес — сиреневым, Старолесье — тёмным
+                    var zn = Island.ZoneAt(x, z);
+                    if (zn == Zone.Blossom) return Surf.Blossom;
+                    if (zn == Zone.Mosslight) return Surf.Glow;
+                    if (zn == Zone.Elderwood) return Surf.Elder;
+                }
+                return surf;
+            }
+            return LodSurf(x, z, h, slope);
+        }
+
+        /// <summary>Вид земли в точке для дальнего вида (без дорожек и правок) — генератор для запуска без карты.</summary>
         Surf LodSurf(float x, float z, float h, float slope, bool roads = false)
         {
             if (h < -0.3f) return Surf.Sand;

@@ -24,6 +24,7 @@ namespace FoxLife
         {
             public readonly short[] top = new short[Chunk * Chunk];   // число занятых вокселов в столбике (верх = MinY + top * S)
             public readonly byte[] surf = new byte[Chunk * Chunk];    // вид поверхности
+            public readonly byte[] vari = new byte[Chunk * Chunk];    // оттенок: ряд поля, пятно травы, пласт скалы (0–7)
             public readonly float[] baseH = new float[Chunk * Chunk]; // природная форма земли
             public float[] offset;                                     // правки рельефа игроком (метры)
             public byte[] paint;                                       // покраска (дороги, тропинки…)
@@ -32,6 +33,7 @@ namespace FoxLife
             public bool nearValley;                                    // задевает долину: там всё считается точно
             public bool roadNear;                                      // рядом дорога или ручей острова: их проверяем по столбикам
             public bool inValley;                                      // задевает сам прямоугольник долины (улицы, участки, ручей)
+            public bool fromMap;                                       // вся страница — из карты (нет правок редактора города)
             public readonly byte[] zone = new byte[ZG * ZG];           // зона острова на сетке 2 м (дорого считать на каждый столбик)
             public bool Edited => offset != null || paint != null;
         }
@@ -55,6 +57,15 @@ namespace FoxLife
                 float x0 = MinX + i0 * S, z0 = MinZ + k0 * S, span = Chunk * S;
                 p.nearValley = Island.ValleyWeight(Mathf.Clamp(Island.ValleyC.x, x0, x0 + span), Mathf.Clamp(Island.ValleyC.y, z0, z0 + span)) > 0f
                     || Island.ValleyWeight(x0 + span * 0.5f, z0 + span * 0.5f) > 0f || NearValleyRect(x0, z0, span);
+                p.fromMap = WorldFile.Loaded && !Town.LiveNear(x0, z0, span);
+                if (p.fromMap)
+                {
+                    // земля — из карты мира: верх каждого столбика как есть
+                    for (int kk = 0; kk < Chunk; kk++)
+                        for (int ii = 0; ii < Chunk; ii++)
+                            p.baseH[ii + kk * Chunk] = WorldFile.Column(i0 + ii, k0 + kk, out int mt, out _) ? MinY + mt * S : Height(x0 + (ii + 0.5f) * S, z0 + (kk + 0.5f) * S);
+                }
+                else
                 {
                     // по сетке 1 м и плавно между узлами: рельеф мягкий (участки и дороги ровные), а считать в 16 раз быстрее
                     const int G = 17;
@@ -70,10 +81,11 @@ namespace FoxLife
                             float fx = (ii + 0.5f) * S; int gx = Mathf.Min(G - 2, (int)fx); float tx = fx - gx;
                             float a = grid[gx + gz * G], bb = grid[gx + 1 + gz * G], c = grid[gx + (gz + 1) * G], d = grid[gx + 1 + (gz + 1) * G];
                             p.baseH[ii + kk * Chunk] = Mathf.Lerp(Mathf.Lerp(a, bb, tx), Mathf.Lerp(c, d, tx), tz);
+                            if (WorldFile.Loaded && !Town.LiveAt(x0 + fx, z0 + fz) && WorldFile.Column(i0 + ii, k0 + kk, out int mt, out _)) p.baseH[ii + kk * Chunk] = MinY + mt * S;
                         }
                     }
                     p.roadNear = !p.nearValley && (Island.RoadDist(x0 + span * 0.5f, z0 + span * 0.5f) < 22f || Island.StreamDist(x0 + span * 0.5f, z0 + span * 0.5f) < 22f
-                        || WorldGraph.LaneDist(x0 + span * 0.5f, z0 + span * 0.5f) < 26f);
+                        || WorldGraph.LaneDist(x0 + span * 0.5f, z0 + span * 0.5f) < 26f || WorldGraph.RailDist(x0 + span * 0.5f, z0 + span * 0.5f) < 26f);
                     p.inValley = x0 + span > Town.VMinX - 4f && x0 < Town.VMinX + Town.VW + 4f && z0 + span > Town.VMinZ - 4f && z0 < Town.VMinZ + Town.VH + 4f;
                     // зона — и у страниц вокруг долины: на краю долины земля смешивается с островом
                     for (int gz = 0; gz < ZG; gz++)
@@ -99,7 +111,7 @@ namespace FoxLife
             public float x0, z0;
             public bool roads, town;
             public readonly float[] river = new float[G * G], riverHalf = new float[G * G], snow = new float[G * G];
-            public readonly float[] road = new float[G * G], water = new float[G * G], waterH = new float[G * G], lane = new float[G * G];
+            public readonly float[] road = new float[G * G], water = new float[G * G], waterH = new float[G * G], lane = new float[G * G], way = new float[G * G];
             public readonly float[] street = new float[G * G], streetDirt = new float[G * G], valley = new float[G * G];
 
             public float Get(float[] a, float wx, float wz)
@@ -129,6 +141,7 @@ namespace FoxLife
                             water[i] = Island.WaterNear(x, z, out float wh);
                             waterH[i] = wh;
                             lane[i] = WorldGraph.LaneDist(x, z);
+                            way[i] = Mathf.Min(road[i], WorldGraph.RailDist(x, z, out _, out int rm) + (rm == 0 ? 0f : 99f));
                         }
                         if (town) { street[i] = Landmarks.StreetEdge(x, z, 3f, out bool sd); streetDirt[i] = sd ? 1f : 0f; }
                         valley[i] = Island.ValleyWeight(x, z);
@@ -149,9 +162,12 @@ namespace FoxLife
                 p.filled = true;
                 int i0 = (i / Chunk) * Chunk, k0 = (k / Chunk) * Chunk;
                 {
-                    bool town = Landmarks.TownNear(MinX + i0 * S, MinZ + k0 * S, Chunk * S);
-                    nodeBuf.Fill(MinX + i0 * S, MinZ + k0 * S, p.roadNear || p.nearValley, town);
-                    nodes = nodeBuf;
+                    if (!p.fromMap)
+                    {
+                        bool town = Landmarks.TownNear(MinX + i0 * S, MinZ + k0 * S, Chunk * S);
+                        nodeBuf.Fill(MinX + i0 * S, MinZ + k0 * S, p.roadNear || p.nearValley, town);
+                        nodes = nodeBuf;
+                    }
                 }
                 try
                 {
@@ -166,19 +182,37 @@ namespace FoxLife
             return p;
         }
 
-        /// <summary>Вид поверхности квадрата столбиков для карты мира (255 — долина: там считается на месте). Страницы потом выгружаются.</summary>
-        public void BakeSurf(int i0, int k0, int n, byte[] dst)
+        /// <summary>Пока идёт запекание карты: дома игрока и правки в землю карты не попадают.</summary>
+        bool bakingGround;
+
+        /// <summary>
+        /// Земля квадрата столбиков для карты мира (<c>-worldbake</c>): верх каждого столбика и байт вида (вид + оттенок × 32).
+        /// Считается генераторами по всему острову, вместе с долиной. Страницы потом выгружаются.
+        /// </summary>
+        public void BakeGround(int i0, int k0, int n, short[] top, byte[] surf)
         {
-            for (int pk = k0; pk < k0 + n; pk += Chunk)
-                for (int pi = i0; pi < i0 + n; pi += Chunk)
-                {
-                    bool had = pages.ContainsKey((pi / Chunk) * 1024 + pk / Chunk);
-                    var p = Filled(pi, pk);
-                    for (int kk = 0; kk < Chunk; kk++)
-                        for (int ii = 0; ii < Chunk; ii++)
-                            dst[(pi - i0 + ii) + (pk - k0 + kk) * n] = p.nearValley || pi + ii >= NX || pk + kk >= NZ ? (byte)255 : p.surf[ii + kk * Chunk];
-                    if (!had && !p.Edited) { pages.Remove((pi / Chunk) * 1024 + pk / Chunk); lastKey = -1; lastPage = null; }
-                }
+            bakingGround = true;
+            try
+            {
+                for (int pk = k0; pk < k0 + n; pk += Chunk)
+                    for (int pi = i0; pi < i0 + n; pi += Chunk)
+                    {
+                        if (pi >= NX || pk >= NZ) continue;
+                        int key = (pi / Chunk) * 1024 + pk / Chunk;
+                        if (pages.TryGetValue(key, out var old)) old.filled = false;
+                        bool had = old != null;
+                        var p = Filled(pi, pk);
+                        for (int kk = 0; kk < Chunk; kk++)
+                            for (int ii = 0; ii < Chunk; ii++)
+                            {
+                                int d = (pi - i0 + ii) + (pk - k0 + kk) * n;
+                                top[d] = p.top[ii + kk * Chunk];
+                                surf[d] = (byte)(p.surf[ii + kk * Chunk] | (p.vari[ii + kk * Chunk] << 5));
+                            }
+                        if (!had) { pages.Remove(key); lastKey = -1; lastPage = null; } else p.filled = false;
+                    }
+            }
+            finally { bakingGround = false; }
         }
 
         /// <summary>Страница задевает прямоугольник долины с запасом (там улицы, участки, ручей, переход к острову).</summary>
@@ -197,6 +231,7 @@ namespace FoxLife
         void SetPnt(int i, int k, byte v) { var p = PageAt(i, k); if (p.paint == null) { if (v == 0) return; p.paint = new byte[Chunk * Chunk]; } p.paint[PIdx(i, k)] = v; }
         int TopV(int i, int k) => Filled(i, k).top[PIdx(i, k)];
         Surf SurfV(int i, int k) => (Surf)Filled(i, k).surf[PIdx(i, k)];
+        int VariV(int i, int k) => Filled(i, k).vari[PIdx(i, k)];
         Material mat;
 
         enum Surf : byte { Grass, Road, Curb, Gravel, Path, Sand, Plaza, Forest, Rock, Snow, Wild, Meadow, PathX, Field, Lavender, Blossom, Glow, Elder, Beach, Sunflower, Plowed, Pebble, Dirt, Heather }
@@ -318,14 +353,15 @@ namespace FoxLife
         {
             float wx = MinX + (x + 0.5f) * S, wz = MinZ + (z + 0.5f) * S;
             float h;
-            bool house = InHouse(wx, wz, out float floor);
-            h = house ? floor - 0.25f : BaseH(x, z) + Off(x, z);
+            bool house = InHouse(wx, wz, out float floor) && !bakingGround;
+            h = house ? floor - 0.25f : BaseH(x, z) + (bakingGround ? 0f : Off(x, z));
             int t = Mathf.Clamp(Mathf.RoundToInt((h - MinY) / S), 1, NY - 1);
             var page = PageAt(x, z);
             int pi = PIdx(x, z);
             page.top[pi] = (short)t;
             Surf s = Surf.Grass;
-            if (!house && !page.nearValley && WorldFile.Loaded && WorldFile.SurfAt(x, z, out byte ms)) s = (Surf)ms; // вид земли — из карты мира
+            byte vr = 255;
+            if (!house && WorldFile.Loaded && (page.fromMap || !Town.LiveAt(wx, wz)) && WorldFile.Column(x, z, out _, out byte ms)) { s = (Surf)(ms & 31); vr = (byte)(ms >> 5); } // вид земли — из карты мира
             else if (!house && !page.nearValley)
             {
                 float tY0 = MinY + t * S;
@@ -348,6 +384,7 @@ namespace FoxLife
                 else if (road == 3) s = Surf.Gravel;
                 else if (inV && Town.OnLotPath(wx, wz)) s = Surf.Path;
                 else if (tY < -0.3f || (bank && tY < 0.1f)) s = Surf.Sand;
+                else if (Town.CreekDistT(wx, wz, out _) < Town.Creek.half + 0.7f) s = Surf.Pebble; // русло ручья и за краем долины: галька под водой
                 else if (lotId >= 0 && tY > Town.SnowPaint - 1.5f + (Mathf.PerlinNoise(wx * 0.15f, wz * 0.15f) - 0.5f) * 1.5f) s = Surf.Snow;   // площадка в горах — под снегом, как всё вокруг
                 else if (lotId >= 0) s = Hash(x, 41, z) < Mathf.SmoothStep(0, 1, Town.ForestAmount(wx, wz)) ? Surf.Forest : Surf.Grass;
                 else if (NodeRoad(wx, wz) < 1.5f || NodeLane(wx, wz) < 0.85f) s = Hash(x, 43, z) < 0.55f ? Surf.Dirt : Surf.Gravel; // дороги острова — до самой долины
@@ -373,7 +410,7 @@ namespace FoxLife
                     }
                 }
             }
-            byte pv = Pnt(x, z);
+            byte pv = bakingGround ? (byte)0 : Pnt(x, z);
             if (!house && pv != 0)
             {
                 switch ((Paint)pv)
@@ -383,12 +420,7 @@ namespace FoxLife
                     case Paint.StonesX: s = Surf.PathX; break;
                     case Paint.Path: s = Surf.Gravel; break;
                     case Paint.Forest: s = Surf.Forest; break;
-                    case Paint.Grass:
-                    {
-                        float meadow = Mathf.PerlinNoise(wx * 0.11f + 40f, wz * 0.11f + 9f);
-                        s = meadow > 0.62f && Hash(x, 77, z) < (meadow - 0.62f) * 0.35f ? Surf.Wild : Surf.Grass;
-                        break;
-                    }
+                    case Paint.Grass: s = Hash(x, 77, z) < 0.03f ? Surf.Wild : Surf.Grass; vr = 255; break;
                 }
             }
             // у нарисованной дороги (и у старой, рядом с которой рисовали) — бортик по краю
@@ -397,6 +429,7 @@ namespace FoxLife
                     if (!RoadCol(x + N[f].x, z + N[f].z)) { s = Surf.Curb; break; }
             page = PageAt(x, z);
             page.surf[pi] = (byte)s;
+            page.vari[pi] = vr != 255 && (pv == 0 || house) ? vr : Variant(s, wx, wz, x, z);
         }
 
         /// <summary>
@@ -433,6 +466,8 @@ namespace FoxLife
                 if (rd < 1.7f && tY > 0.1f)
                 {
                     if (zn == Zone.Capital) return rd < 1.35f ? Surf.Road : Surf.Curb;
+                    // в горах дорога каменистая: бурая грунтовка на серой скале смотрится шрамом
+                    if (zn == Zone.Frostpeak || zn == Zone.Crystal || zn == Zone.Highlands || zn == Zone.Cape || slope > 1.6f) return hash < 0.2f ? Surf.Pebble : Surf.Gravel;
                     return rd < 1.2f || hash < 0.5f ? Surf.Dirt : Surf.Gravel;
                 }
                 float wn, wh;
@@ -440,13 +475,22 @@ namespace FoxLife
                 else wn = Island.WaterNear(wx, wz, out wh);
                 if (wn < wh + (tY < 0.4f ? 2.5f : 0.8f)) return Surf.Pebble; // галька в руслах
                 // тропинки к хуторам и домам — узкие, утоптанные
-                if (tY > 0.1f && (nr ? nodes.Get(nodes.lane, wx, wz) : WorldGraph.LaneDist(wx, wz)) < 0.85f) return hash < 0.55f ? Surf.Dirt : Surf.Gravel;
+                if (tY > 0.1f && (nr ? nodes.Get(nodes.lane, wx, wz) : WorldGraph.LaneDist(wx, wz)) < 0.85f)
+                    return slope > 1f || zn == Zone.Frostpeak || zn == Zone.Crystal || zn == Zone.Highlands || zn == Zone.Cape ? Surf.Gravel : hash < 0.55f ? Surf.Dirt : Surf.Gravel; // в горах и на круче — каменистая, а не бурая полоса по скале
             }
             float river = RiverD(wx, wz);
             if (tY > -0.1f && river < RiverH(wx, wz) + 0.6f) return Surf.Pebble; // горная часть реки: галечное дно
+            if (Town.CreekDistT(wx, wz, out _) < Town.Creek.half + 0.7f) return Surf.Pebble; // исток ручья долины — на острове: дно галькой, а не травой под водой
             float snow = nodes != null ? nodes.Get(nodes.snow, wx, wz) : Island.SnowLine + (Mathf.PerlinNoise(wx * 0.05f, wz * 0.05f) - 0.5f) * 5f;
             if (tY > snow) return Surf.Snow;
-            if (slope > 3.4f || slope > 2.2f && (zn == Zone.Frostpeak || zn == Zone.Crystal || zn == Zone.Cape)) return Surf.Rock;
+            if (slope > 3.4f || slope > 2.2f && (zn == Zone.Frostpeak || zn == Zone.Crystal || zn == Zone.Cape))
+            {
+                // откосы выемок и насыпей дорог и рельсов — травяные (их насыпали и засеяли), а не голая скала
+                float wd = nodes == null ? Mathf.Min(Island.RoadDist(wx, wz), WorldGraph.RailDist(wx, wz)) : nodes.roads ? nodes.Get(nodes.way, wx, wz) : 99f;
+                if (wd > 7f || zn == Zone.Frostpeak && tY > snow - 8f) return Surf.Rock;
+                // откос самой выемки или насыпи: внизу — трава, в горах — щебень (не бурая подстилка леса)
+                return zn == Zone.Frostpeak || zn == Zone.Crystal || zn == Zone.Highlands || zn == Zone.Cape ? Surf.Gravel : Surf.Grass;
+            }
             if (tY < 0.15f && river < 9f) return Surf.Sand;
             if (zn == Zone.Coast || zn == Zone.Sunshell || zn == Zone.Sea) return tY < 1.4f || zn == Zone.Sunshell && tY < 2.4f ? Surf.Beach : Surf.Grass;
             if (zn == Zone.Lake) return tY < 0.2f ? Surf.Sand : Surf.Grass;
@@ -454,9 +498,12 @@ namespace FoxLife
             {
                 case Zone.Fields:
                 {
-                    if (Landmarks.NearHamlet(wx, wz)) return hash < 0.12f ? Surf.Wild : Surf.Grass; // у хутора — двор и лужайка, а не пашня
-                    // поля лоскутами разной формы: пшеница, лаванда, подсолнухи, пашня, пастбища; межи — трава
+                    if (slope > 1.6f) return hash < 0.18f ? Surf.Wild : Surf.Grass; // на круче не пашут: луг, а не борозды по склону горы
+                    float yard = Landmarks.HamletEdge(wx, wz);
+                    if (yard < 0f) return hash < 0.12f ? Surf.Wild : Surf.Grass; // у хутора — двор и лужайка, а не пашня
+                    // поля лоскутами разной формы: пшеница, лаванда, подсолнухи, пашня, пастбища; межи — трава (и вокруг двора)
                     int id = Island.FieldCell(wx, wz, out float border);
+                    border = Mathf.Min(border, yard);
                     if (border < 1.1f) return border < 0.5f && hash < 0.5f ? Surf.Wild : Surf.Grass;
                     float crop = Hash(id, 91, 7);
                     return crop < 0.36f ? Surf.Field : crop < 0.54f ? Surf.Lavender : crop < 0.68f ? Surf.Sunflower : crop < 0.8f ? Surf.Plowed : Surf.Meadow;
@@ -484,6 +531,26 @@ namespace FoxLife
             float a = Hash(id, 92, 3) * Mathf.PI;
             float u = wx * Mathf.Cos(a) + wz * Mathf.Sin(a) + (Mathf.PerlinNoise(wx * 0.035f + id * 0.37f, wz * 0.035f) - 0.5f) * 5f;
             return ((Mathf.FloorToInt(u / width) % 6) + 6) % 6;
+        }
+
+        /// <summary>
+        /// Оттенок столбика для карты (0–7): у полей — номер ряда пашни, у скал — сдвиг пластов, у остального —
+        /// пятно травы (биты 0–1) и половинка подстилки леса (бит 2). Считается при запекании; в игре — из карты.
+        /// </summary>
+        static byte Variant(Surf s, float wx, float wz, int x, int z)
+        {
+            switch (s)
+            {
+                case Surf.Field: case Surf.Lavender: case Surf.Sunflower: case Surf.Plowed: return (byte)Row(wx, wz, 0.5f);
+                case Surf.Rock: return (byte)Mathf.Clamp(Mathf.RoundToInt(Mathf.PerlinNoise(wx * 0.02f, wz * 0.02f) * 7f), 0, 7);
+                default:
+                {
+                    float patch = Mathf.PerlinNoise(wx * 0.25f, wz * 0.25f);
+                    int v = patch > 0.62f ? 2 : patch < 0.38f ? 1 : 0;
+                    if (Mathf.PerlinNoise(wx * 0.3f, wz * 0.3f) > 0.5f) v |= 4;
+                    return (byte)v;
+                }
+            }
         }
 
         bool NearPaint(int x, int z)
@@ -644,22 +711,15 @@ namespace FoxLife
         }
 
         /// <summary>Цвет воксела: верх — по виду поверхности, ниже — земля, ещё ниже — камень.</summary>
-        int bandX = int.MinValue, bandZ; float bandNoise; // шум пластов последнего столбика
 
-        Color32 ColorAt(int x, int y, int z, int t, Surf s)
+        Color32 ColorAt(int x, int y, int z, int t, Surf s, int vr)
         {
             int depth = t - 1 - y;
             if (s == Surf.Snow) return depth < 2 ? Vary(depth == 0 ? SnowA : SnowB, x, y, z, 0.02f) : Vary(Hash(x, y, z) > 0.5f ? RockA : RockB, x, y, z, 0.03f);
             if (s == Surf.Rock)
             {
                 // слои породы: полосы по высоте, слегка волнистые — как у настоящих скал
-                if (x != bandX || z != bandZ)
-                {
-                    float wxr = MinX + (x + 0.5f) * S, wzr = MinZ + (z + 0.5f) * S;
-                    bandNoise = Mathf.PerlinNoise(wxr * 0.02f, wzr * 0.02f) * 1.5f;
-                    bandX = x; bandZ = z;
-                }
-                float band = y * 0.11f + bandNoise; // пласты толще и спокойнее (~2 м)
+                float band = y * 0.11f + vr * (1.5f / 7f); // пласты толще и спокойнее (~2 м)
                 int layer = Mathf.FloorToInt(band) % 6;
                 var rc = layer == 0 || layer == 3 ? RockA : layer == 1 || layer == 4 ? RockB : layer == 2 ? RockC : Color.Lerp(RockA, RockWarm, 0.5f);
                 return Vary(rc, x, y, z, 0.03f);
@@ -679,34 +739,34 @@ namespace FoxLife
                     case Surf.Forest:
                     {
                         float hsh = Hash(x, 11, z);
-                        return Vary(hsh > 0.9f ? Needles : hsh > 0.8f ? Fern : Mathf.PerlinNoise(wx * 0.3f, wz * 0.3f) > 0.5f ? ForestA : ForestB, x, y, z, 0.03f);
+                        return Vary(hsh > 0.9f ? Needles : hsh > 0.8f ? Fern : (vr & 4) != 0 ? ForestA : ForestB, x, y, z, 0.03f);
                     }
                     case Surf.Wild: return Color.Lerp(Pick(x, 78, z, WildPink, WildYellow, WildWhite, WildBlue), GrassA, 0.35f);
                     case Surf.Beach: return Vary(Hash(x, 9, z) > 0.85f ? BeachB : BeachA, x, y, z, 0.025f);
-                    case Surf.Field: return Vary((Row(wx, wz, 0.5f) & 1) == 0 ? WheatA : WheatB, x, y, z, 0.035f);
-                    case Surf.Lavender: return Row(wx, wz, 0.5f) % 3 == 2 ? Vary(LavLeaf, x, y, z, 0.03f) : Vary(Hash(x, 5, z) > 0.5f ? LavA : LavB, x, y, z, 0.03f);
+                    case Surf.Field: return Vary((vr & 1) == 0 ? WheatA : WheatB, x, y, z, 0.035f);
+                    case Surf.Lavender: return vr % 3 == 2 ? Vary(LavLeaf, x, y, z, 0.03f) : Vary(Hash(x, 5, z) > 0.5f ? LavA : LavB, x, y, z, 0.03f);
                     case Surf.Blossom: return Hash(x, 12, z) < 0.45f ? Vary(Hash(x, 13, z) > 0.5f ? Pink : WildPink, x, y, z, 0.03f) : Vary(GrassC, x, y, z);
                     case Surf.Glow:
                     {
                         float hg = Hash(x, 14, z);
-                        return hg > 0.93f ? Vary(GlowSpark, x, y, z, 0.03f) : hg > 0.86f ? Vary(GlowViolet, x, y, z, 0.03f) : Vary(Mathf.PerlinNoise(wx * 0.2f, wz * 0.2f) > 0.5f ? GlowMossA : GlowMossB, x, y, z, 0.03f);
+                        return hg > 0.93f ? Vary(GlowSpark, x, y, z, 0.03f) : hg > 0.86f ? Vary(GlowViolet, x, y, z, 0.03f) : Vary((vr & 4) != 0 ? GlowMossA : GlowMossB, x, y, z, 0.03f);
                     }
-                    case Surf.Elder: return Vary(Hash(x, 15, z) > 0.85f ? Moss : Mathf.PerlinNoise(wx * 0.25f, wz * 0.25f) > 0.5f ? ElderA : ElderB, x, y, z, 0.03f);
+                    case Surf.Elder: return Vary(Hash(x, 15, z) > 0.85f ? Moss : (vr & 4) != 0 ? ElderA : ElderB, x, y, z, 0.03f);
                     case Surf.Meadow: return Vary(Hash(x, 16, z) > 0.9f ? WildYellow : GrassC, x, y, z);
                     case Surf.Sunflower:
                     {
                         // ряды подсолнухов: жёлтые шапки с тёмной серединкой, между рядами — листья
-                        if ((Row(wx, wz, 0.5f) & 1) == 1) return Vary(LavLeaf, x, y, z, 0.03f);
+                        if ((vr & 1) == 1) return Vary(LavLeaf, x, y, z, 0.03f);
                         return Hash(x, 17, z) > 0.7f ? Vary(SunCore, x, y, z, 0.03f) : Vary(SunPetal, x, y, z, 0.04f);
                     }
-                    case Surf.Plowed: return Vary(Row(wx, wz, 0.5f) % 3 == 0 ? SoilDark : Soil, x, y, z, 0.03f);
+                    case Surf.Plowed: return Vary(vr % 3 == 0 ? SoilDark : Soil, x, y, z, 0.03f);
                     case Surf.Pebble: return Vary(Pick(x, 18, z, RockC, Gravel, GravelB, Sand), x, y, z, 0.03f);
                     case Surf.Dirt: return Vary(Hash(x, 19, z) > 0.8f ? GravelB : DirtA, x, y, z, 0.03f);
                     case Surf.Heather: { float hh = Hash(x, 20, z); return Vary(hh < 0.45f ? HeatherA : hh < 0.7f ? HeatherB : hh < 0.85f ? GrassB : HeatherLeaf, x, y, z, 0.035f); }
                     default:
                     {
-                        float patch = Mathf.PerlinNoise(wx * 0.25f, wz * 0.25f);
-                        return Vary(patch > 0.62f ? GrassC : patch < 0.38f ? GrassB : GrassA, x, y, z);
+                        int patch = vr & 3;
+                        return Vary(patch == 2 ? GrassC : patch == 1 ? GrassB : GrassA, x, y, z);
                     }
                 }
             }
@@ -1051,13 +1111,13 @@ namespace FoxLife
         public static Color32 AoTint(Color32 c, float kk) => new Color32(
             (byte)(c.r * Mathf.Pow(kk, 1.2f)), (byte)(c.g * Mathf.Pow(kk, 1.04f)), (byte)(c.b * Mathf.Pow(kk, 0.82f)), c.a);
 
-        void Quad(Vector3 o, Vector3Int n, Vector3Int u, Vector3Int v, Color32 c, int[] ao)
+        void Quad(Vector3 o, Vector3Int n, Vector3Int u, Vector3Int v, Color32 c, int[] ao, bool upLit = false)
         {
             int i0 = mv.Count;
             for (int k = 0; k < 4; k++)
             {
                 mv.Add(o + ((Vector3)u * QDu[k] + (Vector3)v * QDv[k]) * (0.5f + Voxelizer.Inflate) * S);
-                mn.Add(n);
+                mn.Add(upLit ? Vector3.up : (Vector3)n);
                 mu.Add(Vector2.zero);
                 var tc = AoTint(c, AoK[ao[k]]);
                 tc.a = 255;
@@ -1123,7 +1183,7 @@ namespace FoxLife
                         // тень в углах — только у стенок выше одной ступеньки: иначе пологие склоны
                         // покрываются тёмными линиями, как горизонтали на карте
                         FaceAo(x, t + 1, z, 0);
-                        tex[li] = ColorAt(x, t - 1, z, t, s);
+                        tex[li] = ColorAt(x, t - 1, z, t, s, VariV(x, z));
                     }
                     tex[li].a = 255;
                     bool lit = aoBuf[0] == 3 && aoBuf[1] == 3 && aoBuf[2] == 3 && aoBuf[3] == 3;
@@ -1175,17 +1235,19 @@ namespace FoxLife
                         int nTop = WinTop(nx, nz);
                         if (nTop >= myTop) continue;
                         if (!sRead) { s = SurfV(x, z); sRead = true; }
+                        bool step = myTop - nTop == 1 && nTop >= wt;
                         for (int y = nTop; y < myTop; y++)
                         {
-                            Color32 c = y < wt ? Vary(Sand, x, y, z, 0.03f) : ColorAt(x, y, z, t, s);
-                            if (myTop - nTop == 1)
+                            Color32 c = y < wt ? Vary(Sand, x, y, z, 0.03f) : ColorAt(x, y, z, t, s, VariV(x, z));
+                            if (step)
                             {
+                                // боковинка ступеньки в один воксел на пологом склоне — цветом и светом как верх рядом
+                                // (нормаль вверх): иначе склон расчерчен линиями, тёмными в тени и светлыми на солнце
                                 aoBuf[0] = aoBuf[1] = aoBuf[2] = aoBuf[3] = 3;
-                                // боковинка ступеньки в тени: подсветим, чтобы пологий склон не расчерчивался тёмными линиями
-                                if (y >= wt) c = new Color32((byte)Mathf.Min(255, c.r * 1.3f), (byte)Mathf.Min(255, c.g * 1.3f), (byte)Mathf.Min(255, c.b * 1.3f), c.a);
+                                c = tex[(x - x0) + (z - z0) * Chunk];
                             }
                             else FaceAo(nx, y, nz, f);
-                            Quad(origin + (new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) + (Vector3)N[f] * 0.5f) * S, N[f], U[f], V[f], c, aoBuf);
+                            Quad(origin + (new Vector3(x + 0.5f, y + 0.5f, z + 0.5f) + (Vector3)N[f] * 0.5f) * S, N[f], U[f], V[f], c, aoBuf, step);
                         }
                     }
                 }
@@ -1287,6 +1349,19 @@ namespace FoxLife
 
         void Flowers()
         {
+            if (WorldFile.Loaded && WorldFile.Data.valleyFlowers.Count > 0)
+            {
+                // цветы долины — из карты мира (на участках, переделанных в редакторе города, — только вне участков)
+                foreach (var f in WorldFile.Data.valleyFlowers)
+                    if (!Town.LiveAt(f.x, f.z) || Town.LotIdAt(f.x, f.z) < 0 && !Town.OnLotPath(f.x, f.z)) AddFlowers(new Vector3(f.x, 0, f.z), f.seed);
+                return;
+            }
+            GenValleyFlowers((x, z, seed) => AddFlowers(new Vector3(x, 0, z), seed));
+        }
+
+        /// <summary>Генератор цветов долины — только для запекания карты и запуска без карты.</summary>
+        public static void GenValleyFlowers(System.Action<float, float, int> put)
+        {
             int placed = 0;
             for (int i = 0; i < 3000 && placed < 450; i++)
             {
@@ -1295,7 +1370,7 @@ namespace FoxLife
                 if (Town.OnLotPath(wx, wz) || Town.StreetKind(wx, wz) != 0 || (lot >= 0 && lot != 4) || Town.IsCreek(wx, wz) || Town.CreekDist(wx, wz) < 2f) continue;
                 if (Height(wx, wz) < -0.2f) continue;
                 placed++;
-                AddFlowers(new Vector3(wx, 0, wz), i);
+                put(wx, wz, i);
             }
         }
 
