@@ -116,12 +116,12 @@ namespace FoxLife
                 }
                 return max;
             }
-            void Ribbon(IList<Vector2> p, System.Func<int, float> surf, System.Func<int, float> half)
+            void Ribbon(IList<Vector2> p, System.Func<int, float> surf, System.Func<int, float> half, int start = 0)
             {
                 int n = p.Count;
-                if (n < 2) return;
+                if (n - start < 2) return;
                 var vl = new int[n];
-                for (int i = 0; i < n; i++)
+                for (int i = start; i < n; i++)
                 {
                     float y = surf(i);
                     var tan = (p[Mathf.Min(n - 1, i + 1)] - p[Mathf.Max(0, i - 1)]).normalized;
@@ -135,7 +135,7 @@ namespace FoxLife
                     v.Add(new Vector3(p[i].x - side.x * r, y, p[i].y - side.y * r)); c.Add(col);
                     v.Add(new Vector3(p[i].x + side.x * l, y, p[i].y + side.y * l)); c.Add(col);
                 }
-                for (int i = 0; i + 1 < n; i++)
+                for (int i = start; i + 1 < n; i++)
                 {
                     if (surf(i) < WaterY + 0.08f && surf(i + 1) < WaterY + 0.08f) continue; // у моря — вокселная вода
                     int a = vl[i], b = vl[i + 1];
@@ -148,7 +148,10 @@ namespace FoxLife
                 var acc = new float[w.p.Length];
                 for (int i = 1; i < acc.Length; i++) acc[i] = acc[i - 1] + (w.p[i] - w.p[i - 1]).magnitude;
                 var ww = w;
-                Ribbon(w.p, i => ww.surf[i] - 0.05f, i => ww.HalfAt(acc[i]));
+                // у родника вода — в его каменной чаше (постройка): лента начинается за её краем, а не поверх камней
+                int st = 0;
+                if (w.spring) while (st + 2 < acc.Length && acc[st] < 3.6f) st++;
+                Ribbon(w.p, i => ww.surf[i] - 0.05f, i => ww.HalfAt(acc[i]), st);
             }
             // ручей долины в горах — тоже лентой (в низине он вокселной водой)
             var cp = new List<Vector2>(); var cs = new List<float>();

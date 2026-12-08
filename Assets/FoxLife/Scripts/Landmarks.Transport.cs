@@ -14,11 +14,15 @@ namespace FoxLife
         /// <summary>Фуникулёры и мостики, поставленные планом (для журнала и проверок).</summary>
         public static readonly List<string> TransportLog = new List<string>();
 
+        /// <summary>Пути фуникулёров (от нижней станции до верхней) — растения под ними не ставим.</summary>
+        public static readonly List<(Vector2 a, Vector2 b)> FunicularSegs = new List<(Vector2, Vector2)>();
+
         // ================= план =================
 
         /// <summary>Достопримечательность на круче без тропинки — фуникулёр от ближайшей дороги.</summary>
         static void PlanFuniculars()
         {
+            FunicularSegs.Clear();
             int seed = 9100;
             foreach (var kv in new List<KeyValuePair<string, Vector2>>(Spots))
             {
@@ -27,27 +31,50 @@ namespace FoxLife
                 if (WorldGraph.PathDist(p.x, p.y) < 12f) continue;
                 float sr = 4f;
                 foreach (var st in sites) if ((st.p - p).sqrMagnitude < 1f) sr = Mathf.Max(sr, st.r);
-                // ближайшая точка дороги
-                Vector2 best = p; float bd = float.MaxValue;
+                // нижняя станция — у обочины дороги; из всех точек дорог в 160 м — та, откуда путь короче всего
+                // и свободен: не сквозь постройки (горячий источник, дом), не над водой, подъём не круче ~50°
+                Vector2 b = p, t = p; float bestScore = float.MaxValue; string why = "нет дороги ближе 160 м";
+                // фуникулёр — только к месту на круче: если к нему можно подняться пешком (с какой-то дороги рядом
+                // подъём пологий), хватит тропинки
+                bool walk = false;
                 foreach (var r in Island.Roads)
-                    for (int i = 0; i + 1 < r.Length; i++)
+                    for (int i = 0; i < r.Length && !walk; i += 2)
                     {
-                        var a = r[i]; var ab = r[i + 1] - a;
-                        float k = Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(1e-4f, ab.sqrMagnitude));
-                        var q = a + ab * k; float d = (q - p).magnitude;
-                        if (d < bd) { bd = d; best = q; }
+                        float d = (r[i] - p).magnitude;
+                        if (d < 220f && Mathf.Abs(G(p) - G(r[i])) < Mathf.Max(4f, d * 0.12f)) walk = true;
                     }
-                if (bd > 160f || bd < sr + 8f) { TransportLog.Add($"фуникулёр к «{kv.Key}»: дорога в {bd:0} м — не ставим"); continue; }
-                var dir = (p - best) / bd;
-                var b = best; for (int s = 0; s < 20 && Island.RoadDist(b.x, b.y) < 3.6f; s++) b += dir * 0.5f; // нижняя станция — у обочины
-                var t = p - dir * (sr + 2.5f);
-                if ((t - b).magnitude < 8f) continue;
-                if (G(t) - G(b) < 5f) { TransportLog.Add($"фуникулёр к «{kv.Key}»: перепад {G(t) - G(b):0.0} м — хватит тропинки"); continue; }
-                bool wet = false;
-                for (float u = 0; u <= 1f; u += 0.02f) { var q = Vector2.Lerp(b, t, u); if (WorldPlan.Wet(q.x, q.y, 0.5f)) wet = true; }
-                if (wet) { TransportLog.Add($"фуникулёр к «{kv.Key}»: под путём вода — не ставим"); continue; }
+                if (walk) { TransportLog.Add($"фуникулёр к «{kv.Key}»: не нужен — дойти пешком"); continue; }
+                foreach (var r in Island.Roads)
+                    for (int i = 0; i < r.Length; i += 2)
+                    {
+                        var q = r[i]; float d = (q - p).magnitude;
+                        if (d > 160f || d < sr + 12f) continue;
+                        var dir = (p - q) / d;
+                        // нижняя станция целиком у обочины (её платформа — за спиной, задним краем у самой дороги), верхняя — перед
+                        // постройкой, домик подъёмника в неё не заходит
+                        var bb = q; for (int s2 = 0; s2 < 40 && Island.RoadDist(bb.x, bb.y) < 6.6f; s2++) bb += dir * 0.5f;
+                        var tt = p - dir * (sr + 6.5f);
+                        float len = (tt - bb).magnitude, rise = G(tt) - G(bb);
+                        if (len < 12f || rise < 10f || rise / len > 1.2f) { why = "перепад мал или слишком круто"; continue; }
+                        bool clear = true;
+                        for (float u = 0.02f; u <= 0.98f && clear; u += 2f / len)
+                        {
+                            var w = Vector2.Lerp(bb, tt, u);
+                            if (WorldPlan.Wet(w.x, w.y, 0.5f)) { clear = false; why = "под путём вода"; }
+                            else if ((w - p).magnitude > sr + 1f && OverlapsSites(w, 1.6f)) { clear = false; why = "на пути постройки"; }
+                        }
+                        // станции: под ними не вода и не чужие постройки
+                        var sd2 = new Vector2(dir.y, -dir.x);
+                        foreach (var w in new[] { tt + dir * 2.5f, tt + dir * 2.5f + sd2 * 2.5f, tt + dir * 2.5f - sd2 * 2.5f, bb - dir * 2.5f })
+                            if (clear && (WorldPlan.Wet(w.x, w.y, 0.5f) || ((w - p).magnitude > sr + 0.5f && OverlapsSites(w, 1.2f)))) { clear = false; why = "станции негде встать"; }
+                        if (!clear) continue;
+                        float score = len + Mathf.Abs(rise / len - 0.6f) * 20f;
+                        if (score < bestScore) { bestScore = score; b = bb; t = tt; }
+                    }
+                if (bestScore == float.MaxValue) { TransportLog.Add($"фуникулёр к «{kv.Key}»: не ставим — {why}"); continue; }
                 int sd = seed++; var b0 = b; var t0 = t;
                 AddWay("Funicular", (b + t) * 0.5f, 0f, l => l.Funicular(b0, t0, sd));
+                FunicularSegs.Add((b - (t - b).normalized * 5f, t + (t - b).normalized * 5.5f)); // со станциями
                 Spots["фуникулёр «" + kv.Key + "»"] = b;
                 WorldGraph.AddNode(WorldGraph.NodeKind.Landmark, "Фуникулёр: " + kv.Key, b);
                 TransportLog.Add($"фуникулёр к «{kv.Key}»: {(t - b).magnitude:0} м, подъём {G(t) - G(b):0.0} м, от {b.x:0},{b.y:0}");
@@ -238,14 +265,24 @@ namespace FoxLife
                 float f = Mathf.Clamp(z / L, 0f, 1f) * (pts.Length - 1); int i = Mathf.Min(pts.Length - 2, (int)f);
                 return Mathf.Lerp(pts[i].y, pts[i + 1].y, f - i) - o.y;
             }
+            // площадка станции: каждый столбик до своей земли (на склоне не висит и не тонет)
+            void Plinth(float x0, float x1, float z0, float z1, float top)
+            {
+                for (float x = x0; x < x1 - 0.01f; x += 0.25f)
+                    for (float z = z0; z < z1 - 0.01f; z += 0.25f)
+                        v.Box(V(x, Mathf.Min(GL(x + 0.125f, z + 0.125f), top) - 0.75f, z), V(x + 0.25f, top, z + 0.25f),
+                            Mathf.Repeat(x + z, 1f) < 0.5f ? Stone : StoneWarm);
+            }
             var steel = H("#6F7782"); var steelL = H("#8E97A3"); var roofC = H("#B65A45"); var roofD = H("#9C4A39");
             // путь
             for (float z = 0f; z <= L; z += 0.25f)
             {
-                float y = Rail(z);
-                v.Box(V(-0.75f, y - 0.25f, z), V(-0.5f, y, z + 0.25f), steelL);
-                v.Box(V(0.5f, y - 0.25f, z), V(0.75f, y, z + 0.25f), steelL);
-                if (Mathf.Repeat(z, 0.75f) < 0.25f) v.Box(V(-1f, y - 0.5f, z), V(1f, y - 0.25f, z + 0.25f), WoodDark);
+                // на крутом подъёме соседние кусочки рельса — на разной высоте: каждый тянется до соседа (без щелей)
+                float y = Rail(z), yn = Rail(z + 0.25f), y0 = Mathf.Min(y, yn), y1 = Mathf.Max(y, yn);
+                v.Box(V(-0.75f, y0 - 0.25f, z), V(-0.5f, y1, z + 0.25f), steelL);
+                v.Box(V(0.5f, y0 - 0.25f, z), V(0.75f, y1, z + 0.25f), steelL);
+                v.Box(V(-0.5f, y0 - 0.5f, z), V(0.5f, y1 - 0.375f, z + 0.25f), StoneDark); // балластная подушка
+                if (Mathf.Repeat(z, 0.75f) < 0.25f) v.Box(V(-1f, y0 - 0.5f, z), V(1f, y1 - 0.25f, z + 0.25f), WoodDark);
                 if (Mathf.Repeat(z, 3f) < 0.25f) v.Box(V(-0.125f, y - 0.25f, z), V(0.125f, y, z + 0.25f), steel); // ролики троса
                 // эстакада: где путь высоко над землёй — опоры с раскосами
                 if (Mathf.Repeat(z, 2f) < 0.25f)
@@ -265,7 +302,7 @@ namespace FoxLife
             // нижняя станция: платформа с навесом у дороги
             {
                 float y = Rail(0f) - 0.25f;
-                v.Box(V(-2.5f, Mathf.Min(GL(0, -2f), y) - 1f, -4.5f), V(2.5f, y, 0.25f), q => Mathf.Repeat(q.x + q.z, 1f) < 0.5f ? Stone : StoneWarm);
+                Plinth(-2.5f, 2.5f, -4.5f, 0.25f, y);
                 foreach (var (x, z) in new[] { (-2.25f, -4.25f), (2f, -4.25f), (-2.25f, 0f), (2f, 0f) })
                     v.Box(V(x, y, z), V(x + 0.25f, y + 2.75f, z + 0.25f), Wood);
                 v.Box(V(-2.5f, y + 2.75f, -4.5f), V(2.5f, y + 3f, 0.25f), Timber);
@@ -278,7 +315,7 @@ namespace FoxLife
             // верхняя станция: платформа, домик подъёмника, колесо троса
             {
                 float y = Rail(L) - 0.25f;
-                v.Box(V(-2.5f, Mathf.Min(GL(0, L + 2f), y) - 1f, L - 0.25f), V(2.5f, y, L + 5f), q => Mathf.Repeat(q.x + q.z, 1f) < 0.5f ? Stone : StoneWarm);
+                Plinth(-2.5f, 2.5f, L - 0.25f, L + 5f, y);
                 v.Box(V(-2.25f, y, L + 2f), V(2.25f, y + 3f, L + 5f), q =>
                     q.y > y + 1.3f && q.y < y + 2.3f && Mathf.Abs(q.x) < 0.9f && q.z < L + 2.3f ? WarmWin : (Mathf.Repeat(q.y, 0.5f) < 0.25f ? Stone : StoneDark));
                 // двускатная крыша над домиком (конёк поперёк пути)
@@ -295,31 +332,51 @@ namespace FoxLife
             }
             Mesh(v, "Фуникулёр", o, yaw);
             // вагончик
-            var car = FunicularCarModel(seed);
-            if (car != null) { var m = car.AddComponent<FunicularCar>(); m.pts = pts; m.phase = Hs(seed, 5, 5); }
+            float grade = (pts[pts.Length - 1].y - pts[0].y) / Mathf.Max(1f, L);
+            var car = FunicularCarModel(seed, grade);
+            if (car != null) { var m = car.AddComponent<FunicularCar>(); m.pts = pts; m.phase = Hs(seed, 5, 5); m.grade = grade; }
         }
 
-        GameObject FunicularCarModel(int seed)
+        /// <summary>
+        /// Вагончик фуникулёра — как настоящий: рама идёт вдоль рельсов (наклонно), а над ней три отсека уступами,
+        /// у каждого ровный пол и своя крыша. Строится под средний уклон пути (grade, подъём на метр к +Z), начало
+        /// координат — на рельсах посередине вагончика.
+        /// </summary>
+        GameObject FunicularCarModel(int seed, float grade)
         {
             var body = Pick(new[] { H("#D9534F"), H("#E2A33E"), H("#4F8F8A"), H("#5A7FA3") }, seed, 3);
-            var v = new Vox(V(-1.25f, 0f, -1.75f), V(1.25f, 3f, 1.75f), 0.125f, seed);
-            v.Box(V(-0.75f, 0f, -1.25f), V(0.75f, 0.375f, 1.25f), H("#4A4F57")); // тележка
-            v.Box(V(-1f, 0.375f, -1.5f), V(1f, 2.25f, 1.5f), q =>
+            float g = Mathf.Clamp(grade, 0f, 1.3f);
+            var v = new Vox(V(-1.25f, -1.75f * g - 0.5f, -1.75f), V(1.25f, 1.75f * g + 3.25f, 1.75f), 0.125f, seed);
+            var chassis = H("#4A4F57");
+            // рама и колёса — вдоль рельсов
+            v.Shape(V(-0.75f, -1.75f * g - 0.25f, -1.625f), V(0.75f, 1.75f * g + 0.5f, 1.625f), q => q.y >= q.z * g && q.y < q.z * g + 0.375f, q => chassis);
+            foreach (float wz in new[] { -1.2f, 1.2f })
+                foreach (float wx in new[] { -0.75f, 0.625f })
+                    v.Box(V(wx, wz * g - 0.0625f, wz - 0.1875f), V(wx + 0.125f, wz * g + 0.3125f, wz + 0.1875f), StoneDark);
+            // три отсека уступами: пол каждого — над рамой у его верхнего края
+            for (int c = 0; c < 3; c++)
             {
-                bool win = q.y > 1.1f && q.y < 1.9f && (Mathf.Abs(q.x) > 0.875f ? Mathf.Repeat(q.z + 1.5f, 0.75f) > 0.125f : Mathf.Abs(q.x) < 0.7f);
-                return win ? Glass : (q.y < 0.75f || q.y > 2f ? Cream : body);
-            });
-            v.Erase(V(-0.85f, 0.5f, -1.4f), V(0.85f, 2.1f, 1.4f)); // пусто внутри — сквозь стёкла видно
-            v.Box(V(-0.75f, 0.375f, -1.375f), V(0.75f, 0.5f, 1.375f), WoodLight); // пол
-            v.Box(V(-1.125f, 2.25f, -1.625f), V(1.125f, 2.5f, 1.625f), H("#FBF6EE"));
-            v.Box(V(-0.25f, 2.5f, -0.25f), V(0.25f, 2.75f, 0.25f), Lamp);
+                float z0 = -1.5f + c, z1 = z0 + 1f, f = z1 * g + 0.375f;
+                float zi0 = z0 + (c == 0 ? 0.125f : 0f), zi1 = z1 - (c == 2 ? 0.125f : 0f);
+                // стенки до рамы (под полом — юбка цвета кузова)
+                v.Shape(V(-1f, z0 * g + 0.25f, z0), V(1f, f + 1.75f, z1), q => q.y >= q.z * g + 0.25f, q =>
+                {
+                    bool win = q.y > f + 0.6f && q.y < f + 1.45f && (Mathf.Abs(q.x) > 0.875f ? Mathf.Repeat(q.z - z0, 1f) > 0.125f && Mathf.Repeat(q.z - z0, 1f) < 0.875f : Mathf.Abs(q.x) < 0.7f);
+                    return win ? Glass : (q.y < f + 0.25f || q.y > f + 1.6f ? Cream : body);
+                });
+                v.Erase(V(-0.85f, f + 0.125f, zi0), V(0.85f, f + 1.625f, zi1)); // пусто внутри — сквозь стёкла видно
+                v.Box(V(-0.85f, f, zi0), V(0.85f, f + 0.125f, zi1), WoodLight);  // ровный пол
+                v.Box(V(-1.125f, f + 1.75f, z0 - 0.125f), V(1.125f, f + 1.95f, z1 + (c == 2 ? 0.125f : 0f)), H("#FBF6EE")); // крыша отсека
+            }
+            float fm = 0.5f * g + 0.375f;
+            v.Box(V(-0.25f, fm + 1.95f, -0.25f), V(0.25f, fm + 2.2f, 0.25f), Lamp);
             return Mesh(v, "Вагончик фуникулёра", Vector3.zero, 0f);
         }
 
         /// <summary>Вагончик фуникулёра: вверх и вниз по рельсам, у станций стоит.</summary>
         public class FunicularCar : MonoBehaviour
         {
-            public Vector3[] pts; public float phase;
+            public Vector3[] pts; public float phase, grade;
             const float Speed = 2.2f, Dwell = 9f;
             float len; float[] acc;
             void Start()
@@ -345,9 +402,13 @@ namespace FoxLife
                 else if (t < Dwell + run) { float u = (t - Dwell) / run; s = len * u * u * (3f - 2f * u); }
                 else if (t < 2f * Dwell + run) s = len;
                 else { float u = (t - 2f * Dwell - run) / run; s = len * (1f - u * u * (3f - 2f * u)); }
-                var p = At(Mathf.Clamp(s, 0.01f, len - 0.01f), out var tan);
+                // у станций вагончик стоит целиком за краем платформы (не врезается в неё)
+                var p = At(Mathf.Lerp(2.1f, len - 2.4f, s / len), out var tan);
                 transform.position = p;
-                transform.rotation = Quaternion.LookRotation(tan, Vector3.up);
+                // вагончик построен под средний уклон: наклоняем только на разницу — полы отсеков остаются ровными
+                var flat = new Vector3(tan.x, 0f, tan.z);
+                float pitch = Mathf.Atan2(tan.y, Mathf.Max(1e-4f, flat.magnitude)) - Mathf.Atan(grade);
+                transform.rotation = Quaternion.LookRotation(flat.sqrMagnitude > 1e-8f ? flat : Vector3.forward, Vector3.up) * Quaternion.Euler(-pitch * Mathf.Rad2Deg, 0f, 0f);
             }
         }
     }

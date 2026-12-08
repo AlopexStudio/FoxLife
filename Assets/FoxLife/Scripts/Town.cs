@@ -176,6 +176,12 @@ namespace FoxLife
             public float[] prof;     // высота дороги через каждый метр
             public Line(float half, bool foot, params Vector2[] pts)
             {
+                // редкие опорные точки — плавной кривой (Катмулл — Ром) через них, а не ломаной с углами
+                if (pts.Length >= 3)
+                {
+                    float total = 0; for (int i = 1; i < pts.Length; i++) total += (pts[i] - pts[i - 1]).magnitude;
+                    if (total / (pts.Length - 1) > 3.5f) pts = Spline(pts, 2f);
+                }
                 p = pts; this.half = half; footpath = foot;
                 float x0 = float.MaxValue, z0 = float.MaxValue, x1 = float.MinValue, z1 = float.MinValue;
                 foreach (var q in pts) { x0 = Mathf.Min(x0, q.x); z0 = Mathf.Min(z0, q.y); x1 = Mathf.Max(x1, q.x); z1 = Mathf.Max(z1, q.y); }
@@ -185,6 +191,22 @@ namespace FoxLife
             }
 
             public float Length => cum[cum.Length - 1];
+
+            static Vector2[] Spline(Vector2[] c, float step)
+            {
+                var res = new List<Vector2> { c[0] };
+                for (int i = 0; i + 1 < c.Length; i++)
+                {
+                    Vector2 p0 = c[Mathf.Max(0, i - 1)], p1 = c[i], p2 = c[i + 1], p3 = c[Mathf.Min(c.Length - 1, i + 2)];
+                    int n = Mathf.Max(1, Mathf.CeilToInt((p2 - p1).magnitude / step));
+                    for (int k = 1; k <= n; k++)
+                    {
+                        float t = k / (float)n, t2 = t * t, t3 = t2 * t;
+                        res.Add(0.5f * (2f * p1 + (p2 - p0) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 + (3f * p1 - p0 - 3f * p2 + p3) * t3));
+                    }
+                }
+                return res.ToArray();
+            }
 
             /// <summary>Расстояние до осевой линии; t — где на линии (метры от начала), dir — направление.</summary>
             public float Nearest(float x, float z, out float t, out Vector2 dir)
@@ -247,8 +269,45 @@ namespace FoxLife
 
         // Лисий ручей: сбегает с холмов севернее долины (Island.Streams[3]), через пруд в парке, дальше на юго-запад —
         // за край долины, через Золотые поля к морю (Island.Streams[4])
-        public static readonly Line Creek = new Line(1.25f, false, P(-104, 100), P(-99, 80), P(-94, 66), P(-80, 52), P(-66, 38), P(-54, 26), P(-43, 16), P(-37, 8), P(-34, 0), P(-33, -6), P(-32, -14), P(-31, -21), P(-30, -27),
-            P(-30.5f, -33), P(-32, -40), P(-35, -50), P(-40, -62), P(-46, -74), P(-52, -86), P(-58, -98));
+        // ось ложбины ручья; само русло петляет вокруг неё излучинами (MakeCreek)
+        static readonly Vector2[] CreekAxis = { P(-104, 100), P(-99, 80), P(-94, 66), P(-80, 52), P(-66, 38), P(-54, 26), P(-43, 16), P(-37, 8), P(-34, 0), P(-33, -6), P(-32, -14), P(-31, -21), P(-30, -27),
+            P(-30.5f, -33), P(-32, -40), P(-35, -50), P(-40, -62), P(-46, -74), P(-52, -86), P(-58, -98) };
+        static Line creek;
+        public static Line Creek => creek ?? (creek = MakeCreek());
+
+        /// <summary>
+        /// Ручей долины: из карты мира, а для черновика карты — излучинами вокруг оси ложбины. С холмов (север) —
+        /// неровно и почти прямо, по дну долины — петлями; мимо участков и улиц не петляет (под мостом — прямо),
+        /// через пруд в парке — по оси.
+        /// </summary>
+        static Line MakeCreek()
+        {
+            if (WorldFile.Loaded && WorldFile.Data.creek != null && WorldFile.Data.creek.p != null && WorldFile.Data.creek.p.Length >= 8)
+            {
+                var fp = WorldFile.Data.creek.p; var pts = new Vector2[fp.Length / 2];
+                for (int i = 0; i < pts.Length; i++) pts[i] = new Vector2(fp[i * 2], fp[i * 2 + 1]);
+                return new Line(1.25f, false, pts);
+            }
+            var ax = new Island.Axis(CreekAxis, 1.5f);
+            bool Free(Vector2 q)
+            {
+                foreach (var l in DefaultLots)
+                {
+                    var r = l.rect;
+                    if (q.x > r.xMin - 3f && q.x < r.xMax + 3f && q.y > r.yMin - 3f && q.y < r.yMax + 3f) return false;
+                }
+                foreach (var st in Streets) if (st.Dist(q.x, q.y) < st.half + (st.footpath ? 1.8f : 3.2f)) return false;
+                return (q - PondCenter).magnitude > PondR + 1f || (q - PondCenter).magnitude < 1f;
+            }
+            var mp = Island.Meander(ax, 2f, 4242, u => 26f + 6f * Mathf.PerlinNoise(u * 0.02f, 3f),
+                u =>
+                {
+                    var q = ax.At(u);
+                    float hill = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(20f, 50f, q.y)); // с холмов — круче
+                    return Mathf.Lerp(0.95f, 0.4f, hill) * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(6f, 16f, (q - PondCenter).magnitude));
+                }, null, Free);
+            return new Line(1.25f, false, mp);
+        }
         public static readonly Vector2 PondCenter = new Vector2(-30f, -30f);
         public static float PondDist(float x, float z) => new Vector2(x - PondCenter.x, (z - PondCenter.y) * 1.2f).magnitude;
         public const float PondR = 4f;
@@ -747,7 +806,7 @@ namespace FoxLife
                 switch (k)
                 {
                     case 0: Props.Mushrooms(root, At(x, z), seed); break;
-                    case 1: Props.Log(root, At(x, z), arg); break;
+                    case 1: Props.Log(root, Low(x, z, 1.1f) - Vector3.up * 0.05f, arg); break; // бревно 2,2 м: на склоне — по нижнему краю, не висит
                     case 2: Props.Rock(root, Low(x, z, 0.6f * arg) - Vector3.up * 0.15f, seed, arg); break;
                     default: Props.Bush(root, Low(x, z, 0.6f), seed); break;
                 }

@@ -43,9 +43,51 @@ namespace FoxLife
 
         // хребет Морозных пиков и русло реки
         static readonly Vector2[] Ridge = { M(0.34f, 0.15f), M(0.42f, 0.13f), M(0.50f, 0.10f), M(0.57f, 0.10f), M(0.64f, 0.13f), M(0.69f, 0.17f) };
-        // нижнее течение реки Мистмир: из озера через Хартбрук в гавань (на уровне моря); верховье — в Island.Water.cs
-        public static readonly Vector2[] River = { LakeC, M(0.52f, 0.37f), M(0.525f, 0.44f), M(0.515f, 0.51f),
+        // нижнее течение реки Мистмир: из озера через Хартбрук в гавань (на уровне моря); верховье — в Island.Water.cs.
+        // Здесь — только ось речной долины; само русло петляет вокруг неё излучинами (River, Island.Meander.cs)
+        static readonly Vector2[] RiverAxisPts = { LakeC, M(0.52f, 0.37f), M(0.525f, 0.44f), M(0.515f, 0.51f),
             M(0.525f, 0.58f), M(0.55f, 0.66f), M(0.565f, 0.72f), M(0.575f, 0.79f) };
+        public const string LowerRiverName = "Река Мистмир (нижнее течение)";
+        static Vector2[] riverPts; static SegGrid riverGrid;
+
+        /// <summary>Русло нижней реки (точки через 2 м): из карты мира или излучинами вокруг оси долины.</summary>
+        public static Vector2[] River { get { EnsureRiver(); return riverPts; } }
+
+        static void EnsureRiver()
+        {
+            if (riverPts != null) return;
+            Vector2[] pts = null;
+            if (WorldFile.Loaded && WorldFile.Data.rivers != null)
+                foreach (var r in WorldFile.Data.rivers)
+                    if (r.name == LowerRiverName && r.p != null && r.p.Length >= 8)
+                    {
+                        pts = new Vector2[r.p.Length / 2];
+                        for (int i = 0; i < pts.Length; i++) pts[i] = new Vector2(r.p[i * 2], r.p[i * 2 + 1]);
+                    }
+            if (pts == null)
+            {
+                // равнина у озера — широкие петли, сквозь столицу — спокойные изгибы (набережные), к гавани — шире
+                var ax = new Axis(RiverAxisPts);
+                var lakeOut = RiverAxisPts[1]; var mouth = RiverAxisPts[RiverAxisPts.Length - 1];
+                pts = Meander(ax, 2f, 7171,
+                    u => Mathf.Clamp(RiverHalf(ax.At(u).y) * 2f * 11f, 60f, 140f),
+                    u =>
+                    {
+                        var q = ax.At(u);
+                        float town = 1f - Smooth(70f, 130f, (q - CapitalC).magnitude);
+                        return Mathf.Lerp(0.95f, 0.5f, town) * Smooth(0f, 30f, (q - lakeOut).magnitude);
+                    },
+                    null,
+                    q => CoastDist(q.x, q.y) > 8f || (q - mouth).magnitude < 70f);
+            }
+            riverPts = pts;
+            var coarse = new List<Vector2>();
+            for (int i = 0; i < pts.Length; i += 2) coarse.Add(pts[i]);
+            if ((coarse[coarse.Count - 1] - pts[pts.Length - 1]).sqrMagnitude > 0.01f) coarse.Add(pts[pts.Length - 1]);
+            var g = new SegGrid(172f);
+            g.AddLine(coarse, null, 0);
+            riverGrid = g;
+        }
         // островки на озере (x, z, радиус)
         public static readonly Vector3[] Islets = { new Vector3(LakeC.x - 26f, LakeC.y + 8f, 10f), new Vector3(LakeC.x + 35f, LakeC.y - 12f, 15f), new Vector3(LakeC.x - 61f, LakeC.y - 16f, 6.5f) };
 
@@ -153,22 +195,42 @@ namespace FoxLife
 
         // ================= вода: озеро, река, ручьи =================
 
+        /// <summary>
+        /// Озеро: 1 — берег, меньше — вода. Не эллипс: берег из нескольких гармоник (заливы и мысы разной величины),
+        /// поверх — бухты там, где впадают ручьи и вытекает река (вода размывает берег), и мелкая неровность.
+        /// </summary>
         public static float LakeDist(float x, float z)
         {
-            var w = Warp(x, z, 26f);
-            return new Vector2((w.x - LakeC.x) / LakeR.x, (w.y - LakeC.y) / LakeR.y).magnitude;
+            var w = Warp(x, z, 14f);
+            var v = new Vector2((w.x - LakeC.x) / LakeR.x, (w.y - LakeC.y) / LakeR.y);
+            float r = v.magnitude;
+            if (r > 2.2f) return r;
+            float a = Mathf.Atan2(v.y, v.x);
+            float shape = 1f + 0.085f * Mathf.Sin(2f * a + 0.7f) + 0.07f * Mathf.Sin(3f * a + 2.1f) + 0.055f * Mathf.Sin(5f * a + 4.4f)
+                + 0.035f * Mathf.Sin(7f * a + 1.3f) + 0.022f * Mathf.Sin(11f * a + 5.2f);
+            foreach (var b in LakeBays)
+            {
+                float da = Mathf.DeltaAngle(a * Mathf.Rad2Deg, b.x) / b.y;
+                shape += b.z * Mathf.Exp(-da * da);
+            }
+            return r / shape;
         }
+
+        // бухты озера (угол на эллипсе в градусах, ширина в градусах, глубина): у устьев трёх горных ручьёв,
+        // у истока нижней реки (юг) и тихий залив на западе
+        static readonly Vector3[] LakeBays = { new Vector3(80f, 9f, 0.15f), new Vector3(120f, 8f, 0.12f), new Vector3(50f, 9f, 0.11f),
+            new Vector3(-90f, 7f, 0.14f), new Vector3(197f, 14f, 0.13f), new Vector3(-150f, 11f, -0.07f) };
 
         static readonly Vector2 RiverBoxMin = M(0.38f, 0.02f), RiverBoxMax = M(0.71f, 0.9f); // с запасом: долина реки широкая
 
-        /// <summary>Расстояние до оси реки (русло слегка петляет).</summary>
+        /// <summary>Расстояние до оси русла нижней реки (с излучинами).</summary>
         public static float RiverDist(float x, float z)
         {
             if (x < RiverBoxMin.x || x > RiverBoxMax.x) return float.MaxValue;
-            return LineDist(River, RiverP(x, z));
+            EnsureRiver();
+            float d = riverGrid.Nearest(x, z);
+            return d >= 999f ? float.MaxValue : d;
         }
-
-        static Vector2 RiverP(float x, float z) => new Vector2(x + (Mathf.PerlinNoise(x * 0.018f, z * 0.018f) - 0.5f) * 24f, z);
 
         /// <summary>Дно нижней реки — под водой.</summary>
         public static float RiverBed(float x, float z) => -1f;
@@ -216,8 +278,12 @@ namespace FoxLife
         // ================= поля: лоскутное одеяло =================
 
         /// <summary>Поле в точке: номер (по нему культура) и расстояние до межи. Ячейки Вороного в искривлённых координатах.</summary>
-        public static int FieldCell(float x, float z, out float border)
+        public static int FieldCell(float x, float z, out float border) => FieldCell(x, z, out border, out _);
+
+        /// <summary>То же и середина поля (примерно, в мировых координатах).</summary>
+        public static int FieldCell(float x, float z, out float border, out Vector2 site)
         {
+            site = default;
             var w = Warp(x, z, 22f);
             const float cell = 22f;
             int cx = Mathf.FloorToInt(w.x / cell), cz = Mathf.FloorToInt(w.y / cell);
@@ -228,19 +294,75 @@ namespace FoxLife
                     int gx = cx + i, gz = cz + k;
                     var c = new Vector2((gx + 0.15f + VoxelTerrain.Hash(gx, 3, gz) * 0.7f) * cell, (gz + 0.15f + VoxelTerrain.Hash(gx, 4, gz) * 0.7f) * cell);
                     float d = (w - c).magnitude;
-                    if (d < d1) { d2 = d1; d1 = d; id = gx * 7919 + gz; } else if (d < d2) d2 = d;
+                    if (d < d1) { d2 = d1; d1 = d; id = gx * 7919 + gz; site = c; } else if (d < d2) d2 = d;
                 }
             border = (d2 - d1) * 0.5f;
             return id;
         }
 
+        static readonly Dictionary<int, Vector3> fieldInfo = new Dictionary<int, Vector3>();
+
+        /// <summary>
+        /// Поле целиком: средний уклон (м/м) и направление склона (x, z — вниз по склону, нормировано). Решение
+        /// «пашня или луг» и направление борозд — для всего поля сразу, а не по столбикам: иначе на холме поле
+        /// рвалось клочьями там, где уклон чуть больше порога.
+        /// </summary>
+        public static Vector3 FieldInfo(int id, Vector2 site)
+        {
+            lock (fieldInfo) if (fieldInfo.TryGetValue(id, out var fi)) return fi;
+            float sum = 0, gxs = 0, gzs = 0; int n = 0;
+            for (float dx = -24f; dx <= 24f; dx += 4f)
+                for (float dz = -24f; dz <= 24f; dz += 4f)
+                {
+                    float x = site.x + dx, z = site.y + dz;
+                    if (FieldCell(x, z, out _) != id) continue;
+                    float gx = (BaseHeight(x + 2f, z) - BaseHeight(x - 2f, z)) / 4f, gz = (BaseHeight(x, z + 2f) - BaseHeight(x, z - 2f)) / 4f;
+                    sum += Mathf.Sqrt(gx * gx + gz * gz); gxs += gx; gzs += gz; n++;
+                }
+            var g = new Vector2(-gxs, -gzs);
+            var res = new Vector3(n > 0 ? sum / n : 1f, g.sqrMagnitude > 1e-6f ? g.normalized.x : 0f, g.sqrMagnitude > 1e-6f ? g.normalized.y : 0f);
+            lock (fieldInfo) fieldInfo[id] = res;
+            return res;
+        }
+
         // ================= море: островки и морские скалы =================
 
-        static readonly Vector3[] SeaIslets =
+        // морские островки (x, z, радиус): Чаячий остров (ЮЗ, скалистый, птичий базар и руины сторожевой башни),
+        // Сторожевой островок у мыса Маяка (огонёк для лодок у рифов), Рыбачий островок у Солнечного берега
+        public static readonly Vector3[] SeaIslets =
         {
             new Vector3(M(0.07f, 0.88f).x, M(0.07f, 0.88f).y, 22f), new Vector3(M(0.985f, 0.29f).x, M(0.985f, 0.29f).y, 17f),
             new Vector3(M(0.66f, 0.94f).x, M(0.66f, 0.94f).y, 14f),
         };
+        public static readonly string[] SeaIsletNames = { "Чаячий остров", "Сторожевой островок", "Рыбачий островок" };
+
+        /// <summary>
+        /// Неровный островок: 0 — середина, 1 — берег. Не круг: вытянут под своим углом, берег из гармоник
+        /// (бухточки и мысы) и мелкого шума — как настоящий кусок скалы в море.
+        /// </summary>
+        public static float IsletShape(float x, float z, Vector3 it, int seed)
+        {
+            var v = new Vector2(x - it.x, z - it.y);
+            float rot = VoxelTerrain.Hash(seed, 5, 1) * Mathf.PI, el = 1.25f + VoxelTerrain.Hash(seed, 6, 1) * 0.5f;
+            float c = Mathf.Cos(rot), s = Mathf.Sin(rot);
+            v = new Vector2((v.x * c + v.y * s) / Mathf.Sqrt(el), (-v.x * s + v.y * c) * Mathf.Sqrt(el));
+            float a = Mathf.Atan2(v.y, v.x);
+            float shape = 1f + 0.17f * Mathf.Sin(2f * a + seed * 1.7f) + 0.11f * Mathf.Sin(3f * a + seed * 2.9f)
+                + 0.07f * Mathf.Sin(5f * a + seed * 0.6f) + 0.04f * Mathf.Sin(8f * a + seed * 4.1f);
+            return v.magnitude / it.z / shape + (Mathf.PerlinNoise(x * 0.07f + seed * 13.1f, z * 0.07f) - 0.5f) * 0.22f;
+        }
+
+        /// <summary>Здесь морской островок (с прибрежной полосой).</summary>
+        public static int SeaIsletAt(float x, float z, float within = 1.1f)
+        {
+            for (int i = 0; i < SeaIslets.Length; i++)
+            {
+                var it = SeaIslets[i];
+                if (Mathf.Abs(x - it.x) > it.z * 2.6f || Mathf.Abs(z - it.y) > it.z * 2.6f) continue;
+                if (IsletShape(x, z, it, i + 1) < within) return i;
+            }
+            return -1;
+        }
         static readonly Vector3[] Stacks =
         {
             new Vector3(M(0.99f, 0.42f).x, M(0.99f, 0.42f).y, 7f), new Vector3(M(0.985f, 0.49f).x, M(0.985f, 0.49f).y, 5f),
@@ -304,6 +426,7 @@ namespace FoxLife
                 {
                     float reach = Mathf.Min(5f, 1.6f + Mathf.Abs(ly - h) * 2f);
                     float lw = WaterNear(x, z, out float lwh), kw = Smooth(lwh + 2f, lwh + 4f, lw); // русло не засыпаем — там мостик
+                    if (mode == 0) kw *= Smooth(2.2f, 4f, tr); // на переезде земля — по рельсам, тропинка подходит к ним
                     if (ld < reach && kw > 0f) h = Mathf.Lerp(h, Mathf.Lerp(ly, h, Smooth(0.9f, reach, ld)), kw);
                 }
             }
@@ -319,9 +442,9 @@ namespace FoxLife
             if (ld < 1.35f)
             {
                 float lake = Mathf.Lerp(-1.5f, Mathf.Max(h, 0.6f), Smooth(0.95f, 1.3f, ld));
-                foreach (var it in Islets)
+                for (int k = 0; k < Islets.Length; k++)
                 {
-                    float d = new Vector2(x - it.x, z - it.y).magnitude / it.z + (Mathf.PerlinNoise(x * 0.08f, z * 0.08f) - 0.5f) * 0.3f;
+                    float d = IsletShape(x, z, Islets[k], 11 + k);
                     if (d < 1.4f) lake = Mathf.Max(lake, Mathf.Lerp(2.2f, -1.5f, Smooth(0.5f, 1.25f, d)));
                 }
                 h = Mathf.Min(h, lake);
@@ -364,7 +487,7 @@ namespace FoxLife
             if (WorldFile.Loaded) return WorldFile.ZoneAt(x, z);
             if (ValleyWeight(x, z) > 0.5f) return Zone.Valley;
             float cd = CoastDist(x, z);
-            if (cd < 0) return Zone.Sea;
+            if (cd < 0) return SeaIsletAt(x, z) >= 0 ? Zone.Cape : Zone.Sea; // островки — скалы и обветренная трава, как на мысу
             if (LakeDist(x, z) < 1.25f) return Zone.Lake;
             var zn = MapZone(x, z);
             if (zn == Zone.Lake || zn == Zone.Sea) zn = Zone.Birchwood; // берега озера — светлый лес

@@ -133,6 +133,13 @@ namespace FoxLife
                 if ((p - s.c).magnitude < s.r * 1.15f) { motto = Cultures[(int)SettlementCulture[i]].motto; return s.name; }
             }
             if (Island.ValleyWeight(p.x, p.y) > 0.6f) { motto = Cultures[(int)Culture.Valley].motto; return "Лисья Долина"; }
+            // острова в море — свои имена (по виду земли они «мыс», но к мысу Маяка отношения не имеют)
+            int si = Island.SeaIsletAt(p.x, p.y, 1.3f);
+            if (si >= 0 && si < Island.SeaIsletNames.Length)
+            {
+                motto = si == 0 ? "Птичий базар и солёный ветер" : si == 1 ? "Отсюда первыми видны паруса" : "Сюда рыбаки уходят до рассвета";
+                return Island.SeaIsletNames[si];
+            }
             var z = Island.ZoneAt(p.x, p.y);
             motto = ZoneMotto(z);
             return Island.ZoneNames.TryGetValue(z, out var n) ? n : "";

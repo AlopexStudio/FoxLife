@@ -134,7 +134,7 @@ namespace FoxLife
                         float x = x0 + gx, z = z0 + gz;
                         river[i] = Island.RiverDist(x, z);
                         riverHalf[i] = Island.RiverHalf(z);
-                        snow[i] = Island.SnowLine + (Mathf.PerlinNoise(x * 0.05f, z * 0.05f) - 0.5f) * 5f;
+                        snow[i] = SnowLineAt(x, z);
                         if (roads)
                         {
                             road[i] = Island.RoadDist(x, z);
@@ -147,6 +147,30 @@ namespace FoxLife
                         valley[i] = Island.ValleyWeight(x, z);
                     }
             }
+        }
+
+        /// <summary>
+        /// Линия снега: не одна высота по всему острову, а живая — волнами (±8 м), на северных склонах ниже, на южных
+        /// выше (солнце съедает снег).
+        /// </summary>
+        public static float SnowLineAt(float x, float z)
+        {
+            float n = (Island.Fbm(x, z, 3, 0.011f) - 0.5f) * 16f;
+            float dz = Island.BaseHeight(x, z + 3f) - Island.BaseHeight(x, z - 3f); // > 0 — склон поднимается к северу (смотрит на юг)
+            return Island.SnowLine + n + Mathf.Clamp(dz * 0.9f, -5f, 5f);
+        }
+
+        /// <summary>Сколько метров до края воды (река, ручей, озеро); далеко — много.</summary>
+        static float WaterEdge(float wx, float wz)
+        {
+            float e = RiverD(wx, wz) - RiverH(wx, wz);
+            float wn, wh;
+            if (nodes != null && nodes.roads) { wn = nodes.Get(nodes.water, wx, wz); wh = nodes.Get(nodes.waterH, wx, wz); }
+            else wn = Island.WaterNear(wx, wz, out wh);
+            e = Mathf.Min(e, wn - wh);
+            float ld = Island.LakeDist(wx, wz);
+            if (ld < 1.6f) e = Mathf.Min(e, (ld - 1f) * 70f);
+            return e;
         }
 
         static SurfNodes nodes; // пока заполняется страница острова — её узлы, иначе null (считаем напрямую)
@@ -518,6 +542,8 @@ namespace FoxLife
         static Surf IslandSurf(Zone zn, float wx, float wz, float tY, float slope, float hash, int x, int z, bool roadNear = false)
         {
             if (tY < -0.3f) return Surf.Sand;
+            float snow = nodes != null ? nodes.Get(nodes.snow, wx, wz) : SnowLineAt(wx, wz);
+            bool snowy = tY > snow - 3f; // дороги и тропинки в снегу — утоптанные, бурые: светлый щебень на снегу не виден
             if (tY > 0.1f && (nodes != null ? nodes.town : Landmarks.TownNear(wx, wz, 0f)))
             {
                 // поселения: площадь (в деревне — луг), мощёные улицы столицы, грунтовые деревенские
@@ -535,10 +561,16 @@ namespace FoxLife
                 // дороги: грунтовые, у столицы — мощёные; ручьи — галька по берегам
                 bool nr = nodes != null && nodes.roads;
                 float rd = nr ? nodes.Get(nodes.road, wx, wz) : Island.RoadDist(wx, wz);
-                if (rd < 1.7f && tY > 0.1f)
+                float ldist = nr ? nodes.Get(nodes.lane, wx, wz) : WorldGraph.LaneDist(wx, wz);
+                // стык тропинки с дорогой — плавным скруглением (гладкий минимум расстояний), одним покрытием с дорогой:
+                // без угловатой «заплатки» другого цвета на развилке
+                float ra = rd - 1.7f, lb = ldist - 0.85f, kf = 1.6f, hf = Mathf.Max(kf - Mathf.Abs(ra - lb), 0f) / kf;
+                float fillet = Mathf.Min(ra, lb) - hf * hf * kf * 0.25f;
+                if (tY > 0.1f && (rd < 1.7f || fillet < 0f && ra < lb + 1f))
                 {
                     if (zn == Zone.Capital) return rd < 1.35f ? Surf.Road : Surf.Curb;
                     // в горах дорога каменистая: бурая грунтовка на серой скале смотрится шрамом
+                    if (snowy) return hash < 0.25f ? Surf.Pebble : Surf.Dirt;
                     if (zn == Zone.Frostpeak || zn == Zone.Crystal || zn == Zone.Highlands || zn == Zone.Cape || slope > 1.6f) return hash < 0.2f ? Surf.Pebble : Surf.Gravel;
                     return rd < 1.2f || hash < 0.5f ? Surf.Dirt : Surf.Gravel;
                 }
@@ -548,13 +580,25 @@ namespace FoxLife
                 if (wn < wh + (tY < 0.4f ? 2.5f : 0.8f)) return Surf.Pebble; // галька в руслах
                 // тропинки к хуторам и домам — узкие, утоптанные
                 if (tY > 0.1f && (nr ? nodes.Get(nodes.lane, wx, wz) : WorldGraph.LaneDist(wx, wz)) < 0.85f)
-                    return slope > 1f || zn == Zone.Frostpeak || zn == Zone.Crystal || zn == Zone.Highlands || zn == Zone.Cape ? Surf.Gravel : hash < 0.55f ? Surf.Dirt : Surf.Gravel; // в горах и на круче — каменистая, а не бурая полоса по скале
+                    return snowy ? (hash < 0.3f ? Surf.Pebble : Surf.Dirt) : slope > 1f || zn == Zone.Frostpeak || zn == Zone.Crystal || zn == Zone.Highlands || zn == Zone.Cape ? Surf.Gravel : hash < 0.55f ? Surf.Dirt : Surf.Gravel; // в горах и на круче — каменистая, а не бурая полоса по скале
             }
             float river = RiverD(wx, wz);
             if (tY > -0.1f && river < RiverH(wx, wz) + 0.6f) return Surf.Pebble; // горная часть реки: галечное дно
             if (Town.CreekDistT(wx, wz, out _) < Town.Creek.half + 0.7f) return Surf.Pebble; // исток ручья долины — на острове: дно галькой, а не травой под водой
-            float snow = nodes != null ? nodes.Get(nodes.snow, wx, wz) : Island.SnowLine + (Mathf.PerlinNoise(wx * 0.05f, wz * 0.05f) - 0.5f) * 5f;
-            if (tY > snow) return Surf.Snow;
+            if (tY > snow)
+            {
+                // на крутых скалах снег не держится — голый камень; на пологом — снег
+                if (slope > 2.6f || slope > 1.9f && hash < 0.45f) return Surf.Rock;
+                return Surf.Snow;
+            }
+            if (zn == Zone.Frostpeak && tY > snow - 8f)
+            {
+                // у линии снега — не ровная граница, а пятна снега в ложбинах и на пологом, осыпи и камни между ними
+                float patch = Mathf.PerlinNoise(wx * 0.07f + 31f, wz * 0.07f - 7f) * 0.75f + Mathf.PerlinNoise(wx * 0.25f, wz * 0.25f) * 0.25f;
+                if (slope < 1.7f && patch > 0.35f + (snow - tY) / 8f * 0.5f) return Surf.Snow;
+                if (slope > 2.2f) return Surf.Rock;
+                return hash < 0.3f ? Surf.Gravel : hash < 0.42f ? Surf.Rock : hash < 0.55f ? Surf.Wild : Surf.Grass;
+            }
             if (slope > 3.4f || slope > 2.2f && (zn == Zone.Frostpeak || zn == Zone.Crystal || zn == Zone.Cape))
             {
                 // откосы выемок и насыпей дорог и рельсов — травяные (их насыпали и засеяли), а не голая скала
@@ -573,20 +617,27 @@ namespace FoxLife
                 return zn == Zone.Frostpeak || zn == Zone.Crystal || zn == Zone.Highlands || zn == Zone.Cape ? Surf.Gravel : Surf.Grass;
             }
             if (tY < 0.15f && river < 9f) return Surf.Sand;
+            if (zn == Zone.Cape && tY < 0.9f && slope < 1.3f) return Surf.Beach; // бухточки островков и мыса — пляжик у воды, у скал — нет
             if (zn == Zone.Coast || zn == Zone.Sunshell || zn == Zone.Sea) return tY < 1.4f || zn == Zone.Sunshell && tY < 2.4f ? Surf.Beach : Surf.Grass;
             if (zn == Zone.Lake && tY < 0.2f) return Surf.Sand; // дальше — луг, как вокруг (не ровная светлая трава с краем)
             switch (zn)
             {
                 case Zone.Fields:
                 {
-                    if (slope > 1.6f) return hash < 0.18f ? Surf.Wild : Surf.Grass; // на круче не пашут: луг, а не борозды по склону горы
                     float yard = Landmarks.HamletEdge(wx, wz);
                     if (yard < 0f) return hash < 0.12f ? Surf.Wild : Surf.Grass; // у хутора — двор и лужайка, а не пашня
-                    // поля лоскутами разной формы: пшеница, лаванда, подсолнухи, пашня, пастбища; межи — трава (и вокруг двора)
-                    int id = Island.FieldCell(wx, wz, out float border);
+                    // поля лоскутами разной формы: пшеница, лаванда, подсолнухи, пашня, пастбища; межи — трава (и вокруг двора).
+                    // Дороги и тропинки — тоже межи: идут между полями с обочиной, а не по пашне; у воды — луговая полоса
+                    // (берег заливает, там ивы и камыш, а не борозды до самого песка)
+                    int id = Island.FieldCell(wx, wz, out float border, out Vector2 site);
                     border = Mathf.Min(border, yard);
+                    border = Mathf.Min(border, Mathf.Min(NodeLane(wx, wz) - 1.9f, NodeRoad(wx, wz) - 3.4f));
+                    border = Mathf.Min(border, WaterEdge(wx, wz) - 9f);
                     if (border < 1.1f) return border < 0.5f && hash < 0.5f ? Surf.Wild : Surf.Grass;
+                    // поле целиком на круче — пастбище (не пашут поперёк холма клочьями), отдельная круча в поле — трава
+                    if (slope > 3f) return Surf.Grass;
                     float crop = Hash(id, 91, 7);
+                    if (Island.FieldInfo(id, site).x > 0.15f) return crop < 0.55f ? Surf.Meadow : hash < 0.15f ? Surf.Wild : Surf.Grass;
                     return crop < 0.36f ? Surf.Field : crop < 0.54f ? Surf.Lavender : crop < 0.68f ? Surf.Sunflower : crop < 0.8f ? Surf.Plowed : Surf.Meadow;
                 }
                 case Zone.Blossom: return hash < 0.28f ? Surf.Blossom : Surf.Grass;
@@ -608,9 +659,14 @@ namespace FoxLife
         /// </summary>
         static int Row(float wx, float wz, float width)
         {
-            int id = Island.FieldCell(wx, wz, out _);
+            int id = Island.FieldCell(wx, wz, out _, out Vector2 site);
             float a = Hash(id, 92, 3) * Mathf.PI;
-            float u = wx * Mathf.Cos(a) + wz * Mathf.Sin(a) + (Mathf.PerlinNoise(wx * 0.035f + id * 0.37f, wz * 0.035f) - 0.5f) * 5f;
+            var fi = Island.FieldInfo(id, site);
+            // на склоне пашут поперёк него (по горизонтали), на ровном — как удобнее
+            var dir = Vector2.Lerp(new Vector2(Mathf.Cos(a), Mathf.Sin(a)), new Vector2(fi.y, fi.z), Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.025f, 0.07f, fi.x)));
+            if (dir.sqrMagnitude < 1e-4f) dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+            dir.Normalize();
+            float u = wx * dir.x + wz * dir.y + (Mathf.PerlinNoise(wx * 0.035f + id * 0.37f, wz * 0.035f) - 0.5f) * 5f;
             return ((Mathf.FloorToInt(u / width) % 6) + 6) % 6;
         }
 

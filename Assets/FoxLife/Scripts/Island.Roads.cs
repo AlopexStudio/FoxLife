@@ -18,13 +18,12 @@ namespace FoxLife
             ("Лесная дорога", new[] { Settlements[0].c, M(0.70f, 0.49f), Settlements[4].c }, -1),
             ("Горная дорога", new[] { Settlements[0].c, M(0.49f, 0.42f), Settlements[3].c }, -1),
             ("Южный тракт", new[] { new Vector2(12f, -85f), Settlements[1].c }, -1),
-            ("Хрустальная тропа", new[] { M(0.30f, 0.66f), M(0.30f, 0.76f) }, 4),
             ("Вишнёвая дорога", new[] { new Vector2(-97f, -12f), Settlements[2].c }, -1),
             ("Корневая дорога", new[] { M(0.56f, 0.38f), Settlements[6].c }, 3),
         };
 
         /// <summary>Въезд в поселение (доля радиуса): столица и три деревни с улицами.</summary>
-        static readonly float[] TownGate = { 0.9f, 1.2f, 1.2f, 1.2f };
+        static readonly float[] TownGate = { 0.9f, 1.2f, 1.2f, 1.2f, 0f, 1.2f };
 
         static Vector2[][] roads; static float[][] roadY;
         static string[] roadNames;
@@ -43,7 +42,13 @@ namespace FoxLife
             float gr = Routes.Grade(i0, k0, i1, k1, len);
             float c = len * (1f + 6f * gr + 600f * Mathf.Max(0f, gr - 0.08f) * Mathf.Max(0f, gr - 0.08f));
             if (Routes.Wet(i1, k1)) c += len * 12f;
+            // родник с кольцом камней (до 4 м) — дорога обходит его стороной, а не идёт сквозь
+            foreach (var w in Waterways)
+                if (w.spring && w.p.Length > 0 && (new Vector2(Routes.X(i1), Routes.Z(k1)) - w.p[0]).sqrMagnitude < 81f) { c += len * 40f; break; }
             if (Routes.Valley(i1, k1) > 0.7f) c += len * 8f;
+            c += len * 0.8f * Routes.Rough(i1, k1); // живые дуги по ровному месту
+            float fb = Routes.FieldBorder(i1, k1);
+            if (fb < 99f) c += len * 0.6f * Mathf.SmoothStep(0f, 1f, fb / 7f); // среди полей — по межам
             // вдоль уже проложенной дороги (вплотную, но не по ней) — дорого: две дороги рядом на разной высоте —
             // это обрыв между ними; примыкание у концов участка пути — можно
             if (nearRoad != null && nearRoad.Contains(((long)i1 << 32) | (uint)k1))
@@ -94,9 +99,10 @@ namespace FoxLife
                     float joinY = float.NaN;
                     if (d.join >= 0 && d.join < list.Count)
                     {
-                        // начало — на уже проложенной дороге, в ближайшей к цели точке
+                        // начало — на уже проложенной дороге, у места развилки (via[0]): ответвление там, где задумано,
+                        // а не в ближайшей к цели точке (Корневая уходила от самого Морозного Приюта клубком серпантинов)
                         var o = list[d.join]; float best = float.MaxValue;
-                        for (int qi = 0; qi < o.Length; qi++) { float dd = (o[qi] - via[1]).sqrMagnitude; if (dd < best) { best = dd; via[0] = o[qi]; joinY = ys[d.join][qi]; } }
+                        for (int qi = 0; qi < o.Length; qi++) { float dd = (o[qi] - via[0]).sqrMagnitude; if (dd < best) { best = dd; via[0] = o[qi]; joinY = ys[d.join][qi]; } }
                     }
                     var path = new List<Vector2>();
                     for (int i = 0; i + 1 < via.Length; i++)

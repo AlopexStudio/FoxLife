@@ -32,7 +32,7 @@ SURF_COL = {"Grass": "#9ACB7C", "Road": "#CDBFA6", "Curb": "#B9B2A6", "Gravel": 
             "Beach": "#F0E2B6", "Sunflower": "#E8C030", "Plowed": "#A88566", "Pebble": "#B5ADA0", "Dirt": "#B49A78", "Heather": "#B08AB8",
             "Flag": "#D3CABC", "Boards": "#A77B53", "Petal": "#E9D0D4", "Shell": "#F4EEE3", "Slate": "#8E99A3", "Mossy": "#9AA592", "Straw": "#D4B270"}
 WAYS = {SURF.index(n) for n in ("Road", "Curb", "Gravel", "Path", "PathX", "Plaza", "Dirt", "Flag", "Boards", "Petal", "Shell", "Slate", "Mossy", "Straw")}
-PLANT = ["Tree", "Pine", "Blossom", "Elder", "Shroom", "Bush", "Orchard", "Birch", "Flowers", "Rock", "Reed", "Palm"]
+PLANT = ["Tree", "Pine", "Blossom", "Elder", "Shroom", "Bush", "Orchard", "Birch", "Flowers", "Rock", "Reed", "Palm", "Willow"]
 # постройки, которые не стоят на земле всем низом (мосты, перроны, шары, корабли, парящие острова…)
 NOT_ON_GROUND = {"Ship", "Balloon", "TramCarOn", "Rails", "SkyIslet", "RopeBridge", "Pier", "Bridge", "BridgeDeck", "Platform",
                  "Ruins", "ValleyStop", "Stairs", "Spring", "BalloonTower", "CaveArch", "HotSpring", "TreeHouse", "Crystals",

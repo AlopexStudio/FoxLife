@@ -323,6 +323,12 @@ namespace FoxLife
         {
             if (Clearance(x, z) <= 2.5f) return false; // с запасом: кроны и шляпки не залезают на дома
             if (WorldGraph.Blocked(x, z)) return false; // на дорогах, рельсах и тропинках деревья не растут
+            foreach (var (fa, fb) in FunicularSegs) // и под путём фуникулёра (место у него — одна точка, путь — длинный)
+            {
+                var ab = fb - fa; var q = new Vector2(x, z);
+                float t = Mathf.Clamp01(Vector2.Dot(q - fa, ab) / Mathf.Max(1e-4f, ab.sqrMagnitude));
+                if ((fa + ab * t - q).sqrMagnitude < 9f) return false;
+            }
             // в деревнях (кроме лесных Корней) — поляна
             for (int i = 1; i < Island.Settlements.Length; i++)
             {
@@ -468,9 +474,33 @@ namespace FoxLife
 
         // ================= сборка =================
 
+        // слои глубины построек (без мерцания совпавших граней): ступеньки поверх всего, настилы и причалы — поверх
+        // мостов и домов, остальное — по номеру места; у соседей разные слои, и спор за пиксель всегда решён одинаково
+        Material[] layerMats;
+        Material baseMat;
+
+        static float DepthLayer(string kind, int index)
+        {
+            switch (kind)
+            {
+                case "Stairs": return 1.7f;
+                case "Pier": case "Boardwalk": return 1.25f + (index & 1) * 0.15f;
+                case "Bridge": case "BridgeDeck": case "GorgeBridge": case "Platform": case "TramStop": return 1.0f;
+                default: return 0.3f + (index % 3) * 0.22f;
+            }
+        }
+
+        Material LayerMat(float layer)
+        {
+            layerMats ??= new Material[8];
+            int k = Mathf.Clamp(Mathf.RoundToInt(layer * 4f), 0, 7);
+            if (layerMats[k] == null) { layerMats[k] = new Material(baseMat); layerMats[k].SetFloat("_DepthBias", k / 4f); layerMats[k].name = "постройки, слой " + k; }
+            return layerMats[k];
+        }
+
         public void Init(Material m)
         {
-            mat = m;
+            mat = baseMat = m;
             root = new GameObject("постройки острова").transform;
             root.SetParent(transform, false);
             BuiltCount = 0;
@@ -488,8 +518,10 @@ namespace FoxLife
             var watch = System.Diagnostics.Stopwatch.StartNew();
             foreach (int i in order)
             {
+                mat = LayerMat(DepthLayer(sites[i].kind, i));
                 try { sites[i].build(this); }
                 catch (Exception e) { Debug.LogWarning($"Landmarks build {i}: {e}"); }
+                mat = baseMat;
                 BuiltCount++;
                 if (watch.ElapsedMilliseconds > 5) { yield return null; watch.Restart(); } // не больше ~5 мс построек за кадр
             }

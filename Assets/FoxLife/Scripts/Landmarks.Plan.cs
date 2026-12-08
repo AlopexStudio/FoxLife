@@ -36,17 +36,29 @@ namespace FoxLife
 
         static Vector2 shoreAt(Vector2 c) => WalkToSea(c, Vector2.right, 500f);
 
-        static void Ring(Vector2 c, int n, float r0, float r1, int seed, float fp, System.Action<Vector2, float, int> place)
+        static void Ring(Vector2 c, int n, float r0, float r1, int seed, float fp, System.Action<Vector2, float, int> place, System.Func<Vector2, bool> fits = null)
         {
             int placed = 0;
             for (int i = 0; i < n * 6 && placed < n; i++)
             {
                 float a = i * 137.5f + Hs(seed, i, 1) * 40f;
                 var p = c + Dir(a) * Mathf.Lerp(r0, r1, Hs(seed, i, 2));
-                if (!Ok(p, fp)) continue;
+                if (!Ok(p, fp) || (fits != null && !fits(p))) continue;
                 place(p, FaceYaw((c - p).normalized), seed + i * 17);
                 placed++;
             }
+        }
+
+        /// <summary>Ровное ли место: разброс высот в круге r не больше drop.</summary>
+        static bool FlatSpot(Vector2 p, float r, float drop)
+        {
+            float lo = float.MaxValue, hi = float.MinValue;
+            for (int k = 0; k < 13; k++)
+            {
+                var q = k == 0 ? p : p + Dir(k * 30f) * (k % 2 == 0 ? r : r * 0.55f);
+                float y = G(q); lo = Mathf.Min(lo, y); hi = Mathf.Max(hi, y);
+            }
+            return hi - lo <= drop;
         }
 
         // Хартбрук и деревни — Landmarks.Towns.cs
@@ -98,7 +110,12 @@ namespace FoxLife
             {
                 var p = WalkToSea(Island.M(u, 0.70f), Vector2.down, 400f);
                 if (Island.CoastDist(p.x, p.y) > 6f || !DryOfRiver(p, 10f)) continue;
-                shores.Add((p, SeaDir(p)));
+                var sdir = SeaDir(p);
+                // причал — у низкого пологого берега, откуда можно уйти на набережную (не под обрывом)
+                if (G(p - sdir * 12f) > 4.5f || G(p - sdir * 6f) - G(p) > 2.5f) continue;
+                bool near = false; foreach (var o in shores) if ((o.p - p).magnitude < 22f) near = true;
+                if (near) continue;
+                shores.Add((p, sdir));
             }
             int seed = 3000;
             for (int k = 0; k < shores.Count; k++)
@@ -108,10 +125,11 @@ namespace FoxLife
                 float len = 24f + Hs(k, 1, 31) * 12f;
                 var pp = p - dir * 2f;
                 Add("Pier", pp + dir * len * 0.5f, 2f, l => l.Pier(pp, dir, len, 3f, false));
+                walkEnds.Add((p - dir * 1.5f, -dir)); // с берега к набережной — тропинка
                 // лодки у причала
-                // у борта: полширины настила + полширины корпуса (большой 2,2 м, малый 1,1) + метр воды; малая лодка повёрнута на 8°
+                // у борта: полширины настила + полширины корпуса (большой с запасом 3,4 м — стоял на причале, малый 1,1) + метр воды; малая лодка повёрнута на 8°
                 bool big = k % 2 == 0;
-                var bpos = p + dir * (len - 5f) + perp * (1.5f + (big ? 2.2f : 1.1f + 0.45f) + 1.1f); float byaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg; int bs = seed++;
+                var bpos = p + dir * (len - 5f) + perp * (1.5f + (big ? 3.4f : 1.1f + 0.45f) + 1.1f); float byaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg; int bs = seed++;
                 Add("Ship", bpos, 0f, l => l.ShipBob(V(bpos.x, big ? -0.35f : -0.3f, bpos.y), byaw + (big ? 0 : 8f), bs, big, 0.08f, 0.9f, big ? 0.8f : 2f));
                 // склады и дома на набережной — лицом к морю
                 for (int j = -2; j <= 2; j++)
@@ -290,7 +308,8 @@ namespace FoxLife
         {
             var fc = Island.Settlements[3].c;
             PlanVillage(3, HouseKind.Chalet, 91, 1.9f);
-            Ring(fc, 3, 32f, 46f, 92, 4.5f, (p, yaw, sd) => Add("HotSpring", p, 4.5f, l => l.HotSpring(p, sd)));
+            // горячие источники — только на ровных уступах (чаша воды на склоне выглядит пролитой)
+            Ring(fc, 3, 30f, 58f, 92, 4.5f, (p, yaw, sd) => Add("HotSpring", p, 4.5f, l => l.HotSpring(p, sd)), q => FlatSpot(q, 4.5f, 1.2f));
             var o = Best(Island.FrostC, 220f, 41, q => Island.MountainMask(q.x, q.y) > 0.5f && Island.CoastDist(q.x, q.y) > 25f ? G(q) : -9999f, 700);
             Add("Observatory", o, 5f, l => l.Observatory(o));
             Spots["обсерватория"] = o; Spots["приют"] = fc;
@@ -408,6 +427,7 @@ namespace FoxLife
         static void PlanSunshell()
         {
             var sc = Island.Settlements[5].c;
+            PlanVillage(5, HouseKind.Beach, 1105, 1.9f, HouseKind.Cottage, 0.35f);
             var d0 = SeaDir(sc);
             var shore = WalkToSea(sc, d0, 300f);
             var dir = SeaDir(shore); var perp = new Vector2(dir.y, -dir.x);
@@ -430,6 +450,7 @@ namespace FoxLife
             var pp = shore - dir * 2f;
             Spots["пляж"] = shore;
             Add("Pier", shore + dir * 20f, 2f, l => l.Pier(pp, dir, 45f, 3f, true));
+            walkEnds.Add((shore - dir * 3.5f, -dir));
             AddSailing(shore + dir * 95f + perp * 20f, 26f, 2f, 1150, false);
         }
 

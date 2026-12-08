@@ -7,6 +7,7 @@ Shader "FoxLife/VoxelColor"
         _LodClip ("Far view (clip near camera)", Float) = 0
         _TopTex ("Top colors of a terrain chunk", 2D) = "white" {}
         _TopOrigin ("Chunk corner (x, z) and 1/size", Vector) = (0, 0, 1, 0)
+        _DepthBias ("Depth bias layer", Float) = 0
     }
     SubShader
     {
@@ -18,6 +19,7 @@ Shader "FoxLife/VoxelColor"
             half _Glossiness;
             float _LodClip;
             float4 _TopOrigin;
+            float _DepthBias;
         CBUFFER_END
         ENDHLSL
 
@@ -54,7 +56,9 @@ Shader "FoxLife/VoxelColor"
             {
                 Varyings o;
                 o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
-                o.positionCS = TransformWorldToHClip(o.positionWS);
+                // слой глубины постройки: сдвиг вдоль луча взгляда (на экране не виден) — у двух построек, чьи грани
+                // совпали, всегда одна и та же побеждает, без мерцания (Landmarks задаёт слой по виду и номеру места)
+                o.positionCS = TransformWorldToHClip(FoxDepthBias(o.positionWS, _DepthBias));
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.color = v.color;
                 o.top = v.uv.x;
@@ -116,7 +120,7 @@ Shader "FoxLife/VoxelColor"
             #include "FoxLit.hlsl"
             struct DA { float4 positionOS : POSITION; };
             struct DV { float4 positionCS : SV_POSITION; float3 wp : TEXCOORD0; };
-            DV dv (DA v) { DV o; o.wp = TransformObjectToWorld(v.positionOS.xyz); o.positionCS = TransformWorldToHClip(o.wp); return o; }
+            DV dv (DA v) { DV o; o.wp = TransformObjectToWorld(v.positionOS.xyz); o.positionCS = TransformWorldToHClip(FoxDepthBias(o.wp, _DepthBias)); return o; }
             half df (DV i) : SV_Target { FoxLodClip(_LodClip, i.wp); return i.positionCS.z; }
             ENDHLSL
         }

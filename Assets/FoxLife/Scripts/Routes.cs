@@ -85,7 +85,7 @@ namespace FoxLife
         public const float Step = 4f;
         public static int GW, GH;
         static float[] nat;
-        static byte[] coast, wet, valley, block;
+        static byte[] coast, wet, valley, block, rough, fborder;
         public static bool NoWays;
         public static float BuildMs, NatMs;
 
@@ -105,7 +105,7 @@ namespace FoxLife
             var a = new float[GW * GH];
             bool old = NoWays; NoWays = true;
             // слои для цены шага — один раз, чтобы поиск пути не считал дорогие функции на каждом шаге
-            coast = new byte[GW * GH]; wet = new byte[GW * GH]; valley = new byte[GW * GH];
+            coast = new byte[GW * GH]; wet = new byte[GW * GH]; valley = new byte[GW * GH]; rough = new byte[GW * GH]; fborder = new byte[GW * GH];
             try
             {
                 for (int k = 0; k < GH; k++)
@@ -117,6 +117,12 @@ namespace FoxLife
                         valley[idx] = (byte)Mathf.RoundToInt(Island.ValleyWeight(x, z) * 255f);
                         a[idx] = cd < -12f ? Island.SeaFloor : Town.Height(x, z);
                         wet[idx] = (byte)(a[idx] < -0.05f || Island.WaterNear(x, z, out float half) < half + 1f ? 1 : 0);
+                        // «неровность местности» для поиска пути: рощи, валуны, сырые места, межи — пятнами по ~60 м.
+                        // Путь по ровному месту обходит их плавными дугами, а не идёт по линейке; соседние пути
+                        // огибают одни и те же пятна — и сходятся в общие коридоры, как настоящие тропы
+                        rough[idx] = (byte)Mathf.Clamp(Mathf.RoundToInt(Island.Fbm(x + 913f, z - 377f, 2, 0.017f) * 255f), 0, 255);
+                        if (cd > 0f && Island.ZoneAt(x, z) == Zone.Fields) { Island.FieldCell(x, z, out float fb); fborder[idx] = (byte)Mathf.Clamp(Mathf.RoundToInt(fb * 20f), 0, 254); }
+                        else fborder[idx] = 255;
                     }
             }
             finally { NoWays = old; }
@@ -135,6 +141,12 @@ namespace FoxLife
         }
 
         public static float NatAt(int i, int k) { EnsureNat(); return nat[Mathf.Clamp(i, 0, GW - 1) + Mathf.Clamp(k, 0, GH - 1) * GW]; }
+
+        /// <summary>Неровность местности 0..1 (пятна ~60 м): добавка к цене шага, чтобы пути шли живыми дугами.</summary>
+        public static float Rough(int i, int k) { EnsureNat(); return Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.36f, 0.72f, rough[i + k * GW] / 255f)); }
+
+        /// <summary>Расстояние до межи поля (м) или 99 — не поле. Тропинки и дороги идут по межам, а не по пашне.</summary>
+        public static float FieldBorder(int i, int k) { EnsureNat(); byte b = fborder[i + k * GW]; return b == 255 ? 99f : b / 20f; }
 
         // ---------- A* ----------
 

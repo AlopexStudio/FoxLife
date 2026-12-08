@@ -29,6 +29,9 @@ namespace FoxLife
         }
 
         int Idx(int x, int y, int z) => (y * nz + z) * nx + x;
+        /// <summary>Рамка сетки (локальные метры).</summary>
+        public Vector3 Min => min;
+        public Vector3 Max => min + new Vector3(nx * s, ny * s, nz * s);
         public Vector3 Center(int x, int y, int z) => min + new Vector3((x + 0.5f) * s, (y + 0.5f) * s, (z + 0.5f) * s);
 
         /// <summary>Свечение ночью: 0 — нет, 1 — ярко (хранится в альфе).</summary>

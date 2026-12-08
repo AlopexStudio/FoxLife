@@ -65,8 +65,17 @@ namespace FoxLife
                     else if (def.goal == 2) goal = (i, k) => CoastDist(Routes.X(i), Routes.Z(k)) < -3f;
                     var path = Routes.Find(def.src, dst, cost, 260f, goal);
                     if (path == null) { Debug.LogWarning("FoxLife: русло не найдено: " + def.name); continue; }
-                    // русло петляет (по линейке реки не текут); виляние не уводит в море раньше устья
-                    var pts = Routes.Organic(path, 2f, def.spring ? 1.2f : 2.6f, 34f, def.name.Length * 31 + (int)def.src.x, def.goal == 2 ? null : (System.Func<Vector2, bool>)(q => CoastDist(q.x, q.y) > 4f), 1.5f);
+                    // русло петляет излучинами вокруг оси долины (по линейке реки не текут): на равнине — широкие петли,
+                    // на круче — неровно, почти прямо; петли не выходят из своей долины и не уводят в море раньше устья
+                    var ax = new Axis(path);
+                    float wlen = ax.L;
+                    System.Func<float, float> wHalf = u => Mathf.Lerp(def.h0, def.h1, Mathf.Clamp01(u / Mathf.Max(1f, wlen)));
+                    var pts = Meander(ax, 1.5f, def.name.Length * 31 + (int)def.src.x,
+                        u => Mathf.Clamp(wHalf(u) * 2f * 11f, 16f, 90f) * Mathf.Lerp(1f, 0.6f, Mathf.InverseLerp(0.02f, 0.09f, AxisSlope(ax, u, NatForWater))),
+                        u => OmegaForSlope(AxisSlope(ax, u, NatForWater), def.spring ? 1.05f : 1.25f),
+                        (u, side) => RoomAt(ax, u, side, NatForWater, 1.6f, 40f),
+                        q => (def.goal == 2 || CoastDist(q.x, q.y) > 4f) && (def.goal != 1 || LakeDist(q.x, q.y) > 1.02f || (q - path[path.Count - 1]).magnitude < 25f)
+                             && AwayFromSettlements(q));
                     var w = new Waterway { name = def.name, mouth = def.mouth, p = pts, half0 = def.h0, half1 = def.h1, depth = def.depth, spring = def.spring };
                     int n = pts.Length;
                     w.surf = new float[n];
@@ -92,6 +101,13 @@ namespace FoxLife
             wgrid = new SegGrid(66f);
             for (int i = 0; i < ways.Count; i++) wgrid.AddLine(ways[i].p, ways[i].surf, i);
             waysBuilding = false;
+        }
+
+        /// <summary>Петля ручья не подходит к поселению: его русло с откосами подрезало бы улицы.</summary>
+        static bool AwayFromSettlements(Vector2 q)
+        {
+            foreach (var S in Settlements) if ((q - S.c).magnitude < S.r * 1.6f + 12f) return false;
+            return true;
         }
 
         public const float WaterLevel = -0.25f;

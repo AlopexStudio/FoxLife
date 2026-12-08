@@ -318,17 +318,16 @@ namespace FoxLife
         {
             float th = Theta(t, c);
             var ux = Dir(90f + th); var uz = Dir(th);
-            var bas = new[] { new Vector2(-1, -1), new Vector2(1, -1), new Vector2(1, 1), new Vector2(-1, 1) };
-            var raw = new Vector2[4];
-            for (int i = 0; i < 4; i++)
-                raw[i] = c + ux * bas[i].x * t.plazaHalf.x * (0.86f + Hs(t.seed, i, 2) * 0.28f) + uz * bas[i].y * t.plazaHalf.y * (0.86f + Hs(t.seed, i, 3) * 0.28f);
-            int cut = (int)(Hs(t.seed, 9, 1) * 4f) % 4;
+            // неправильный многоугольник из 7–9 вершин по овалу с разбросом углов и радиусов: площадь, которая
+            // сложилась сама (прежний четырёхугольник со срезанным углом читался как ровный прямоугольник)
+            int n = 7 + (int)(Hs(t.seed, 9, 1) * 3f) % 3;
+            float phase = Hs(t.seed, 9, 2) * 6.283f;
             var poly = new List<Vector2>();
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < n; i++)
             {
-                if (i != cut) { poly.Add(raw[i]); continue; }
-                poly.Add(raw[i] + (raw[(i + 3) % 4] - raw[i]) * 0.3f);
-                poly.Add(raw[i] + (raw[(i + 1) % 4] - raw[i]) * 0.3f);
+                float a = phase + (i + (Hs(t.seed, i, 4) - 0.5f) * 0.5f) / n * 6.283f;
+                float f = 1.12f * (0.84f + Hs(t.seed, i, 5) * 0.3f);
+                poly.Add(c + ux * Mathf.Cos(a) * t.plazaHalf.x * f + uz * Mathf.Sin(a) * t.plazaHalf.y * f);
             }
             // обход — против часовой (в координатах x, z), чтобы нормали рёбер смотрели наружу
             float area = 0;
@@ -781,7 +780,7 @@ namespace FoxLife
                 sideEvery = 24f, sideLen = 46f, laneChance = 0.55f, freeExits = 3 + (int)(Hs(seed, 1, 1) * 2f), lamps = false,
             };
             PlanStreets(t, 0);
-            var wp = c + Dir(Hs(seed, 2, 2) * 360f) * 2f;
+            var wp = c + Dir(Hs(seed, 2, 2) * 360f) * (2f + Hs(seed, 2, 3) * 2.5f); // колодец — не точно посередине
             Add("Well", wp, 1.6f, l => l.PWell(V(wp.x, G(wp), wp.y), Hs(seed, 3, 3) * 360f));
             HousesAlong(t);
             return t;

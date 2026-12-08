@@ -91,7 +91,24 @@ namespace FoxLife
             if (Island.LakeDist(x, z) < 1.08f) return float.PositiveInfinity;
             if (Island.RoadDist(x, z) < 8f) c += len * 4f; // не вдоль дороги (пересекать можно)
             if ((new Vector2(x, z) - Island.Settlements[0].c).magnitude < 50f) c += len * 20f; // центр столицы с площадью — в обход
+            // не вдоль уже проложенной линии: две линии рядом на разной высоте — обрыв между ними, а ехать
+            // параллельно незачем (каждая линия везёт в свою сторону)
+            if (railNear.Contains(((long)i1 << 32) | (uint)k1)) c += len * 6f;
             return c;
+        }
+
+        static readonly HashSet<long> railNear = new HashSet<long>();
+
+        static void MarkRail(TramLine t)
+        {
+            const int R = 6; // клеток по 4 м — около 24 м
+            for (int j = 0; j < t.pts.Length; j += 3)
+            {
+                int ci = Routes.Cell(new Vector2(t.pts[j].x, t.pts[j].z), out int ck);
+                for (int a = -R; a <= R; a++)
+                    for (int b = -R; b <= R; b++)
+                        if (a * a + b * b <= R * R) railNear.Add(((long)(ci + a) << 32) | (uint)(ck + b));
+            }
         }
 
         /// <summary>Кусок линии: поиск по рельефу между точками (find = true) или готовая ломаная (по улицам долины, через реку).</summary>
@@ -134,12 +151,15 @@ namespace FoxLife
                     {
                         Find(S[1].c + (ValleyStop - S[1].c).normalized * S[1].r * 1.25f, ValleyStop), // от края деревни, не через её лужайку
                         Find(ValleyStop, M(0.47f, 0.605f)),
-                        Fixed(M(0.47f, 0.605f), M(0.495f, 0.625f), M(0.53f, 0.63f), M(0.555f, 0.62f)), // южнее площади, через реку — виадуком
-                        Find(M(0.555f, 0.62f), S[5].c),
+                        // южнее площади, через реку — виадуком: поиском по рельефу (поперёк русла, где оно легло), а не
+                        // готовой ломаной — излучина реки могла лечь вдоль неё
+                        Find(M(0.47f, 0.605f), S[5].c),
                     },
                     ("Пшеничная Горка", S[1].c), ("Лисья Долина", ValleyStop), ("Луговая", M(0.40f, 0.565f)),
                     ("Хартбрук", S[0].c), ("Вересковая", M(0.68f, 0.70f)), ("Ракушечный Причал", S[5].c)));
-                list.Add(MakeLine("Синяя линия", new Color(0.24f, 0.5f, 0.65f), new[] { Find(M(0.565f, 0.55f), S[4].c) }, // остановки — по пути, без крюков
+                railNear.Clear(); MarkRail(list[list.Count - 1]);
+                // через Мшистый лес — остановка в самом лесу, а не там, где линия прошла бы мимо
+                list.Add(MakeLine("Синяя линия", new Color(0.24f, 0.5f, 0.65f), new[] { Find(M(0.565f, 0.55f), M(0.70f, 0.49f)), Find(M(0.70f, 0.49f), S[4].c) }, // остановки — по пути, без крюков
                     ("Хартбрук-Восточная", M(0.565f, 0.55f)), ("Мшистый лес", M(0.70f, 0.49f)), ("Деревня на Сваях", S[4].c)));
             }
         }
@@ -487,6 +507,9 @@ namespace FoxLife
             bool blocked = Routes.Blocked(i1, k1) || Routes.Blocked((i0 + i1) / 2, (k0 + k1) / 2) || Routes.Blocked((i0 + i1 + 1) / 2, (k0 + k1 + 1) / 2);
             if (blocked && (new Vector2(x, z) - laneFrom).sqrMagnitude > 36f) c += len * 250f; // в обход построек (и шагом через клетку — тоже)
             if (Routes.Valley(i1, k1) > 0.6f) c += len * 15f;
+            c += len * 1.1f * Routes.Rough(i1, k1); // живые дуги, общие коридоры
+            float fb = Routes.FieldBorder(i1, k1);
+            if (fb < 99f) c += len * 1.2f * Mathf.SmoothStep(0f, 1f, fb / 6f); // по межам, а не через пашню
             return c;
         }
         static Vector2 laneFrom;
@@ -513,6 +536,9 @@ namespace FoxLife
         public static Lane AddLane(string name, Vector2 door, Vector2 outDir, float maxLen = 400f)
         {
             Vector2 from = outDir == Vector2.zero ? door : door + outDir.normalized * 3.5f;
+            // шаг наружу от двери упёрся в соседнюю постройку — не пробиваемся сквозь неё (тропинка прошла бы через
+            // соседний дом), пусть вызывающий проложит путь прямо от двери, по рельефу
+            if (outDir != Vector2.zero && Landmarks.ClearanceAt(from.x, from.y) < 0.8f) return null;
             Vector2 best = from; float bd = float.MaxValue;
             void Try(Vector2[] line)
             {

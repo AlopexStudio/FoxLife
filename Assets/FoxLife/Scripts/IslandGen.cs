@@ -152,11 +152,24 @@ namespace FoxLife
                     float x = X0 + i * MapStep, z = Z0 + k * MapStep;
                     int idx = k * MW + i;
                     float cd = CoastDist(x, z);
-                    foreach (var it in SeaIslets)
+                    // морские островки: неровные, с крутым скалистым берегом с одной стороны и бухточкой с пляжем с другой
+                    float islet = float.MinValue;
+                    for (int s = 0; s < SeaIslets.Length; s++)
                     {
-                        float d = new Vector2(x - it.x, z - it.y).magnitude / it.z;
-                        if (d < 1.3f) cd = Mathf.Max(cd, (1f - d) * it.z);
+                        var it = SeaIslets[s];
+                        if (Mathf.Abs(x - it.x) > it.z * 2.6f || Mathf.Abs(z - it.y) > it.z * 2.6f) continue;
+                        float d = IsletShape(x, z, it, s + 1);
+                        if (d > 1.7f) continue;
+                        float a = Mathf.Atan2(z - it.y, x - it.x);
+                        float cl = Smooth(-0.2f, 0.5f, Mathf.Sin(a + s * 2.3f) + (Mathf.PerlinNoise(x * 0.05f, z * 0.05f) - 0.5f) * 0.8f); // где скалы, где пляж
+                        float top = it.z * 0.42f * (0.85f + 0.3f * Fbm(x, z, 2, 0.05f));
+                        float dome = top * Mathf.Pow(Mathf.Clamp01(1f - d * d * 0.85f), 0.55f);
+                        float beach = Mathf.Lerp(-0.45f, Mathf.Min(1.1f, dome), Smooth(1.04f, 0.8f, d));
+                        float cliffEdge = Mathf.Lerp(-0.8f, dome, Smooth(1.03f, 0.96f, d));
+                        float hIs = d < 1.06f ? Mathf.Max(Mathf.Lerp(beach, cliffEdge, cl), d < 0.8f ? dome : float.MinValue) : Mathf.Lerp(-0.45f, SeaFloor, Smooth(1.06f, 1.7f, d));
+                        if (hIs > islet) islet = hIs;
                     }
+                    if (islet > float.MinValue && cd < -6f) { h[idx] = islet; zm[idx] = (byte)Zone.Cape; continue; }
                     float stack = float.MinValue;
                     foreach (var st in Stacks)
                     {
