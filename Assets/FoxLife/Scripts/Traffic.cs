@@ -24,10 +24,11 @@ namespace FoxLife
     public static class Traffic
     {
         /// <summary>Половина ширины пути (м) по трафику (проходов в день): плавно, без ступенек.</summary>
-        public static float Half(float t) => Mathf.Clamp(0.33f + 0.38f * Mathf.Log(1f + Mathf.Max(0f, t)), 0.33f, 2.6f);
+        /// К одинокому дому (~6 в день) — тропка в 0,8 м, улица городка (~100) — 2 м, главная дорога (~600) — 4 м.
+        public static float Half(float t) => Mathf.Clamp(0.22f * Mathf.Pow(Mathf.Max(0f, t), 0.35f), 0.2f, 2.6f);
 
         /// <summary>С какого трафика тропа видна (ниже — трава, по которой изредка проходят).</summary>
-        public const float Visible = 0.18f;
+        public const float Visible = 1.2f;
 
         // ================= сетка и поиск пути =================
 
@@ -221,7 +222,7 @@ namespace FoxLife
         /// до линий в одну клетку (Чжан — Суэнь), разобранные на отрезки между развилками и концами. Короткие отростки
         /// (не к цели поездки) — отрезаются.
         /// </summary>
-        public static List<Chain> Network(Grid gd, float[] T, float thr, HashSet<int> keepEnds, float spur)
+        public static List<Chain> Network(Grid gd, float[] T, float thr, HashSet<int> keepEnds, float spur, int holeCells = 0, Func<int, bool> solid = null)
         {
             int w = gd.w, h = gd.h;
             var on = new byte[w * h];
@@ -235,6 +236,7 @@ namespace FoxLife
                     if (on[idx] == 0) continue;
                     for (int dk = -1; dk <= 1; dk++) for (int di = -1; di <= 1; di++) thick[idx + di + dk * w] = 1;
                 }
+            T = FillHoles(thick, w, h, T, holeCells, c => solid != null && solid(c) || keepEnds != null && keepEnds.Contains(c));
             Thin(thick, w, h);
             // трафик клетки скелета — наибольший рядом (скелет мог сдвинуться на клетку)
             float TT(int idx)
@@ -270,6 +272,52 @@ namespace FoxLife
                 Thin(thick, w, h);
             }
             return new List<Chain>();
+        }
+
+        /// <summary>
+        /// Мелкие «острова» травы между путями (две тропы обходят куст с разных сторон, петля вокруг поляны) — заливаются:
+        /// по такому клочку всё равно ходят напрямик, и сеть остаётся одной тропой посередине, а не паутиной петель.
+        /// Трафик залитых клеток — как у самого оживлённого края (возвращается новый массив, исходный не трогаем).
+        /// </summary>
+        static float[] FillHoles(byte[] im, int w, int h, float[] T, int maxCells, Func<int, bool> solid)
+        {
+            if (maxCells <= 0) return T;
+            var seen = new byte[w * h]; var q = new Queue<int>();
+            for (int i = 0; i < w; i++) { Seed(i); Seed(i + (h - 1) * w); }
+            for (int k = 0; k < h; k++) { Seed(k * w); Seed(w - 1 + k * w); }
+            void Seed(int idx) { if (im[idx] == 0 && seen[idx] == 0) { seen[idx] = 1; q.Enqueue(idx); } }
+            void Flood()
+            {
+                while (q.Count > 0)
+                {
+                    int c = q.Dequeue(), ci = c % w, ck = c / w;
+                    if (ci > 0) Seed(c - 1); if (ci < w - 1) Seed(c + 1); if (ck > 0) Seed(c - w); if (ck < h - 1) Seed(c + w);
+                }
+            }
+            Flood(); // всё, что связано с краем, — не дыра
+            float[] outT = null; var comp = new List<int>();
+            for (int s = 0; s < w * h; s++)
+            {
+                if (im[s] != 0 || seen[s] != 0) continue;
+                comp.Clear(); seen[s] = 2; q.Enqueue(s); float edge = 0f; bool big = false;
+                while (q.Count > 0)
+                {
+                    int c = q.Dequeue(); comp.Add(c); if (comp.Count > maxCells || solid(c)) big = true; // квартал с домом, двор, цель поездки — не «клочок травы»
+                    int ci = c % w, ck = c / w;
+                    for (int d = 0; d < 4; d++)
+                    {
+                        int ni = ci + (d == 0 ? 1 : d == 1 ? -1 : 0), nk = ck + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                        if (ni < 0 || nk < 0 || ni >= w || nk >= h) continue;
+                        int nn = ni + nk * w;
+                        if (im[nn] != 0) { edge = Mathf.Max(edge, T[nn]); continue; }
+                        if (seen[nn] == 0) { seen[nn] = 2; q.Enqueue(nn); }
+                    }
+                }
+                if (big) continue;
+                if (outT == null) outT = (float[])T.Clone();
+                foreach (int c in comp) { im[c] = 1; outT[c] = Mathf.Max(outT[c], edge); }
+            }
+            return outT ?? T;
         }
 
         static bool NearKeep(Grid gd, Vector2 p, HashSet<int> keep)

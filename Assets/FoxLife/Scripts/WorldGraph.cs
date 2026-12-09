@@ -397,26 +397,41 @@ namespace FoxLife
         /// </summary>
         static Vector3[] Loop(Vector3 e, Vector3 d, bool atEnd)
         {
+            // кольцо-«капля»: колеи от конечной идут рядом, потом расходятся плавной дугой наружу и замыкаются окружностью
+            // (270°, против часовой — правостороннее движение: приходят по правой колее, уходят по левой). Ни изломов,
+            // ни пересечения колей у горловины. Локальные оси: u — от конечной наружу, v — вправо.
             var d2 = new Vector2(d.x, d.z).normalized; var right = new Vector2(d2.y, -d2.x);
             var E = new Vector2(e.x, e.z);
-            const float R = 13f;
-            var C = E + d2 * (6f + R);
-            // кольцо огибаем против часовой (правостороннее движение): с правой колеи — направо и вокруг
-            var inTrack = E + right * TrackGap; var outTrack = E - right * TrackGap;
-            var ctrl = new List<Vector2> { inTrack, inTrack + d2 * 5f, C + right * R, C + d2 * R, C - right * R, outTrack + d2 * 5f, outTrack };
-            // сплайн Катмулла — Рома через опорные точки, шаг ~1,5 м
+            const float R = 14f, Neck = 5f, Lc = 12f + R * 0.7071f + Neck;
+            Vector2 L(float u, float v) => E + d2 * u + right * v;
             var pts = new List<Vector2>();
-            for (int i = 0; i + 1 < ctrl.Count; i++)
+            void Bez(Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3)
             {
-                var p0 = ctrl[Mathf.Max(0, i - 1)]; var p1 = ctrl[i]; var p2 = ctrl[i + 1]; var p3 = ctrl[Mathf.Min(ctrl.Count - 1, i + 2)];
-                int steps = Mathf.Max(2, Mathf.CeilToInt((p2 - p1).magnitude / 1.5f));
+                float len = (p3 - p0).magnitude + 1f; int steps = Mathf.Max(4, Mathf.CeilToInt(len / 1.5f));
                 for (int k = 0; k < steps; k++)
                 {
-                    float t = k / (float)steps, t2 = t * t, t3 = t2 * t;
-                    pts.Add(0.5f * (2f * p1 + (-p0 + p2) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 + (-p0 + 3f * p1 - 3f * p2 + p3) * t3));
+                    float t = k / (float)steps, m = 1f - t;
+                    pts.Add(m * m * m * p0 + 3f * m * m * t * p1 + 3f * m * t * t * p2 + t * t * t * p3);
                 }
             }
-            pts.Add(outTrack);
+            float g = TrackGap;
+            // горловина: прямо, рядом со своей колеёй
+            for (float u = 0; u < Neck; u += 1.5f) pts.Add(L(u, g));
+            // правая ветвь: из (Neck, g) по оси — к окружности в точке 135°, касательно (наружу и вправо)
+            const float c45 = 0.7071f;
+            Vector2 P3 = L(Lc - R * c45, R * c45), T3 = (d2 + right).normalized;
+            Bez(L(Neck, g), L(Neck + 6f, g), P3 - T3 * 6f, P3);
+            // окружность: от 135° до −135° (по часовой в осях u, v — это против часовой на карте)
+            int arcN = Mathf.CeilToInt(R * Mathf.PI * 1.5f / 1.5f);
+            for (int k = 0; k < arcN; k++)
+            {
+                float ph = Mathf.Deg2Rad * Mathf.Lerp(135f, -135f, k / (float)arcN);
+                pts.Add(L(Lc + R * Mathf.Cos(ph), R * Mathf.Sin(ph)));
+            }
+            Vector2 Q0 = L(Lc - R * c45, -R * c45), T0 = (-d2 + right).normalized; // касательная: назад и к оси
+            Bez(Q0, Q0 + T0 * 6f, L(Neck + 6f, -g), L(Neck, -g));
+            for (float u = Neck; u > 0.01f; u -= 1.5f) pts.Add(L(u, -g));
+            pts.Add(L(0, -g));
             var res = new Vector3[pts.Count];
             for (int i = 0; i < pts.Count; i++) res[i] = new Vector3(pts[i].x, e.y, pts[i].y);
             // (у начала d смотрит назад вдоль линии: вагон приходит по обратной колее справа от себя — и порядок тот же)
@@ -780,7 +795,7 @@ namespace FoxLife
             foreach (var w in Island.Waterways)
                 Rivers.Add(new River { name = w.name, p = w.p, source = w.spring ? "родник" : "пруд в Лисьей Долине", mouth = w.mouth });
             Rivers.Add(new River { name = "Река Мистмир (нижнее течение)", p = Island.River, source = "озеро Мистмир", mouth = "гавань Хартбрука" });
-            Rivers.Add(new River { name = "Лисий ручей (в долине)", p = Town.Creek.p, source = "Ручей с холмов", mouth = "Лисий ручей к морю" });
+            Rivers.Add(new River { name = "Лисий ручей (в долине)", p = Town.Creek.p, source = "родник на гряде над долиной", mouth = "Лисий ручей к морю" });
         }
 
         /// <summary>Концы дорог, которые никуда не ведут (не в поселение, не к месту, не на другую дорогу).</summary>

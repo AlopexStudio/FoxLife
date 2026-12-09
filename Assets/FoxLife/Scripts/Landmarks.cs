@@ -128,7 +128,7 @@ namespace FoxLife
             var half = Mathf.Abs(Mathf.Sin(yaw * Mathf.Deg2Rad)) > 0.5f ? new Vector2(hd * 0.5f, hw * 0.5f) : new Vector2(hw * 0.5f, hd * 0.5f);
             // место проверяли кругом, а дом — прямоугольник: его углы не должны подойти к соседнему дому ближе прохода
             if (!SitesFree(p, half + Vector2.one * 1.5f)) return;
-            if (kind != HouseKind.Stilt && kind != HouseKind.Beach) AddPad(p, half + Vector2.one * 0.5f, 1.5f);
+            if (kind != HouseKind.Stilt && kind != HouseKind.Beach) AddPad(p, half + Vector2.one * 0.5f, 1.5f, yaw);
             int cul = (int)CultureAt(p); // облик — культуры поселения или местности
             // габарит места — со свесами крыши (у выгнутых и каменных крыш они шире) и сетями на шестах у торца
             var cd = Def(cul);
@@ -239,12 +239,21 @@ namespace FoxLife
         /// откосом. Только при сборке острова из генераторов (в карте мира площадки уже запечены в высоты).
         /// lim — на сколько можно срезать или подсыпать (дальше — фундамент самой постройки).
         /// </summary>
-        static void AddPad(Vector2 p, Vector2 half, float lim)
+        static void AddPad(Vector2 p, Vector2 half, float lim, float doorYaw = float.NaN)
         {
             if (WorldFile.Loaded) return;
             float sum = 0; int n = 0;
             for (int i = -1; i <= 1; i++) for (int k = -1; k <= 1; k++) { sum += G(p.x + i * half.x, p.y + k * half.y); n++; }
             float py = sum / n;
+            if (!float.IsNaN(doorYaw))
+            {
+                // у дома площадка — вровень с землёй у двери (там улица или тропа): откос уходит назад, за дом, а не
+                // стенкой поперёк улицы перед входом
+                var face = new Vector2(-Mathf.Sin(doorYaw * Mathf.Deg2Rad), -Mathf.Cos(doorYaw * Mathf.Deg2Rad));
+                float reachD = Mathf.Abs(face.x) * half.x + Mathf.Abs(face.y) * half.y + 1.5f;
+                var side = new Vector2(face.y, -face.x); float sw = Mathf.Abs(side.x) * half.x + Mathf.Abs(side.y) * half.y;
+                py = (G(p + face * reachD) * 2f + G(p + face * reachD + side * sw * 0.6f) + G(p + face * reachD - side * sw * 0.6f)) * 0.25f;
+            }
             // соседние площадки — уступами не круче ~1 : 2,5: иначе между двумя дворами вырастает стенка,
             // и тропинка к двери идёт по обрыву
             if (padCells.TryGetValue(Key(Mathf.FloorToInt(p.x / 16f), Mathf.FloorToInt(p.y / 16f)), out var near))

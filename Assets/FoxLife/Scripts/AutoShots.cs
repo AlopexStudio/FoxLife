@@ -1215,6 +1215,19 @@ namespace FoxLife
                 g.ui.townLot = 1;
                 yield return new WaitForSeconds(1.5f);
                 yield return Shot("9b_town_after");
+                // пути долины — по участкам: на пустом участке теперь живут → после перезагрузки тропы пересчитаны
+                if (free != null)
+                {
+                    string tmp = System.IO.Path.Combine(dir, "valley_paths.json");
+                    bool ok = SaveSystem.Save(g, tmp);
+                    if (ok) yield return SaveSystem.LoadAsync(g, r => ok = r, tmp);
+                    log.WriteLine($"ПУТИ ДОЛИНЫ: перезагрузка {(ok ? "да" : "нет")}, участок «{free.name}», троп {WorldGraph.Lanes.Count}");
+                    g.EnterTown(); g.ui.townLot = free.id;
+                    var lr = Town.Lots[free.id].rect;
+                    g.cam.target = new Vector3(lr.center.x, Town.Height(lr.center.x, lr.center.y), lr.center.y); g.cam.dist = 45f; g.cam.pitch = 60f;
+                    yield return new WaitForSeconds(2.5f);
+                    yield return Shot("9e_valley_paths");
+                }
             }
             // мечта всей жизни и кнопки этажей сбоку (в режиме жизни)
             {

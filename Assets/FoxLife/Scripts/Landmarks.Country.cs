@@ -309,7 +309,12 @@ namespace FoxLife
             v.Box(V(-1.6f, 0.5f, -7.4f), V(1.6f, 12.5f, -4.3f), q => Mathf.Abs(q.x) > 1.35f && (q.z < -7.15f || q.z > -4.55f) ? Stone : White);
             v.Erase(V(-1.3f, 10.2f, -7.5f), V(1.3f, 11.6f, -4.2f), q => Mathf.Abs(q.x) < 0.8f || Mathf.Abs(q.z + 5.85f) < 0.8f);
             v.Ball(V(0, 10.5f, -5.85f), 0.55f, Gold);
-            v.Hip(3.4f, 3.3f, 12.5f, 4.2f, H("#5A7FA3"), H("#4E7094"), 0.15f);
+            {
+                // шатёр — на самой колокольне (её середина — z = −5,85), а не над серединой нефа
+                const float cz = -5.85f, hw = 1.85f, hd = 1.8f, ys = 12.5f, hs = 4.2f;
+                v.Shape(V(-hw, ys, cz - hd), V(hw, ys + hs, cz + hd), q => { float k = 1f - (q.y - ys) / hs; return Mathf.Abs(q.x) <= hw * k && Mathf.Abs(q.z - cz) <= hd * k; },
+                    q => Mathf.Repeat(q.y * 2.2f, 1f) < 0.5f ? H("#5A7FA3") : H("#4E7094"));
+            }
             v.Seg(V(0, 16.4f, -5.85f), V(0, 17.8f, -5.85f), 0.12f, Gold); v.Box(V(-0.5f, 17.1f, -5.95f), V(0.5f, 17.25f, -5.75f), Gold);
             v.Paint(V(-0.8f, 0.5f, -7.5f), V(0.8f, 3.2f, -7.2f), q => q.y > 2.9f ? White : (Color?)H("#8B5A35"));
             v.Box(V(-1.2f, 0.25f, -8.1f), V(1.2f, 0.5f, -7.4f), Stone); // ступень у входа
@@ -407,47 +412,96 @@ namespace FoxLife
             WorldGraph.BuildLaneGrid();
             WorldGraph.GradeLanes(); // дальше земля под тропинками — по их профилю (ступеньки ниже — уже по ней)
             LanesMs = lw.ElapsedMilliseconds;
-            // мосты — только над настоящей водой (река, ручей, пруд), и не два рядом
+            // мосты, задуманные поселением, по которым никто не ходит (поездки перешли воду в другом месте), — убираем:
+            // мост стоит там, где через воду ходят, а не «потому что так задумано»
+            if (TrailT != null)
+                for (int bi = bridgeSpans.Count - 1; bi >= 0; bi--)
+                {
+                    var bs = bridgeSpans[bi]; float tmin = float.MaxValue;
+                    for (float u = -0.3f; u <= 0.31f; u += 0.15f)
+                    {
+                        int cc = TrailGrid.Cell(bs.c + bs.dir * u * bs.len), ci = cc % TrailGrid.w, ck = cc / TrailGrid.w; float tm = 0f;
+                        for (int dk = -2; dk <= 2; dk++) for (int di = -2; di <= 2; di++)
+                            {
+                                int ii = ci + di, kk = ck + dk;
+                                if (ii >= 0 && kk >= 0 && ii < TrailGrid.w && kk < TrailGrid.h) tm = Mathf.Max(tm, TrailT[ii + kk * TrailGrid.w]);
+                            }
+                        tmin = Mathf.Min(tmin, tm);
+                    }
+                    if (tmin >= Traffic.Visible) continue;
+                    var side = new Vector2(bs.dir.y, -bs.dir.x);
+                    for (int i = 0; i < sites.Count; i++)
+                    {
+                        var st = sites[i]; if (st.kind != "Bridge" && st.kind != "BridgeDeck") continue;
+                        var q = st.p - bs.c;
+                        if (Mathf.Abs(Vector2.Dot(q, bs.dir)) > bs.len * 0.5f + 0.6f || Mathf.Abs(Vector2.Dot(q, side)) > 0.6f) continue;
+                        st.build = null; st.kind = "Removed"; st.r = 0f; st.box = Vector2.zero; sites[i] = st;
+                    }
+                    bridgeSpans.RemoveAt(bi); sindex = null;
+                    TransportLog.Add($"мост поселения в {bs.c.x:0},{bs.c.y:0} убран: через него никто не ходит");
+                }
+            // мосты — только над настоящей водой (река, ручей, пруд), только поперёк неё, от сухого берега до сухого
             var bridges = new List<Vector2>();
+            // насколько точка дальше края воды (в воде — меньше нуля); озеро — только «в воде или нет»
+            float WetD(Vector2 q)
+            {
+                if (Island.CoastDist(q.x, q.y) <= 6f) return 99f;
+                float d = 99f;
+                float a0 = Island.WaterNear(q.x, q.y, out float hw, out _, out _, out float wt);
+                if (wt > 6f) d = Mathf.Min(d, a0 - hw - 0.4f);
+                d = Mathf.Min(d, Island.RiverDist(q.x, q.y) - Island.RiverHalf(q.y) - 0.5f);
+                d = Mathf.Min(d, Town.CreekDist(q.x, q.y) - Town.Creek.half - 0.3f);
+                d = Mathf.Min(d, Town.PondDist(q.x, q.y) - Town.PondR);
+                if (d > 0f && Island.LakeDist(q.x, q.y) < 1.0f && G(q) < -0.15f) d = -0.5f;
+                return d;
+            }
             void Cross(Vector2[] line, float width, int kind)
             {
                 int start = -1;
                 for (int i = 0; i < line.Length; i++)
                 {
                     // вода под отрезком (а не только в его точках: шаг пути 2–3 м, узкий ручей проскакивал между ними —
-                    // и дорога шла через русло без моста)
+                    // и дорога шла через русло без моста); вся вода острова, и ручей Лисьей Долины тоже
                     bool wet = false;
                     if (i < line.Length - 1)
-                        for (int sub = 0; sub < 6 && !wet; sub++)
-                        {
-                            var q = Vector2.Lerp(line[i], line[i + 1], sub / 6f);
-                            // вся вода острова, и ручей Лисьей Долины тоже (у долины нет своих мостов-исключений)
-                            wet = Island.CoastDist(q.x, q.y) > 6f
-                                && ((Island.WaterNear(q.x, q.y, out float hw, out _, out _, out float wt) < hw + 0.4f && wt > 6f) || Island.RiverDist(q.x, q.y) < Island.RiverHalf(q.y) + 0.5f
-                                    || (Island.LakeDist(q.x, q.y) < 1.0f && G(q) < -0.15f) || Town.CreekDist(q.x, q.y) < Town.Creek.half + 0.3f || Town.PondDist(q.x, q.y) < Town.PondR);
-                        }
+                        for (int sub = 0; sub < 6 && !wet; sub++) wet = WetD(Vector2.Lerp(line[i], line[i + 1], sub / 6f)) < 0f;
                     if (wet && start < 0) start = i;
                     if (!wet && start >= 0)
                     {
-                        var a = line[start]; var b = line[i];
+                        var a = line[start]; var b = line[i]; int run0 = start;
                         start = -1;
                         float L = (b - a).magnitude;
                         if (L > 45f || L < 0.5f) continue;
-                        var c = (a + b) * 0.5f;
-                        // мост — только поперёк воды: путь, идущий вдоль русла по воде, — не переход (там его быть не должно)
+                        // место перехода — где путь глубже всего в воде (у оси русла)
+                        var c = (a + b) * 0.5f; float wmin = 99f;
+                        for (int k = Mathf.Max(0, run0 - 1); k < i; k++)
+                            for (int sub = 0; sub <= 8; sub++) { var q = Vector2.Lerp(line[k], line[k + 1], sub / 8f); float wd = WetD(q); if (wd < wmin) { wmin = wd; c = q; } }
+                        // мост — всегда поперёк воды: по самой короткой хорде через воду в этом месте (путь мог пересечь
+                        // узкий ручей наискось, почти вдоль, — мост вдоль русла выглядел бы нелепо), от сухого берега до сухого
+                        float Chord(Vector2 d, out float e0, out float e1)
                         {
-                            Island.WaterNear(c.x, c.y, out _, out _, out _, out float tc);
-                            float d0 = Island.WaterNear(c.x + 1f, c.y, out _, out _, out _, out float tx), d1 = Island.WaterNear(c.x, c.y + 1f, out _, out _, out _, out float tz);
-                            var flow = new Vector2(tx - tc, tz - tc);
-                            if (flow.sqrMagnitude > 0.05f && Mathf.Abs(Vector2.Dot(flow.normalized, (b - a) / L)) > 0.75f) continue;
+                            e0 = 0f; e1 = 0f;
+                            while (e0 < 30f && WetD(c - d * e0) < 0.8f) e0 += 0.25f;
+                            while (e1 < 30f && WetD(c + d * e1) < 0.8f) e1 += 0.25f;
+                            return e0 + e1;
                         }
+                        var dir = (b - a) / L; float best = Chord(dir, out float be0, out float be1);
+                        for (int ang = 0; ang < 180; ang += 10)
+                        {
+                            var d = new Vector2(Mathf.Cos(ang * Mathf.Deg2Rad), Mathf.Sin(ang * Mathf.Deg2Rad));
+                            if (Vector2.Dot(d, dir) < 0f) d = -d; // в ту же сторону, что путь
+                            float ch = Chord(d, out float f0, out float f1);
+                            if (ch < best * 0.77f) { best = ch; be0 = f0; be1 = f1; dir = d; }
+                        }
+                        if (be0 >= 30f || be1 >= 30f || best > 45f) continue;
+                        c += dir * (be1 - be0) * 0.5f; float span = best;
                         bool near = false;
                         foreach (var o in bridges) if ((o - c).magnitude < 8f) near = true;
                         foreach (var o in bridgeSpans) if ((o.c - c).magnitude < o.len * 0.5f + 4f) near = true; // мост поселения уже стоит
                         if (near) continue;
                         bridges.Add(c);
                         // мост — по размеру пути: бревно, деревянный мостик, каменный мостик, большой мост (длина — с берегами)
-                        BridgeSite(c, (b - a) / L, L + (kind == 3 ? 7f : kind == 0 ? 2f : 4f), width, kind);
+                        BridgeSite(c, dir, span + (kind == 3 ? 5f : kind == 0 ? 1.5f : 2.5f), width, kind);
                     }
                 }
             }
@@ -457,7 +511,7 @@ namespace FoxLife
                 Cross(Island.Roads[ri], mw * 2f + 1.2f, mw > 1.6f ? 3 : 2); // мост — по ширине дороги (у тракта шире, к деревне уже)
             }
             foreach (var l in WorldGraph.Lanes)
-                Cross(l.p, l.t < 0.8f ? 0.7f : l.t < 6f ? Mathf.Max(1.4f, l.W(0) * 2f + 0.4f) : Mathf.Max(2f, l.W(0) * 2f + 0.6f), l.t < 0.8f ? 0 : l.t < 6f ? 1 : 2);
+                Cross(l.p, l.t < 4f ? 0.7f : l.t < 25f ? Mathf.Max(1.4f, l.W(0) * 2f + 0.4f) : Mathf.Max(2f, l.W(0) * 2f + 0.6f), l.t < 4f ? 0 : l.t < 25f ? 1 : 2); // тропка — бревно, тропа — мостик, дорожка — каменный
             // ступеньки — где тропинка по итоговой земле круче ~30 % (не по «природной» высоте: под ней могли
             // выровнять площадку, дорогу или рельсы); каждый пролёт — по изгибам самой тропинки
             foreach (var l in WorldGraph.Lanes)
@@ -474,7 +528,7 @@ namespace FoxLife
                     float whole = Mathf.Abs(G(b) - G(a)) / len;
                     float halfGr = Mathf.Max(Mathf.Abs(G((a + b) * 0.5f) - G(a)), Mathf.Abs(G(b) - G((a + b) * 0.5f))) / (len * 0.5f);
                     // широкая тропа (много ходят) — пологая, обходит кручу; ступеньки — у узких горных троп
-                    if (l.t > 10f) continue;
+                    if (l.t > 40f) continue;
                     if (whole > 0.36f || halfGr > 0.58f) l.stairs.Add(i);
                 }
                 for (int i = 0; i < l.stairs.Count; i++)
@@ -851,7 +905,7 @@ namespace FoxLife
         public class TramMover : MonoBehaviour
         {
             public WorldGraph.TramLine line; public float phase;
-            const float Speed = 7f, Dwell = 10f;
+            const float Speed = 8f, Acc = 0.9f, Dwell = 12f; // разгон и торможение — как у настоящего трамвая (~0,9 м/с²)
             Vector3[] path; float[] acc; float[] stops; float cycle, total;
 
             /// <summary>
@@ -879,9 +933,22 @@ namespace FoxLife
                 for (int i = 1; i < path.Length; i++) acc[i] = acc[i - 1] + (path[i] - path[i - 1]).magnitude;
                 total = acc[acc.Length - 1];
                 var st = new List<float>();
-                int last = line.stations.Count - 1;
-                for (int i = 0; i <= last; i++) if (i > 0) st.Add(line.stations[i].s * outLen / Mathf.Max(1f, line.Length)); // туда (у начала — не стоим: уже стояли перед кольцом)
-                for (int i = last; i >= 0; i--) if (i < last) st.Add(backStart + (line.Length - line.stations[i].s) * outLen / Mathf.Max(1f, line.Length)); // обратно
+                int last = line.stations.Count - 1, backFrom = path.Length - (line.loopA != null ? line.loopA.Length : 0) - n;
+                // остановка — точно напротив перрона: ближайшая точка своей колеи (колея на кривой длиннее или короче оси)
+                float Project(int from, int count, Vector3 q)
+                {
+                    float best = 1e9f, bs = 0f;
+                    for (int i = from; i + 1 < from + count; i++)
+                    {
+                        Vector3 a = path[i], b = path[i + 1]; var ab = b - a; ab.y = 0; var aq = q - a; aq.y = 0;
+                        float u = Mathf.Clamp01(Vector3.Dot(aq, ab) / Mathf.Max(1e-4f, ab.sqrMagnitude));
+                        var pq = aq - ab * u; float dd = pq.sqrMagnitude;
+                        if (dd < best) { best = dd; bs = acc[i] + (acc[i + 1] - acc[i]) * u; }
+                    }
+                    return bs;
+                }
+                for (int i = 0; i <= last; i++) if (i > 0) st.Add(Project(0, n, line.stations[i].pos)); // туда (у начала — не стоим: уже стояли перед кольцом)
+                for (int i = last; i >= 0; i--) if (i < last) st.Add(Project(backFrom, n, line.stations[i].pos)); // обратно
                 st.Sort();
                 stops = st.ToArray();
                 cycle = 0;
@@ -889,7 +956,22 @@ namespace FoxLife
             }
             static float Len(List<Vector3> p) { float s = 0; for (int i = 1; i < p.Count; i++) s += (p[i] - p[i - 1]).magnitude; return s; }
             float Gap(int i) => i + 1 < stops.Length ? stops[i + 1] - stops[i] : total - stops[i] + stops[0];
-            float Leg(int i) => Gap(i) / Speed + 3f;
+            // время перегона и путь от остановки: разгон — ход — торможение (короткий перегон — без хода на полной скорости)
+            float Leg(int i) { float g = Gap(i); return g >= Speed * Speed / Acc ? g / Speed + Speed / Acc : 2f * Mathf.Sqrt(g / Acc); }
+            float Run(int i, float t)
+            {
+                float g = Gap(i), ta = Speed / Acc, da = 0.5f * Speed * ta;
+                if (g >= 2f * da)
+                {
+                    float tc = (g - 2f * da) / Speed;
+                    if (t < ta) return 0.5f * Acc * t * t;
+                    if (t < ta + tc) return da + Speed * (t - ta);
+                    float t3 = Mathf.Min(t - ta - tc, ta); return da + Speed * tc + Speed * t3 - 0.5f * Acc * t3 * t3;
+                }
+                float vm = Mathf.Sqrt(g * Acc), th = vm / Acc;
+                if (t < th) return 0.5f * Acc * t * t;
+                float t2 = Mathf.Min(t - th, th); return g * 0.5f + vm * t2 - 0.5f * Acc * t2 * t2;
+            }
             Vector3 At(float s)
             {
                 s = Mathf.Repeat(s, total);
@@ -906,7 +988,7 @@ namespace FoxLife
                     if (t < Dwell) { s = stops[i]; break; }
                     t -= Dwell;
                     float L = Leg(i);
-                    if (t < L) { float u = t / L; s = stops[i] + Gap(i) * (u * u * (3f - 2f * u)); break; }
+                    if (t < L) { s = stops[i] + Mathf.Min(Gap(i), Run(i, t)); break; }
                     t -= L;
                 }
                 var p = At(s); var d = At(s + 3.5f) - At(s - 3.5f);
@@ -1020,6 +1102,14 @@ namespace FoxLife
                 Add("Spring", p, 4f, l => l.Spring(p, sd, outDir, lvl)); // с камнями кольца (до 3,8 м) — растения и тропинки вокруг, а не сквозь
                 WorldGraph.AddNode(WorldGraph.NodeKind.Spring, "Родник: " + w.name, p);
                 if (w.name.StartsWith("Лисий")) Spots["родник"] = p;
+            }
+            {
+                // родник Лисьего ручья — на гряде над долиной, у начала ручья
+                var p = Town.Creek.PointAt(0f); var outDir = (Town.Creek.PointAt(4f) - p).normalized; float lvl = Town.CreekLevel(0f) - 0.05f;
+                int sd = seed++;
+                Add("Spring", p, 4f, l => l.Spring(p, sd, outDir, lvl));
+                WorldGraph.AddNode(WorldGraph.NodeKind.Spring, "Родник: Лисий ручей", p);
+                Spots["родник"] = p;
             }
         }
 

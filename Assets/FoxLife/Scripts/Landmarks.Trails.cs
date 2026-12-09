@@ -217,7 +217,8 @@ namespace FoxLife
                 else if (zn == Zone.Elderwood || zn == Zone.Mosslight) f *= 1.2f;
                 else if (zn == Zone.Crystal) f *= 1.1f;
                 if (y > snowLine) f *= 1.35f;
-                if (Town.LotIdAt(x, z) >= 0 && !door[idx]) f *= 20f; // чужие дворы — в обход (участок — свой двор, а не проход)
+                int lid = Town.LotIdAt(x, z);
+                if (lid >= 0 && !door[idx] && !EmptyLot(Town.Lots[lid])) f *= 20f; // чужие дворы — в обход (участок — свой двор, а не проход); пустой участок — луг
                 if (yard[idx] && !door[idx]) f *= 4f; // за домом и сбоку — двор, огород: туда не ходят насквозь
                 fac[idx] = f;
             }
@@ -231,10 +232,10 @@ namespace FoxLife
                 float sl = Mathf.Abs(h[b] - h[a]) / len;
                 if (sl > 0.95f && !(paved[a] || paved[b]) && !(river[a] || river[b])) return float.PositiveInfinity; // обрыв — в обход (к настилу моста и к воде под будущим мостом — можно)
                 float c = len * fb * Tob(sl) * (sl > 0.45f ? 1f + 4f * (sl - 0.45f) : 1f);
-                if (wet[b] && !wet[a]) c += river[b] ? 150f : 30f; // ручей вброд, реку — мостом: где уже переходят (там и встанет мост)
+                if (wet[b] && !wet[a]) c += river[b] ? 150f : 60f; // ручей вброд, реку — мостом: где уже переходят (там и встанет мост)
                 if (wet[b]) c *= 4f; // и по воде вдоль русла не бредут: переходят поперёк
                 // по протоптанному идти легче (притяжение троп): чуть в сторону к общей тропе — лучше, чем своя по траве
-                return c * (1f - 0.35f * (1f - Mathf.Exp(-F[b] / 2f)));
+                return c * (1f - 0.45f * (1f - Mathf.Exp(-F[b] / 2f)));
             };
             // ---------- переезды: трамвай и шары быстрее ног ----------
             var extra = new Dictionary<int, List<(int, float)>>();
@@ -265,7 +266,7 @@ namespace FoxLife
             // ---------- поездки и протаптывание ----------
             var hc = new int[homes.Count]; for (int i = 0; i < homes.Count; i++) hc[i] = gd.Cell(homes[i].door);
             var pc = new int[places.Count]; for (int i = 0; i < places.Count; i++) pc[i] = gd.Cell(places[i].p);
-            var T = new float[n]; var acc = new float[n];
+            var T = new float[n];
             var lost = new List<WorldGraph.Home>();
             var keep = new HashSet<int>(); foreach (int c in hc) keep.Add(c); foreach (int c in pc) keep.Add(c);
             TripLog.Clear();
@@ -277,12 +278,64 @@ namespace FoxLife
             {
                 float x = gd.X(idx % gd.w), z = gd.Z(idx / gd.w);
                 if (TownNear(x - 2f, z - 2f, 4f) && StreetEdgePlanned(x, z, 3f) < 0f) F[idx] = 4f;
-                else if (Island.RoadDist(x, z) < 2f) F[idx] = 4f; // грузовая дорога между поселениями
                 else if (x > Town.VMinX && x < Town.VMinX + Town.VW && z > Town.VMinZ && z < Town.VMinZ + Town.VH)
                     foreach (var l in Town.StreetHints) if (l.Dist(x, z) < l.half) { F[idx] = 4f; break; }
             }
             for (int it = 0; it < 3; it++)
             {
+                if (it == 2)
+                {
+                    // переправы: лисички сначала переходили воду где придётся; там, где переходили больше всего
+                    // (самое оживлённое место в округе 30 м), ставят мост — и дальше все идут к мостам, а не вброд
+                    // (иначе тропа вдоль ручья петляла через каждую излучину, а рядом с мостом шла вторая переправа)
+                    var lab = new int[n]; var peaks = new List<(int c, float t, int id)>(); var q = new Queue<int>(); int nid = 0;
+                    for (int s0 = 0; s0 < n; s0++)
+                    {
+                        if (!wet[s0] || door[s0] || paved[s0] || T[s0] <= 0f || lab[s0] != 0) continue;
+                        int best = s0; nid++; lab[s0] = nid; q.Enqueue(s0);
+                        while (q.Count > 0)
+                        {
+                            int c = q.Dequeue(); if (T[c] > T[best]) best = c;
+                            int ci = c % gd.w, ck = c / gd.w;
+                            for (int dk = -1; dk <= 1; dk++) for (int di = -1; di <= 1; di++)
+                                {
+                                    int ii = ci + di, kk = ck + dk; if (ii < 0 || kk < 0 || ii >= gd.w || kk >= gd.h) continue;
+                                    int nn = ii + kk * gd.w;
+                                    if (wet[nn] && !door[nn] && !paved[nn] && T[nn] > 0f && lab[nn] == 0) { lab[nn] = nid; q.Enqueue(nn); }
+                                }
+                        }
+                        peaks.Add((best, T[best], nid));
+                    }
+                    peaks.Sort((a, b) => b.t.CompareTo(a.t));
+                    var kept = new List<(int c, float t, int id)>();
+                    foreach (var pk in peaks)
+                    {
+                        bool close = false; var pp = gd.P(pk.c);
+                        foreach (var k in kept) if ((gd.P(k.c) - pp).sqrMagnitude < 3600f) { close = true; break; }
+                        if (!close) kept.Add(pk);
+                    }
+                    // переправа — сам след перехода через всю ширину воды (клетки этой переправы с заметным трафиком
+                    // в 25 м от самого оживлённого места, на клетку шире), остальная вода — нет
+                    var ford = new bool[n];
+                    foreach (var k in kept)
+                    {
+                        var kp = gd.P(k.c);
+                        for (int i = 0; i < n; i++)
+                        {
+                            if (lab[i] != k.id || T[i] < k.t * 0.3f || (gd.P(i) - kp).sqrMagnitude > 625f) continue;
+                            int ci = i % gd.w, ck = i / gd.w;
+                            for (int dk = -1; dk <= 1; dk++) for (int di = -1; di <= 1; di++)
+                                {
+                                    int ii = ci + di, kk = ck + dk;
+                                    if (ii >= 0 && kk >= 0 && ii < gd.w && kk < gd.h) ford[ii + kk * gd.w] = true;
+                                }
+                        }
+                    }
+                    int closed = 0;
+                    for (int i = 0; i < n; i++)
+                        if (wet[i] && !door[i] && !paved[i] && !ford[i] && !float.IsInfinity(fac[i])) { fac[i] = float.PositiveInfinity; closed++; }
+                    Debug.Log($"FoxLife: тропы: переправ {kept.Count} (из {peaks.Count}), вода без переправы закрыта ({closed} клеток)");
+                }
                 if (it > 0)
                 {
                     // притяжение — от протоптанного на прошлом проходе, слегка размытое (соседние в шаг тропы сливаются)
@@ -297,7 +350,29 @@ namespace FoxLife
                 }
                 Array.Clear(T, 0, n);
                 lost.Clear();
-                for (int si = 0; si < homes.Count; si++)
+                int nth = Mathf.Clamp(Environment.ProcessorCount, 1, 8);
+                var Tt = new float[nth][]; var lostT = new List<WorldGraph.Home>[nth]; var logT = new List<(Vector2 a, Vector2 b, string why, float w, bool ok)>[nth];
+                var ths = new System.Threading.Thread[nth]; Exception thErr = null; int pass = it;
+                for (int th = 0; th < nth; th++)
+                {
+                    int me = th;
+                    Tt[me] = new float[n]; lostT[me] = new List<WorldGraph.Home>(); logT[me] = new List<(Vector2 a, Vector2 b, string why, float w, bool ok)>();
+                    var g = me == 0 ? gd : new Traffic.Grid(Island.X0, Island.Z0, Island.W, Island.H, 2f);
+                    ths[me] = new System.Threading.Thread(() =>
+                    {
+                        try { Walk(me, nth, g, Tt[me], new float[n], lostT[me], logT[me], pass); }
+                        catch (Exception e) { thErr = e; }
+                    }, 64 << 20);
+                    ths[me].Start();
+                }
+                foreach (var t0 in ths) t0.Join();
+                if (thErr != null) throw thErr;
+                for (int th = 0; th < nth; th++) { var a = Tt[th]; for (int i = 0; i < n; i++) T[i] += a[i]; lost.AddRange(lostT[th]); if (pass == 2) logged.AddRange(logT[th]); }
+                Debug.Log($"FoxLife: тропы: проход {it + 1} — {sw.ElapsedMilliseconds} мс ({nth} потоков)");
+            }
+            void Walk(int me, int nth, Traffic.Grid gd, float[] T, float[] acc, List<WorldGraph.Home> lost, List<(Vector2 a, Vector2 b, string why, float w, bool ok)> logged, int it)
+            {
+                for (int si = me; si < homes.Count; si += nth)
                 {
                     gd.Dijkstra(hc[si], cost, extra);
                     // в гости — к каждому дому (пара — один раз, но ходят в обе стороны), к каждому месту
@@ -306,7 +381,7 @@ namespace FoxLife
                         float c = gd.Dist(hc[ti]); if (float.IsInfinity(c)) continue;
                         float w = 2f * VisitW * Decay(c, VisitD);
                         acc[hc[ti]] += w;
-                        if (it == 2 && w > 0.2f && logged.Count < 400) logged.Add((homes[si].door, homes[ti].door, "в гости", w, true));
+                        if (it == 2 && w > 0.2f && logged.Count < 400 / nth) logged.Add((homes[si].door, homes[ti].door, "в гости", w, true));
                     }
                     bool any = false;
                     for (int pi = 0; pi < places.Count; pi++)
@@ -315,7 +390,7 @@ namespace FoxLife
                         any = true;
                         float w = places[pi].w * Decay(c, places[pi].D);
                         acc[pc[pi]] += w;
-                        if (it == 2 && w > 0.15f && logged.Count < 900) logged.Add((homes[si].door, places[pi].p, "к месту «" + places[pi].name + "»", w, true));
+                        if (it == 2 && w > 0.15f && logged.Count < 900 / nth) logged.Add((homes[si].door, places[pi].p, "к месту «" + places[pi].name + "»", w, true));
                     }
                     if (!any && homes[si].home != null) lost.Add(homes[si].home);
                     // вес целей — вдоль путей к ним (от дальних клеток к источнику): трафик каждой клетки пути
@@ -335,33 +410,20 @@ namespace FoxLife
                     }
                     if (order.Count > 0) { T[order[0]] += acc[order[0]]; acc[order[0]] = 0f; }
                 }
-                Debug.Log($"FoxLife: тропы: проход {it + 1} — {sw.ElapsedMilliseconds} мс");
             }
             foreach (var lg in logged) TripLog.Add(lg);
-            // товары (зерно, рыбу, дерево, шерсть) возят повозки по дорогам между поселениями — на трамвае их не возят;
-            // их трафик — по черновым дорогам (поездки между поселениями по закону тяготения, Island.PlanRoadNet)
-            if (Island.RoadTraffic != null)
-                for (int r = 0; r < Island.Roads.Length && r < Island.RoadTraffic.Count; r++)
-                {
-                    var rp = Island.Roads[r]; float cargo = Island.RoadTraffic[r] * 0.6f;
-                    var seen = new HashSet<int>();
-                    for (int i = 0; i + 1 < rp.Length; i++)
-                    {
-                        float L = (rp[i + 1] - rp[i]).magnitude;
-                        for (float d = 0; d < L; d += 1f) { int c = gd.Cell(Vector2.Lerp(rp[i], rp[i + 1], d / Mathf.Max(L, 1e-3f))); if (seen.Add(c)) T[c] += cargo; }
-                    }
-                }
             TrailT = T; TrailGrid = gd;
             // ---------- площади: где сходятся пути к рынку, фонтану, часам — а не «потому что так задумано» ----------
             ReshapePlazas(gd, T);
             // ---------- сеть: дороги (большой трафик), тропы, улицы долины ----------
-            var chains = Traffic.Network(gd, T, Traffic.Visible, keep, 5f);
+            var chains = Traffic.Network(gd, T, Traffic.Visible, keep, 10f, 200, c => float.IsInfinity(fac[c]) || yard[c] || fac[c] >= 4f);
             WorldGraph.Lanes.Clear();
             var roadLegs = new List<(List<Vector2> p, List<float> t, string name)>();
             var valley = new List<Town.Line>();
             int seed = 0;
             foreach (var ch in chains)
             {
+                if (ch.T < Traffic.Visible) continue; // хвост скелета, где почти не ходят, — не тропа
                 var mid = ch.p[ch.p.Count / 2];
                 bool inValley = mid.x > Town.VMinX && mid.x < Town.VMinX + Town.VW && mid.y > Town.VMinZ && mid.y < Town.VMinZ + Town.VH;
                 bool town = inValley || TownNear(mid.x - 2f, mid.y - 2f, 4f);
@@ -371,7 +433,7 @@ namespace FoxLife
                     roadLegs.Add((new List<Vector2>(ch.p), new List<float>(ch.t), nm));
                 }
                 else AddTrail(ch.p, ch.t, ch.T, seed++);
-                if (inValley) valley.Add(new Town.Line(Mathf.Max(0.8f, Traffic.Half(ch.T)), ch.T < 3f, Routes.Resample(new List<Vector2>(ch.p), 1.5f)));
+                if (inValley) valley.Add(new Town.Line(Mathf.Max(0.8f, Traffic.Half(ch.T)), ch.T < 15f, Routes.Resample(new List<Vector2>(ch.p), 1.5f)));
             }
             Island.SetRoadNet(roadLegs);
             if (valley.Count > 0) Town.SetStreets(valley.ToArray());
@@ -383,8 +445,11 @@ namespace FoxLife
             return lost;
         }
 
+        /// <summary>Пустой жилой участок — заготовка под дом: пока это просто луг, через него ходят.</summary>
+        public static bool EmptyLot(Town.LotDef l) => l.kind == LotKind.Home && l.template < 0;
+
         /// <summary>С какого трафика путь — дорога (возят повозки: уклон пологий, мосты под ширину), а не тропа.</summary>
-        const float RoadT = 15f;
+        const float RoadT = 110f;
 
         /// <summary>Вход участка долины: середина дорожки у края участка со стороны улицы.</summary>
         static Vector2 LotDoor(Town.LotDef l) => new Vector2(l.pathX, l.frontSouth ? l.rect.yMin - 0.6f : l.rect.yMax + 0.6f);
@@ -485,7 +550,7 @@ namespace FoxLife
             float hw = Traffic.Half(chainT);
             var w = new float[pts.Length];
             for (int i = 0; i < pts.Length; i++) w[i] = hw * (0.9f + 0.2f * Mathf.PerlinNoise(pts[i].x * 0.13f + seed, pts[i].y * 0.13f));
-            WorldGraph.Lanes.Add(new WorldGraph.Lane { name = chainT < 1f ? "тропка" : chainT < 6f ? "тропа" : "дорожка", p = pts, w = w, t = chainT });
+            WorldGraph.Lanes.Add(new WorldGraph.Lane { name = chainT < 4f ? "тропка" : chainT < 25f ? "тропа" : "дорожка", p = pts, w = w, t = chainT });
         }
 
         /// <summary>Рядом дом или большая постройка (край площади — у стен; прилавки, фонтан и фонари стоят на самой площади).</summary>

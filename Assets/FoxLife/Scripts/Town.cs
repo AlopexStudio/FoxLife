@@ -74,7 +74,7 @@ namespace FoxLife
         {
             if (!WorldFile.Loaded) return true;
             for (int i = 0; i < live.Count; i++) if (live[i].Contains(new Vector2(x, z))) return true;
-            return false;
+            return PathLiveAt(x, z);
         }
 
         /// <summary>Квадрат задевает правку редактора города.</summary>
@@ -83,7 +83,7 @@ namespace FoxLife
             if (!WorldFile.Loaded) return true;
             var q = new Rect(x0, z0, span, span);
             for (int i = 0; i < live.Count; i++) if (live[i].Overlaps(q)) return true;
-            return false;
+            return PathLiveNear(q);
         }
 
         /// <summary>Участок есть и он нужного вида (для достопримечательностей, привязанных к участкам).</summary>
@@ -95,7 +95,7 @@ namespace FoxLife
         static LotDef L(string n, int x, int z, int w, int h, LotKind k, bool south, float px, int tpl = 0) =>
             new LotDef { name = n, rect = new RectInt(x, z, w, h), kind = k, frontSouth = south, pathX = px, template = tpl };
 
-        static readonly LotDef[] DefaultLots =
+        public static readonly LotDef[] DefaultLots =
         {
             L("Лисий дом", 0, 0, 20, 16, LotKind.Home, true, 4.5f),
             L("Дом у ручья", -26, 2, 18, 14, LotKind.Home, true, -18.5f, 0),
@@ -270,6 +270,28 @@ namespace FoxLife
         static Line[] streets;
 
         /// <summary>Улицы долины по трафику (при запекании): кэши высот, ровных мест, дорожек участков и мостов — заново.</summary>
+        /// <summary>Улицы долины — снова из карты мира.</summary>
+        public static void ResetStreets() { streets = null; flat = null; lotPaths = null; bridges = null; }
+
+        // ---------- пути долины, пересчитанные после правок участков (Landmarks.UpdateValleyPaths) ----------
+        // там, где тропы изменились, земля красится по правилам (как правка игрока), а не берётся из карты
+        static bool[] pathLive; static RectInt pathLiveRect;
+        public static void SetPathLive(RectInt r, bool[] mask) { pathLive = mask; pathLiveRect = r; }
+        static bool PathLiveAt(float x, float z)
+        {
+            if (pathLive == null) return false;
+            int ix = Mathf.FloorToInt(x) - pathLiveRect.x, iz = Mathf.FloorToInt(z) - pathLiveRect.y;
+            return ix >= 0 && iz >= 0 && ix < pathLiveRect.width && iz < pathLiveRect.height && pathLive[ix + iz * pathLiveRect.width];
+        }
+        static bool PathLiveNear(Rect q)
+        {
+            if (pathLive == null) return false;
+            int x0 = Mathf.Max(0, Mathf.FloorToInt(q.xMin) - pathLiveRect.x), x1 = Mathf.Min(pathLiveRect.width - 1, Mathf.CeilToInt(q.xMax) - pathLiveRect.x);
+            int z0 = Mathf.Max(0, Mathf.FloorToInt(q.yMin) - pathLiveRect.y), z1 = Mathf.Min(pathLiveRect.height - 1, Mathf.CeilToInt(q.yMax) - pathLiveRect.y);
+            for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) if (pathLive[x + z * pathLiveRect.width]) return true;
+            return false;
+        }
+
         public static void SetStreets(Line[] l)
         {
             streets = l; flat = null; lotPaths = null; bridges = null;
@@ -298,10 +320,11 @@ namespace FoxLife
             new Line(0.9f, true, P(27, 18), P(18, 26), P(10, 33), P(8, 36)),
         };
 
-        // Лисий ручей: сбегает с холмов севернее долины (Island.Streams[3]), через пруд в парке, дальше на юго-запад —
+        // Лисий ручей: из родника на гряде севернее долины, через пруд в парке, дальше на юго-запад —
         // за край долины, через Золотые поля к морю (Island.Streams[4])
         // ось ложбины ручья; само русло петляет вокруг неё излучинами (MakeCreek)
-        static readonly Vector2[] CreekAxis = { P(-104, 100), P(-99, 80), P(-94, 66), P(-80, 52), P(-66, 38), P(-54, 26), P(-43, 16), P(-37, 8), P(-34, 0), P(-33, -6), P(-32, -14), P(-31, -21), P(-30, -27),
+        // исток — родник на гребне гряды над долиной (севернее гребня земля уже ниже: ручей не может «перелезть» гряду)
+        static readonly Vector2[] CreekAxis = { P(-100, 87), P(-99, 80), P(-94, 66), P(-80, 52), P(-66, 38), P(-54, 26), P(-43, 16), P(-37, 8), P(-34, 0), P(-33, -6), P(-32, -14), P(-31, -21), P(-30, -27),
             P(-30.5f, -33), P(-32, -40), P(-35, -50), P(-40, -62), P(-46, -74), P(-52, -86), P(-58, -98) };
         static Line creek;
         public static Line Creek => creek ?? (creek = MakeCreek());
@@ -725,7 +748,7 @@ namespace FoxLife
                 int n = 0;
                 foreach (var t in WorldFile.Data.valleyTrees)
                 {
-                    if (LiveAt(t.x, t.z) && (FlatDist(t.x, t.z) < 1.2f || LotIdAt(t.x, t.z) >= 0)) continue;
+                    if (LiveAt(t.x, t.z) && (FlatDist(t.x, t.z) < 1.2f || LotIdAt(t.x, t.z) >= 0 || WorldGraph.LaneEdge(t.x, t.z, out _, out _) < 1f)) continue;
                     h.PlantTree(new Vector3(t.x, 0, t.z), t.s, t.pine);
                     if (++n % 12 == 0) yield return null;
                 }

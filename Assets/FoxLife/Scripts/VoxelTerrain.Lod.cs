@@ -94,6 +94,7 @@ namespace FoxLife
         /// Реки и ручьи выше уровня моря: лента воды на своём уровне поверх русла (вокселная вода — только на уровне моря).
         /// Уровень вдоль русла только опускается; где он резко падает — перекат с пеной.
         /// </summary>
+        Material brookMat;
         void BuildBrooks()
         {
             if (waterMat == null) waterMat = new Material(Shader.Find("FoxLife/Water"));
@@ -125,13 +126,19 @@ namespace FoxLife
                     // пена — только на настоящем перекате (вода падает круче ~30 % на шаге), а не на каждом спуске:
                     // иначе по всей ленте бежали белые полосы. Глубина цвета — настоящая (вода над дном у оси),
                     // как у рек на уровне моря: ручей синий, а не бледная плёнка
-                    float stepLen = i + 1 < n ? Mathf.Max(0.5f, (p[i + 1] - p[i]).magnitude) : 1f;
-                    float fall = i + 1 < n ? Mathf.Clamp01(((y - surf(i + 1)) / stepLen - 0.3f) * 2.5f) : 0f;
+                    // водопад: вода падает круче ~45 % (по соседним шагам, чтобы и край ленты был тем же) — белые струи,
+                    // бегущие вниз (шейдер, канал b); у подножия — бурлящая пена (канал r), дальше — снова гладь
+                    float Drop(int j) { int a = Mathf.Max(start, j - 1), b = Mathf.Min(n - 1, j + 1); float L = 0; for (int k = a; k < b; k++) L += (p[k + 1] - p[k]).magnitude; return L > 0.1f ? (surf(a) - surf(b)) / L : 0f; }
+                    float fall = Mathf.Clamp01((Drop(i) - 0.35f) * 2.2f);
+                    float foam = 0f;
+                    for (int k = i - 1, steps = 0; k >= start && steps < 4; k--, steps++) foam = Mathf.Max(foam, Mathf.Clamp01((Drop(k) - 0.35f) * 2.2f) * (1f - steps * 0.22f));
+                    foam = Mathf.Max(0f, foam - fall);
                     float deep = Mathf.Clamp01((y - Town.Height(p[i].x, p[i].y)) / 1.2f);
-                    var col = new Color32((byte)(fall * 200), (byte)Mathf.RoundToInt(Mathf.Lerp(0.42f, 0.85f, deep) * 255f), 0, 255);
+                    var col = new Color32((byte)(foam * 230), (byte)Mathf.RoundToInt(Mathf.Lerp(0.42f, 0.85f, deep) * 255f), (byte)(fall * 255), 255);
                     vl[i] = v.Count;
-                    v.Add(new Vector3(p[i].x - side.x * r, y, p[i].y - side.y * r)); c.Add(col);
-                    v.Add(new Vector3(p[i].x + side.x * l, y, p[i].y + side.y * l)); c.Add(col);
+                    // альфа — поперёк ленты (0 — у одного берега, 1 — у другого): струи водопада идут вдоль течения
+                    col.a = 0; v.Add(new Vector3(p[i].x - side.x * r, y, p[i].y - side.y * r)); c.Add(col);
+                    col.a = 255; v.Add(new Vector3(p[i].x + side.x * l, y, p[i].y + side.y * l)); c.Add(col);
                 }
                 for (int i = start; i + 1 < n; i++)
                 {
@@ -163,7 +170,8 @@ namespace FoxLife
             go.transform.SetParent(transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = waterMat;
+            if (brookMat == null) { brookMat = new Material(waterMat); brookMat.SetFloat("_Ribbon", 1f); } // лента: водопады и пена у подножия
+            mr.sharedMaterial = brookMat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
         }

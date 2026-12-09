@@ -30,7 +30,9 @@ namespace FoxLife
             ("Западный горный ручей", M(0.42f, 0.15f), LakeC, 1, 1.2f, 2f, 0.6f, true, "озеро Мистмир"),
             ("Восточный горный ручей", M(0.645f, 0.155f), LakeC, 1, 1.2f, 2f, 0.6f, true, "озеро Мистмир"),
             ("Ручей Старолесья", M(0.73f, 0.27f), M(0.965f, 0.255f), 2, 1.3f, 2.4f, 0.6f, true, "море у Старолесья"),
-            ("Лисий ручей (верховье)", new Vector2(-52f, 206f), new Vector2(-104f, 100f), 0, 1.1f, 1.5f, 0.6f, true, "Лисья Долина"),
+            // ручей Цветущих холмов — с северного склона гряды над долиной к северному морю (раньше он шёл на юг, в долину,
+            // и вода «взбиралась» на гряду: долина за грядой выше северной низины)
+            ("Ручей Цветущих холмов", new Vector2(-38f, 160f), new Vector2(-60f, 300f), 2, 1.0f, 1.6f, 0.6f, true, "северное море"),
             ("Лисий ручей (низовье)", new Vector2(-58f, -98f), new Vector2(-410f, -186f), 2, 1.6f, 2.6f, 0.6f, false, "западное море"),
         };
 
@@ -96,6 +98,20 @@ namespace FoxLife
                     if (def.goal != 0)
                         for (int i = 0; i < n; i++) { float tail = w.length - acc[i]; if (tail < 40f) w.surf[i] = Mathf.Min(w.surf[i], WaterLevel + tail * 0.08f); }
                     // (уровень держим по земле: «плёсы», поднятые над ней, висели пластинами над склоном — вода «текла вверх»)
+                    // родник — там, где вода выходит к земле: если путь от задуманного истока сначала идёт в горку (уровень
+                    // воды уже ниже земли на метры), русло там было бы сухой канавой — исток сдвигаем ниже по течению
+                    if (def.spring)
+                    {
+                        int cut = 0;
+                        for (int i = 0; i < n * 2 / 5; i++) if (NatForWater(pts[i].x, pts[i].y) - 0.35f - w.surf[i] > 1.8f) cut = i + 1;
+                        if (cut > 0 && n - cut > 20)
+                        {
+                            var np = new Vector2[n - cut]; var ns = new float[n - cut];
+                            System.Array.Copy(pts, cut, np, 0, n - cut); System.Array.Copy(w.surf, cut, ns, 0, n - cut);
+                            w.p = np; w.surf = ns; w.length -= acc[cut];
+                            Debug.Log($"FoxLife: реки: исток «{def.name}» сдвинут на {acc[cut]:0} м вниз (выше русло было бы сухим)");
+                        }
+                    }
                     list.Add(w);
                 }
             }
@@ -171,6 +187,9 @@ namespace FoxLife
             float grow = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 180f));
             float reach = Mathf.Lerp(14f, 64f, grow);
             if (d > reach) return h;
+            // берег держит воду: где земля сбоку ниже уровня (русло вдоль склона, ложбинка поперёк), — невысокий вал
+            // до уровня воды, иначе лента воды висела краем над низким берегом
+            if (surf > WaterLevel + 0.08f && e < 4f && h < surf + 0.2f) h = Mathf.Lerp(surf + 0.2f, h, Smooth(1.2f, 4f, e));
             float bank = bed + Smooth(0f, 2.5f, e) * 0.9f + e * Mathf.Lerp(0.25f, 0.1f, grow) + e * e * Mathf.Lerp(0.03f, 0.012f, grow);
             // у истока ручей ещё не успел врезаться: глубина вырезки ограничена (не щель с отвесными стенами),
             // вниз по течению — всё глубже (настоящая долина)

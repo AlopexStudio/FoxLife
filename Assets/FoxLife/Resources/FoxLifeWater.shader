@@ -11,6 +11,7 @@ Shader "FoxLife/Water"
         _Pixel ("Pixel size", Float) = 0.125
         _LodClip ("Far view clip", Float) = 0
         _Horizon ("Horizon sea", Float) = 0
+        _Ribbon ("Brook ribbon", Float) = 0
     }
     SubShader
     {
@@ -28,7 +29,7 @@ Shader "FoxLife/Water"
             #include "FoxLit.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 half4 _Shallow, _Deep, _Sky, _Foam;
-                float _Pixel, _LodClip, _Horizon;
+                float _Pixel, _LodClip, _Horizon, _Ribbon;
             CBUFFER_END
             struct Attributes { float4 positionOS : POSITION; half4 color : COLOR; };
             struct Varyings { float4 positionCS : SV_POSITION; float3 wp : TEXCOORD0; half4 col : COLOR; float fogCoord : TEXCOORD1; };
@@ -85,9 +86,26 @@ Shader "FoxLife/Water"
                 float spec = pow(saturate(dot(n, hv)), 90) * 0.9;
                 c.rgb += min(spec, 0.9) * ml.color;
                 // пена у берега: бегущие полоски
-                float foam = shore * smoothstep(0.55, 0.9, sin(t * 1.6 + (q.x + q.y) * 2.1) * 0.5 + 0.5 + (1 - depth) * 0.3);
+                // пена у берега моря — бегущие полоски; у подножия водопада (лента ручья) — бурлящие пятна
+                float churn = sin(q.x * 3.7 + t * 4.1) * sin(q.y * 3.3 - t * 3.6) * 0.5 + 0.5;
+                float stripes = sin(t * 1.6 + (q.x + q.y) * 2.1) * 0.5 + 0.5;
+                float foam = shore * smoothstep(0.55, 0.9, lerp(stripes + (1 - depth) * 0.3, churn + 0.25, _Ribbon));
                 c.rgb = lerp(c.rgb, _Foam.rgb * min(light, 1.3), foam * 0.65);
                 c.a = max(c.a, foam * 0.9);
+                // водопад: струи бегут вниз — светлые полосы по высоте, у каждой «струйки» (столбца пикселей) свой ход
+                float fall = i.col.b * _Ribbon;
+                if (fall > 0.01)
+                {
+                    // струйки — столбцы поперёк ленты (альфа вершин), каждая падает своим ходом; полосы — по высоте
+                    float colm = floor(i.col.a * 14.0);
+                    float rnd = frac(sin(colm * 12.9898 + 3.1) * 43758.5453);
+                    float yq = floor(i.wp.y / _Pixel) * _Pixel;
+                    float streak = frac(yq * (0.35 + rnd * 0.25) + t * (1.2 + rnd * 0.8) + rnd * 5.0);
+                    float white = smoothstep(0.55, 0.92, streak) + smoothstep(0.85, 1.0, rnd) * 0.4;
+                    half3 fc = lerp(_Shallow.rgb * 1.15, _Foam.rgb, saturate(white * 0.85 + 0.12));
+                    c.rgb = lerp(c.rgb, fc * min(light, 1.3), fall * 0.85);
+                    c.a = lerp(c.a, 0.9, fall);
+                }
                 c.rgb = MixFog(c.rgb, i.fogCoord);
                 // у горизонта море тает в дымке (цвет тумана = цвет неба): края мира не видно ни под каким углом
                 // (для всей воды одинаково — и у острова, и за краем карты: иначе на краю карты в море видна прямая граница)

@@ -498,6 +498,12 @@ namespace FoxLife
                 Town.SetLots(defs);
             }
             else Town.ResetLots();
+            {
+                // пути долины — по участкам: если список не тот, что в карте, они считаются заново (а не во время игры)
+                var lived = new bool[Town.Lots.Length];
+                foreach (var f in s.foxes) if (f != null && f.home >= 0 && f.home < lived.Length && !f.stored) lived[f.home] = true;
+                Landmarks.UpdateValleyPaths(lived);
+            }
             g.townName = string.IsNullOrEmpty(s.townName) ? "Лисья Долина" : s.townName;
             yield return g.ResetWorldAsync(false);
             bool ok = true;

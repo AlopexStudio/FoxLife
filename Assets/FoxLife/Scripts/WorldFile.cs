@@ -250,7 +250,12 @@ namespace FoxLife
         public static IslandFoliage.Plant[] PlantsIn(int tx, int tz)
         {
             if (!Loaded || tx < 0 || tz < 0 || tx >= IslandFoliage.TilesX || tz >= IslandFoliage.TilesZ) return Array.Empty<IslandFoliage.Plant>();
-            return plantTiles[tx + tz * IslandFoliage.TilesX];
+            var all = plantTiles[tx + tz * IslandFoliage.TilesX];
+            // там, где пути долины пересчитаны после правок участков, растения на новых тропах не растут
+            if (!Town.LiveNear(Island.X0 + tx * 64f, Island.Z0 + tz * 64f, 64f)) return all;
+            var keep = new List<IslandFoliage.Plant>(all.Length);
+            foreach (var p in all) if (!Town.LiveAt(p.x, p.z) || WorldGraph.LaneEdge(p.x, p.z, out _, out _) > 0.8f) keep.Add(p);
+            return keep.ToArray();
         }
 
         public static byte[] WritePlants(List<IslandFoliage.Plant>[] tiles)

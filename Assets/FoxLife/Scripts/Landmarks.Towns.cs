@@ -631,7 +631,7 @@ namespace FoxLife
         static void AddGridHome(Vector2 c, float yaw, int seed, HouseKind kind, float ex, float ez)
         {
             float r = Mathf.Sqrt(ex * ex + ez * ez);
-            AddPad(c, new Vector2(ex + 0.5f, ez + 0.5f), 1.5f);
+            AddPad(c, new Vector2(ex + 0.5f, ez + 0.5f), 1.5f, yaw);
             int cul = (int)CultureAt(c);
             Add("House", c, r, l => l.House(c, yaw, seed, kind, cul), yaw, new Vector2(ex, ez));
             var face = new Vector2(-Mathf.Sin(yaw * Mathf.Deg2Rad), -Mathf.Cos(yaw * Mathf.Deg2Rad));
