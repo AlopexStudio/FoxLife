@@ -150,7 +150,7 @@ namespace FoxLife
                 var ww = w;
                 // у родника вода — в его каменной чаше (постройка): лента начинается за её краем, а не поверх камней
                 int st = 0;
-                if (w.spring) while (st + 2 < acc.Length && acc[st] < 3.6f) st++;
+                if (w.spring) while (st + 2 < acc.Length && acc[st] < 2.2f) st++; // от жёлоба-перелива чаши
                 Ribbon(w.p, i => ww.surf[i] - 0.05f, i => ww.HalfAt(acc[i]), st);
             }
             // ручей долины в горах — тоже лентой (в низине он вокселной водой)

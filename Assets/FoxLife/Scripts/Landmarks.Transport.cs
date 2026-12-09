@@ -28,9 +28,9 @@ namespace FoxLife
             {
                 var p = kv.Value;
                 if (kv.Key.StartsWith("станция") || IsTechSpot(kv.Key) || Island.LakeDist(p.x, p.y) < 1.3f || G(p) < 0.3f) continue;
-                if (WorldGraph.PathDist(p.x, p.y) < 12f) continue;
                 float sr = 4f;
                 foreach (var st in sites) if ((st.p - p).sqrMagnitude < 1f) sr = Mathf.Max(sr, st.r);
+                if (WorldGraph.PathDist(p.x, p.y) < sr + 10f) continue; // тропа доходит до места (к его краю) — фуникулёр не нужен
                 // нижняя станция — у обочины дороги; из всех точек дорог в 160 м — та, откуда путь короче всего
                 // и свободен: не сквозь постройки (горячий источник, дом), не над водой, подъём не круче ~50°
                 Vector2 b = p, t = p; float bestScore = float.MaxValue; string why = "нет дороги ближе 160 м";

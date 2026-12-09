@@ -14,7 +14,7 @@ namespace FoxLife
         readonly int w, h;
         readonly List<int>[] cells;
         public readonly List<Vector2> A = new List<Vector2>(), B = new List<Vector2>();
-        public readonly List<float> YA = new List<float>(), YB = new List<float>(), TA = new List<float>(), TB = new List<float>();
+        public readonly List<float> YA = new List<float>(), YB = new List<float>(), TA = new List<float>(), TB = new List<float>(), WA = new List<float>(), WB = new List<float>();
         public readonly List<int> Tag = new List<int>();
 
         public SegGrid(float margin)
@@ -25,10 +25,10 @@ namespace FoxLife
             cells = new List<int>[w * h];
         }
 
-        public void Add(Vector2 a, Vector2 b, float ya, float yb, float ta, float tb, int tag)
+        public void Add(Vector2 a, Vector2 b, float ya, float yb, float ta, float tb, int tag, float wa = 0f, float wb = 0f)
         {
             int idx = A.Count;
-            A.Add(a); B.Add(b); YA.Add(ya); YB.Add(yb); TA.Add(ta); TB.Add(tb); Tag.Add(tag);
+            A.Add(a); B.Add(b); YA.Add(ya); YB.Add(yb); TA.Add(ta); TB.Add(tb); Tag.Add(tag); WA.Add(wa); WB.Add(wb);
             int i0 = Mathf.Max(0, Mathf.FloorToInt((Mathf.Min(a.x, b.x) - margin - x0) / Cell)), i1 = Mathf.Min(w - 1, Mathf.FloorToInt((Mathf.Max(a.x, b.x) + margin - x0) / Cell));
             int k0 = Mathf.Max(0, Mathf.FloorToInt((Mathf.Min(a.y, b.y) - margin - z0) / Cell)), k1 = Mathf.Min(h - 1, Mathf.FloorToInt((Mathf.Max(a.y, b.y) + margin - z0) / Cell));
             for (int k = k0; k <= k1; k++)
@@ -41,13 +41,13 @@ namespace FoxLife
         }
 
         /// <summary>Ломаная с высотами (y может быть null) — t в метрах от начала.</summary>
-        public void AddLine(IList<Vector2> p, IList<float> y, int tag)
+        public void AddLine(IList<Vector2> p, IList<float> y, int tag, IList<float> w = null)
         {
             float t = 0;
             for (int i = 0; i + 1 < p.Count; i++)
             {
                 float len = (p[i + 1] - p[i]).magnitude;
-                Add(p[i], p[i + 1], y != null ? y[i] : 0, y != null ? y[i + 1] : 0, t, t + len, tag);
+                Add(p[i], p[i + 1], y != null ? y[i] : 0, y != null ? y[i + 1] : 0, t, t + len, tag, w != null ? w[i] : 0f, w != null ? w[i + 1] : 0f);
                 t += len;
             }
         }
@@ -71,6 +71,26 @@ namespace FoxLife
         }
 
         public float Nearest(float x, float z) => Nearest(x, z, out _, out _, out _);
+
+        /// <summary>Насколько точка дальше края ближайшей ломаной (ширина — WA/WB у отрезков); на ней — меньше нуля.</summary>
+        public float Edge(float x, float z, out float y, out int tag, out float w)
+        {
+            y = 0; tag = -1; w = 0;
+            int i = Mathf.FloorToInt((x - x0) / Cell), k = Mathf.FloorToInt((z - z0) / Cell);
+            if (i < 0 || k < 0 || i >= this.w || k >= h) return 999f;
+            var l = cells[i + k * this.w];
+            if (l == null) return 999f;
+            float best = 999f; var q = new Vector2(x, z);
+            foreach (int s in l)
+            {
+                var a = A[s]; var ab = B[s] - a;
+                float u = Mathf.Clamp01(Vector2.Dot(q - a, ab) / Mathf.Max(1e-5f, ab.sqrMagnitude));
+                float ww = Mathf.Lerp(WA[s], WB[s], u);
+                float d = (a + ab * u - q).magnitude - ww;
+                if (d < best) { best = d; y = Mathf.Lerp(YA[s], YB[s], u); tag = Tag[s]; w = ww; }
+            }
+            return best;
+        }
     }
 
     /// <summary>

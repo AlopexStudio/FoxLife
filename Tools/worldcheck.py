@@ -174,6 +174,28 @@ if bad.any():
     kk, ii = np.argwhere(bad)[0]
     P("земля ≠ высоты", xx[kk, ii], zz[kk, ii], f"верх столбиков расходится с сеткой высот в {bad.sum()} точках (первая {where(xx[kk, ii], zz[kk, ii])}: {gm[kk, ii]:.2f} против {hm[kk, ii]:.2f})")
 
+# 1б. прямые уступы рельефа: ступень выше 1,5 м, тянущаяся по прямой дальше 15 м, — след рамки или обрезанной маски
+# (природа так не режет: обрывы извилистые). Сетка высот 1 м, перепад между соседями
+dzh = np.abs(np.diff(hgrid, axis=0)); dxh = np.abs(np.diff(hgrid, axis=1))
+for arr, axis_name in ((dzh, "z"), (dxh, "x")):
+    lab, nlab = ndimage.label(arr > 1.5)
+    if nlab == 0: continue
+    objs = ndimage.find_objects(lab)
+    for li, sl in enumerate(objs):
+        if sl is None: continue
+        ys, xs = np.nonzero(lab[sl] == li + 1)
+        if len(ys) < 15: continue
+        ys = ys + sl[0].start; xs = xs + sl[1].start
+        span = max(np.ptp(ys), np.ptp(xs))
+        if span < 15: continue
+        # прямизна: разброс поперёк главного направления
+        pts2 = np.stack([xs, ys], 1).astype(float); pts2 -= pts2.mean(0)
+        ev = np.linalg.eigvalsh(np.cov(pts2.T)) if len(pts2) > 2 else np.array([0, 1])
+        if np.sqrt(max(ev[0], 0)) < 0.8:
+            cx, cz = X0 + xs.mean(), Z0 + ys.mean()
+            if h_at(cx, cz) < 0.5: continue  # берег у воды
+            P("прямой уступ", cx, cz, f"уступ рельефа выше 1,5 м по прямой на {span} м у {where(cx, cz)} — шов, а не природа")
+
 # пути карты (дороги, тропинки, улицы) — маска по столбикам из векторов карты
 wimg = Image.new("1", (CX, CZ), 0)
 wd = ImageDraw.Draw(wimg)
@@ -425,8 +447,23 @@ ov = render(ground[2::4, 2::4], surf[2::4, 2::4], wet[2::4, 2::4], 1.0)
 img = Image.fromarray(ov)
 d = ImageDraw.Draw(img)
 fm = fsite[1::2, 1::2] > 0
+fid = (fsite[1::2, 1::2].astype(np.int32) & 0x7FFF) - 1
+# растения долины, записанные украшениями (древнее дерево, кувшинки, цветочные арки) — цветом растений, а не построек
+GREEN = {"Valley:Древнее дерево", "Valley:Кувшинки", "Valley:Цветочная арка", "Valley:Куст", "Valley:Живая изгородь", "Valley:Грибы"}
+green_ids = np.array([i for i, st in enumerate(sites) if st["kind"] in GREEN] or [-5])
 ys, xs = np.nonzero(fm[::-1])
-for y, x in zip(ys, xs): img.putpixel((int(x), int(y)), (150, 70, 60))
+gmask = np.isin(fid[::-1], green_ids)
+for y, x in zip(ys, xs): img.putpixel((int(x), int(y)), (52, 110, 52) if gmask[y, x] else (150, 70, 60))
+# дома Лисьей Долины — из города карты (town.foxtown): стены всех этажей
+try:
+    town = json.load(open(os.path.join(MAP, "town.foxtown"), encoding="utf-8-sig"))
+    for e in town["edges"]:
+        if e["kind"] not in (1, 2, 3, 4, 9, 10, 11, 12): continue
+        x, z = e["x"], e["z"]
+        a = (x - X0, IH - 1 - (z - Z0)); b = (x - X0 + (0 if e["v"] else 1), IH - 1 - (z + (1 if e["v"] else 0) - Z0))
+        d.line([a, b], fill=(120, 50, 45), width=1)
+except FileNotFoundError:
+    pass
 for x, y, z, k, sc in plants[::3]:
     if PLANT[int(k)] in ("Flowers", "Rock", "Reed"): continue
     img.putpixel((int(x - X0), int(IH - 1 - (z - Z0))), (52, 96, 52))

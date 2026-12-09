@@ -161,12 +161,23 @@ namespace FoxLife
                 case Zone.Cape: return "Край острова, где живёт маяк";
                 case Zone.Sunshell: return "Тёплый песок и ракушки";
                 case Zone.Coast: return "Шум прибоя";
+                case Zone.Sea: return "Солёный ветер и далёкие паруса";
                 case Zone.Capital: return "Окрестности столицы";
                 default: return "Луга, где пасутся облака";
             }
         }
 
         public static CultureDef Def(int culture) => Cultures[Mathf.Clamp(culture, 0, Cultures.Length - 1)];
+
+        /// <summary>Цвет с небольшим разбросом оттенка, насыщенности и яркости (у каждого дома — свой).</summary>
+        static Color Jitter(Color c, int seed, float dh, float ds, float dv)
+        {
+            Color.RGBToHSV(c, out float h, out float s, out float v);
+            h = Mathf.Repeat(h + (Hs(seed, 51, 1) - 0.5f) * 2f * dh, 1f);
+            s = Mathf.Clamp01(s + (Hs(seed, 52, 1) - 0.5f) * 2f * ds);
+            v = Mathf.Clamp01(v + (Hs(seed, 53, 1) - 0.5f) * 2f * dv);
+            var r = Color.HSVToRGB(h, s, v); r.a = c.a; return r;
+        }
 
         /// <summary>Насколько крыша культуры выступает за стены (свес, загнутые концы, камни) — для зазоров между домами.</summary>
         public static float EaveOf(int culture)
@@ -187,12 +198,16 @@ namespace FoxLife
         /// <summary>Облик дома: палитра культуры поверх облика его вида.</summary>
         static void ApplyCulture(ref Look k, CultureDef c, HouseKind kind, int seed)
         {
-            k.wall = Pick(c.walls, seed, 2);
-            k.roofA = Pick(c.roofs, seed, 3);
+            // общий облик поселения, но каждый дом — свой: оттенок стен и крыши чуть гуляет (краска выцвела,
+            // черепицу перекладывали), дверь и ставни — по вкусу хозяев, крыша — круче или положе
+            k.wall = Jitter(Pick(c.walls, seed, 2), seed, 0.02f, 0.06f, 0.05f);
+            k.roofA = Jitter(Pick(c.roofs, seed, 3), seed + 5, 0.015f, 0.08f, 0.07f);
             k.roofB = Color.Lerp(k.roofA, Color.black, 0.12f);
             if (c.trim.a > 0f) k.trim = c.trim;
-            if (c.door.a > 0f) k.door = c.door;
-            if (c.shutter.a > 0f) k.shutter = c.shutter;
+            var doors = Hx("#7A4E2E", "#5A86B5", "#C8664F", "#5F8F5A", "#E0B04A", "#8E5A78", "#4F8F8A", "#B5473A");
+            k.door = c.door.a > 0f && Hs(seed, 41, 2) < 0.5f ? c.door : Pick(doors, seed, 41);
+            if (c.shutter.a > 0f) k.shutter = Hs(seed, 42, 2) < 0.6f ? c.shutter : Jitter(c.shutter, seed + 9, 0.08f, 0.1f, 0.1f);
+            k.pitch *= 0.88f + Hs(seed, 43, 2) * 0.24f;
             k.shutters = c.shutters || k.shutters && c.wall != WallMat.ShellStone;
             k.flowers = c.flowers || k.flowers;
             k.frame = c.wall == WallMat.HalfTimber;

@@ -118,8 +118,9 @@ namespace FoxLife
                 case Zone.Fields: return Terrace(2.5f + Fbm(w.x, w.y, 3, 0.009f) * 9f, 1.5f, 2.5f);
                 case Zone.Crystal:
                 {
-                    float crag = Mathf.Pow(Ridged(w.x, w.y, 4, 0.024f), 2.2f);
-                    return Terrace(8f + Fbm(x, y, 2, 0.02f) * 6f, 4f, 1.6f) + crag * 26f;
+                    // столовые скалы и гряды пошире (а не лабиринт тонких «червяков» из гребней): реже и крупнее
+                    float crag = Mathf.Pow(Ridged(w.x, w.y, 3, 0.013f), 2.6f);
+                    return Terrace(8f + Fbm(x, y, 2, 0.016f) * 7f, 4f, 1.4f) + crag * 24f;
                 }
                 case Zone.Highlands:
                 {
@@ -212,10 +213,16 @@ namespace FoxLife
                     // общий подъём суши к северу и широкие увалы
                     float v = (Z1 - z) / H;
                     float uplift = Fbm(x, z, 3, 0.0022f) * 9f + (1f - v) * 7f;
-                    float inland = Smooth(0f, Mathf.Lerp(45f, 8f, cliff), cd);
-                    float hh = 0.8f + (relief + uplift) * inland;
-                    // берег: пляж или обрыв
+                    // берег — не одинаковое кольцо откоса вокруг всего острова: где скалистая зона и мыс — обрыв к морю,
+                    // где мягкие породы — прибрежная низина разной ширины (от 70 до 260 м): земля поднимается от пляжа
+                    // полого, сначала почти ровно (пойма, дюны, луга у моря), к холмам — круче
                     cliff *= Smooth(0.35f, 0.6f, Mathf.PerlinNoise(x * 0.015f, z * 0.015f) + 0.2f);
+                    float plain = Fbm(x + 311f, z - 97f, 2, 0.0035f);
+                    float reachC = Mathf.Lerp(Mathf.Lerp(70f, 260f, Smooth(0.3f, 0.7f, plain)), 10f, cliff);
+                    float tc = Mathf.Clamp01(cd / reachC);
+                    float inland = Mathf.Lerp(Mathf.Pow(Mathf.SmoothStep(0f, 1f, tc), 1.3f), 1f - (1f - tc) * (1f - tc), cliff);
+                    inland = Mathf.Clamp01(inland);
+                    float hh = 0.8f + (relief + uplift) * inland;
                     float beachW = Mathf.Lerp(13f, 2.5f, cliff) + wts[(int)Zone.Sunshell] * 22f;
                     if (cd < beachW)
                     {

@@ -317,7 +317,7 @@ namespace FoxLife
                 if (G.mode != Mode.Create) HouseholdStrip();
                 switch (G.mode)
                 {
-                    case Mode.Live: PlaceBanner(); PortraitCard(); InfoPanel(); Notifications(); KnockNotice(); break;
+                    case Mode.Live: PortraitCard(); InfoPanel(); Notifications(); KnockNotice(); break;
                     case Mode.Build: BuildToolbar(); BuildPanel(); break;
                     case Mode.Style: StylePanel(); break;
                     case Mode.Create: CreatePanel(); break;

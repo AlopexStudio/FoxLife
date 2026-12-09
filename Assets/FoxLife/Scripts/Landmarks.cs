@@ -185,7 +185,7 @@ namespace FoxLife
         public static bool NearHamlet(float x, float z) => HamletEdge(x, z) < 0f;
 
         /// <summary>Место на дороге или рельсах (с запасом r): постройки сюда не ставим.</summary>
-        static bool OnWay(Vector2 p, float r) => Island.RoadDist(p.x, p.y) < r + 2.2f || WorldGraph.RailDist(p.x, p.y) < r + 2.6f;
+        static bool OnWay(Vector2 p, float r) => Island.RoadEdge(p.x, p.y) < r + 0.5f || WorldGraph.RailDist(p.x, p.y) < r + WorldGraph.RailHalf + 1.2f;
 
         static long Key(int cx, int cz) => ((long)cx << 32) ^ (uint)cz;
 
@@ -268,6 +268,21 @@ namespace FoxLife
                 }
         }
 
+        /// <summary>Площадка на заданной высоте (перрон — вровень с путями), а не на средней высоте земли.</summary>
+        static void AddPadAt(Vector2 p, Vector2 half, float y, float lim)
+        {
+            if (WorldFile.Loaded) return;
+            var pad = new Pad { p = p, half = half, y = Mathf.Round(y * 4f) / 4f, lim = lim };
+            int idx = pads.Count; pads.Add(pad);
+            float reach = half.magnitude + 2f + lim * 2.6f;
+            for (int i = Mathf.FloorToInt((p.x - reach) / 16f); i <= Mathf.FloorToInt((p.x + reach) / 16f); i++)
+                for (int k = Mathf.FloorToInt((p.y - reach) / 16f); k <= Mathf.FloorToInt((p.y + reach) / 16f); k++)
+                {
+                    if (!padCells.TryGetValue(Key(i, k), out var l)) padCells[Key(i, k)] = l = new List<int>();
+                    l.Add(idx);
+                }
+        }
+
         /// <summary>Высота земли с учётом площадок под постройками (вызывает <see cref="Island.IslandHeight"/>).</summary>
         public static float PadHeight(float x, float z, float h)
         {
@@ -288,7 +303,7 @@ namespace FoxLife
             }
             if (wSum <= 0f) return h;
             // откос площадки не заходит на улицу: к её краю гаснет (иначе поперёк мостовой — уступ)
-            if (TownNear(x - 2f, z - 2f, 4f)) wMax *= Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.2f, 1.2f, StreetEdge(x, z, 3f, out _)));
+            if (TownNear(x - 2f, z - 2f, 4f)) wMax *= Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.2f, 1.2f, StreetEdgePlanned(x, z, 3f)));
             return Mathf.Lerp(h, tSum / wSum, wMax);
         }
 

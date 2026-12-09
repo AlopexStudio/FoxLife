@@ -35,7 +35,7 @@ namespace FoxLife
 
         [Serializable] public class ObjRec { public string k; public float[] f; public int[] i; }
         [Serializable] public class SiteRec { public string kind; public float x, z, r, yaw, bx, bz; public bool way; public int home = -1; public List<ObjRec> objs = new List<ObjRec>(); }
-        [Serializable] public class PathRec { public string name; public float[] p; public float[] y; public int[] stairs; public float half; public bool dirt; }
+        [Serializable] public class PathRec { public string name; public float[] p; public float[] y; public float[] w; public float[] t; public int[] stairs; public float half; public bool dirt; }
         [Serializable] public class PlazaRec { public float[] p; public bool cobble; public int culture = -1; }
         [Serializable] public class StationRec { public string name; public float s, x, y, z, dx, dz; }
         [Serializable] public class TramRec { public string name; public float r, g, b; public float[] pts, acc; public int[] mode; public bool[] inValley; public List<StationRec> stations = new List<StationRec>(); }
@@ -45,6 +45,8 @@ namespace FoxLife
         [Serializable] public class BalloonRec { public string from, to; public float ax, ay, az, bx, by, bz; }
         [Serializable] public class RiverRec { public string name, source, mouth; public float[] p; }
         [Serializable] public class SpotRec { public string name; public float x, z; }
+        /// <summary>Поездка модели трафика (откуда, куда, зачем, сколько раз в день, нашёлся ли путь) — для проверки троп.</summary>
+        [Serializable] public class TripRec { public float ax, az, bx, bz, w; public string why; public bool ok; }
         [Serializable] public class BridgeRec { public float cx, cz, dx, dz, len, width; }
         [Serializable] public class TreeRec { public float x, z, s; public bool pine; }
         [Serializable] public class FlowerRec { public float x, z; public int seed; }
@@ -77,6 +79,7 @@ namespace FoxLife
             public List<PathRec> roads = new List<PathRec>();
             public List<PathRec> lanes = new List<PathRec>();
             public List<PathRec> streets = new List<PathRec>();
+            public List<PathRec> valleyStreets = new List<PathRec>(); // улицы Лисьей Долины (для проверок и карты)
             public List<PlazaRec> plazas = new List<PlazaRec>();
             public List<TramRec> trams = new List<TramRec>();
             public List<WayRec> waterways = new List<WayRec>();
@@ -84,6 +87,7 @@ namespace FoxLife
             public List<BalloonRec> balloons = new List<BalloonRec>();
             public List<BridgeRec> bridges = new List<BridgeRec>();
             public List<SpotRec> spots = new List<SpotRec>();
+            public List<TripRec> trips = new List<TripRec>();
             // долина: ручей с уровнем воды по метрам, пруд, участки, по которым запечена земля, деревья
             public CreekRec creek;
             public List<VLotRec> valleyLots = new List<VLotRec>();
@@ -100,6 +104,8 @@ namespace FoxLife
         /// <summary>Запекание карты: игра работает на генераторах и записывает результат (<c>-worldbake</c>).</summary>
         public static bool BakeMode;
         public static string Dir => Path.Combine(Application.streamingAssetsPath, "World");
+        /// <summary>Город по умолчанию (Лисья Долина): участки, стены и комнаты всех этажей, мебель, семьи — файл города карты.</summary>
+        public static string TownPath => Path.Combine(Dir, "town.foxtown");
 
         static bool tried;
         static WorldJson data;
@@ -321,10 +327,17 @@ namespace FoxLife
         public static Vector2[] V2s(float[] p) { var a = new Vector2[p.Length / 2]; for (int i = 0; i < a.Length; i++) a[i] = new Vector2(p[i * 2], p[i * 2 + 1]); return a; }
         public static float[] Flat(Vector2[] a) { var p = new float[a.Length * 2]; for (int i = 0; i < a.Length; i++) { p[i * 2] = a[i].x; p[i * 2 + 1] = a[i].y; } return p; }
 
-        public static void LoadRoads(List<Vector2[]> list, List<float[]> ys, List<string> names)
+        public static void LoadRoads(List<Vector2[]> list, List<float[]> ys, List<string> names, List<float[]> ws, List<float[]> ts)
         {
-            foreach (var r in data.roads) { list.Add(V2s(r.p)); ys.Add(r.y); names.Add(r.name); }
+            foreach (var r in data.roads)
+            {
+                list.Add(V2s(r.p)); ys.Add(r.y); names.Add(r.name);
+                int n = r.p.Length / 2;
+                ws.Add(r.w != null && r.w.Length == n ? r.w : Fill(n, 1.7f)); ts.Add(r.t != null && r.t.Length == n ? r.t : Fill(n, 20f));
+            }
         }
+
+        static float[] Fill(int n, float v) { var a = new float[n]; for (int i = 0; i < n; i++) a[i] = v; return a; }
 
         public static void LoadWays(List<Island.Waterway> list)
         {

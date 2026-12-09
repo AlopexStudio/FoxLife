@@ -91,8 +91,23 @@ namespace FoxLife
                         w.surf[i] = s;
                     }
                     // к устью (озеро, море) — плавно опускаемся к уровню моря
+                    // (только на последних метрах: прежнее «не круче 6 % от самого устья» опускало воду у родника на десятки
+                    // метров ниже склона, и русло прорезало вокруг родника огромный амфитеатр)
                     if (def.goal != 0)
-                        for (int i = 0; i < n; i++) w.surf[i] = Mathf.Min(w.surf[i], WaterLevel + (w.length - acc[i]) * 0.06f);
+                        for (int i = 0; i < n; i++) { float tail = w.length - acc[i]; if (tail < 40f) w.surf[i] = Mathf.Min(w.surf[i], WaterLevel + tail * 0.08f); }
+                    // горный ручей — плёсами и перекатами (как настоящий): вода стоит ровно, пока земля не уйдёт вниз
+                    // на 0,35–0,6 м, и там срывается маленьким водопадом; на равнине плёсы длинные, на круче — короткие
+                    if (def.spring)
+                    {
+                        float lvl = w.surf[0]; int last = 0;
+                        for (int i = 1; i < n; i++)
+                        {
+                            float drop = 0.35f + 0.25f * VoxelTerrain.Hash(i, 71, (int)def.src.x);
+                            bool atSea = w.surf[i] <= WaterLevel + 0.3f;
+                            if (atSea || lvl - w.surf[i] > drop || acc[i] - acc[last] > 26f) { lvl = w.surf[i]; last = i; }
+                            w.surf[i] = Mathf.Min(lvl, w.surf[i - 1]);
+                        }
+                    }
                     list.Add(w);
                 }
             }
@@ -159,13 +174,20 @@ namespace FoxLife
         /// <summary>Русло: дно на своём уровне, пологая долина по сторонам (только опускаем землю).</summary>
         static float CarveWater(float x, float z, float h)
         {
-            float d = WaterNear(x, z, out float half, out float surf, out float bed);
+            float d = WaterNear(x, z, out float half, out float surf, out float bed, out float t);
             if (d > 64f) return h;
             float e = Mathf.Max(0f, d - half);
-            // русло с пологими берегами у воды, дальше — склоны ущелья: горы и холмы вокруг остаются на месте
-            // (широкая вырезка срезала середину горной цепи), на краю вырезка плавно сходит на нет
-            float bank = bed + Smooth(0f, 2.5f, e) * 0.9f + e * 0.1f + e * e * 0.012f;
-            return Mathf.Lerp(Mathf.Min(h, bank), h, Smooth(45f, 64f, d));
+            // долина растёт вниз по течению: у родника — неглубокая ложбинка (вода только вышла из склона), через
+            // сотню-другую метров — настоящая долина. Иначе вокруг родника вырезался полукруглый амфитеатр
+            // с отвесной стеной за спиной — ни одна речка так не начинается
+            float grow = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 180f));
+            float reach = Mathf.Lerp(14f, 64f, grow);
+            if (d > reach) return h;
+            float bank = bed + Smooth(0f, 2.5f, e) * 0.9f + e * Mathf.Lerp(0.25f, 0.1f, grow) + e * e * Mathf.Lerp(0.03f, 0.012f, grow);
+            // у истока ручей ещё не успел врезаться: глубина вырезки ограничена (не щель с отвесными стенами),
+            // вниз по течению — всё глубже (настоящая долина)
+            float carved = Mathf.Max(Mathf.Min(h, bank), h - Mathf.Lerp(3.2f, 40f, grow));
+            return Mathf.Lerp(carved, h, Smooth(reach * 0.7f, reach, d));
         }
     }
 }

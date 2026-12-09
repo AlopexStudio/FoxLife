@@ -21,7 +21,7 @@ namespace FoxLife
             var trams = WorldGraph.Trams;
             Landmarks.BakeInto(d, l);
             for (int ri = 0; ri < Island.Roads.Length; ri++)
-                d.roads.Add(new PathRec { name = Island.RoadNames[ri], p = Flat(Island.Roads[ri]), y = Island.RoadHeights[ri] });
+                d.roads.Add(new PathRec { name = Island.RoadNames[ri], p = Flat(Island.Roads[ri]), y = Island.RoadHeights[ri], w = Island.RoadHalf[ri], t = Island.RoadTrafficAt[ri] });
             foreach (var w in Island.Waterways)
                 d.waterways.Add(new WayRec { name = w.name, mouth = w.mouth, p = Flat(w.p), surf = w.surf, half0 = w.half0, half1 = w.half1, depth = w.depth, length = w.length, spring = w.spring });
             foreach (var tl in trams)
@@ -34,6 +34,7 @@ namespace FoxLife
             foreach (var lot in WorldPlan.Lots)
                 d.lots.Add(new LotRec { kind = lot.kind, home = lot.home, site = lot.site, future = lot.future, use = lot.use, x0 = lot.x0, z0 = lot.z0, x1 = lot.x1, z1 = lot.z1, x = lot.c.x, z = lot.c.y, yaw = lot.yaw, hw = lot.hw, front = lot.front, back = lot.back, doorX = lot.door.x, doorZ = lot.door.y });
             // долина: участки, по которым запечена земля, ручей с уровнем воды по метрам, пруд, деревья
+            foreach (var vs in Town.Streets) d.valleyStreets.Add(new PathRec { name = vs.footpath ? "тропа долины" : "улица долины", p = Flat(vs.p), half = vs.half, dirt = vs.footpath });
             foreach (var vl in Town.Lots)
                 d.valleyLots.Add(new VLotRec { name = vl.name, x = vl.rect.x, z = vl.rect.y, w = vl.rect.width, h = vl.rect.height, kind = (int)vl.kind, removed = vl.removed });
             {
@@ -77,7 +78,6 @@ namespace FoxLife
                 for (int rx = 0; rx < RX; rx++)
                 {
                     t.BakeGround(rx * Region, rz * Region, Region, top, surfB);
-                    parts.Add(EncodeRegion(rx, rz, top, surfB, hg));
                     for (int kk = 0; kk < Region && rz * Region + kk < CZ; kk++)
                         for (int ii = 0; ii < Region && rx * Region + ii < CX; ii++)
                         {
@@ -85,16 +85,7 @@ namespace FoxLife
                             allTop[j] = top[ii + kk * Region]; allSurf[j] = surfB[ii + kk * Region];
                         }
                 }
-            long bytes = 0;
-            using (var w = new BinaryWriter(File.Create(Path.Combine(dir, "ground.bin"))))
-            {
-                w.Write(parts.Count);
-                int off = 0;
-                w.Write(off);
-                foreach (var p in parts) { off += p.Length; w.Write(off); }
-                foreach (var p in parts) { w.Write(p); bytes += p.Length; }
-            }
-            log($"КАРТА МИРА земля: {RX * RZ} кусков, {bytes / 1024} КБ — {sw.ElapsedMilliseconds} мс");
+            long groundMs = sw.ElapsedMilliseconds;
 
             // след построек по сетке 0,5 м: номер места + 1 (старший бит — тут же и другое место), низ и верх в сантиметрах
             sw.Restart();
@@ -121,9 +112,28 @@ namespace FoxLife
             catch (Exception e) { log("КАРТА МИРА след построек: ошибка " + e); }
             // украшения долины (часовая башня, мельница, мосты, фонари…): место, габарит и след частей
             var house = Game.I != null ? Game.I.house : null;
+            var extraPlants = new List<IslandFoliage.Plant>(); // кусты, изгороди и валуны долины — растения и камни, как на всём острове
             if (house != null && house.propsRoot != null)
                 foreach (Transform c in house.propsRoot)
                 {
+                    if (c.name == "Куст" || c.name == "Живая изгородь" || c.name == "Валун")
+                    {
+                        // не «украшение-постройка», а растение карты (как куст или камень в любом другом месте острова)
+                        var bb = new Bounds(); bool has = false;
+                        foreach (var rr in c.GetComponentsInChildren<Renderer>()) { if (!has) { bb = rr.bounds; has = true; } else bb.Encapsulate(rr.bounds); }
+                        if (!has) continue;
+                        byte kind = c.name == "Валун" ? IslandFoliage.KindRock : IslandFoliage.KindBush;
+                        float len = Mathf.Max(bb.size.x, bb.size.z), wid = Mathf.Min(bb.size.x, bb.size.z);
+                        int n = c.name == "Живая изгородь" ? Mathf.Max(1, Mathf.RoundToInt(len / 1.3f)) : 1;
+                        var ax = bb.size.x >= bb.size.z ? Vector3.right : Vector3.forward;
+                        for (int k = 0; k < n; k++)
+                        {
+                            var p = bb.center + ax * ((n == 1 ? 0f : (k / (float)(n - 1) - 0.5f)) * (len - 1.2f));
+                            extraPlants.Add(new IslandFoliage.Plant { x = p.x, z = p.z, kind = kind, seed = (byte)(VoxelTerrain.Hash(Mathf.RoundToInt(p.x * 4), 7, Mathf.RoundToInt(p.z * 4)) * 255f),
+                                yaw = VoxelTerrain.Hash(Mathf.RoundToInt(p.x * 4), 8, Mathf.RoundToInt(p.z * 4)) * 360f, sc = Mathf.Clamp(Mathf.Max(wid, n == 1 ? len : wid) / 1.6f, 0.7f, 1.5f) });
+                        }
+                        continue;
+                    }
                     cur = d.sites.Count + d.valleyProps.Count;
                     var pr = c.GetComponent<PropRecipe>(); // украшение по рецепту — запись сохраняет и рецепт (игра строит по нему)
                     var rec = pr != null ? pr.rec : new VPropRec { x = c.position.x, z = c.position.z, yaw = c.eulerAngles.y };
@@ -160,6 +170,8 @@ namespace FoxLife
                 tiles[ti] = new List<IslandFoliage.Plant>();
                 gen.Clear();
                 IslandFoliage.GenTile(ti % IslandFoliage.TilesX, ti / IslandFoliage.TilesX, gen);
+                foreach (var ep in extraPlants)
+                    if (Mathf.FloorToInt((ep.x - Island.X0) / IslandFoliage.Tile) == ti % IslandFoliage.TilesX && Mathf.FloorToInt((ep.z - Island.Z0) / IslandFoliage.Tile) == ti / IslandFoliage.TilesX) gen.Add(ep);
                 foreach (var pl0 in gen)
                 {
                     var pl = pl0;
@@ -179,6 +191,58 @@ namespace FoxLife
                 }
                 plants += tiles[ti].Count;
             }
+            // лесная подстилка — только под кронами: тёмная земля без деревьев над ней ничем не объяснима
+            sw.Restart();
+            int litterOff = 0, litterOn = 0;
+            {
+                var canopy = new byte[Island.W * Island.H]; // 1 м: 2 — под кроной, 1 — у края кроны
+                void Crown(float x, float z, float r)
+                {
+                    int i0 = Mathf.FloorToInt(x - r - Island.X0), i1 = Mathf.CeilToInt(x + r - Island.X0), k0 = Mathf.FloorToInt(z - r - Island.Z0), k1 = Mathf.CeilToInt(z + r - Island.Z0);
+                    for (int k = Mathf.Max(0, k0); k <= Mathf.Min(Island.H - 1, k1); k++)
+                        for (int i = Mathf.Max(0, i0); i <= Mathf.Min(Island.W - 1, i1); i++)
+                        {
+                            float dd = new Vector2(Island.X0 + i + 0.5f - x, Island.Z0 + k + 0.5f - z).magnitude;
+                            byte v = dd < r * 0.8f ? (byte)2 : dd < r * 1.25f ? (byte)1 : (byte)0;
+                            if (v > canopy[i + k * Island.W]) canopy[i + k * Island.W] = v;
+                        }
+                }
+                foreach (var tl in tiles) foreach (var pl in tl) if (IslandFoliage.IsTree(pl.kind)) Crown(pl.x, pl.z, 2.1f * pl.sc);
+                foreach (var tr in d.valleyTrees) Crown(tr.x, tr.z, 2.3f * tr.s);
+                const int SGrass = 0, SForest = 7, SElder = 17, SWild = 10;
+                for (int ck = 0; ck < CZ; ck++)
+                    for (int ci = 0; ci < CX; ci++)
+                    {
+                        int j = ci + ck * CX; int sv = allSurf[j] & 31, hi = allSurf[j] & ~31;
+                        int cv = canopy[Mathf.Min(Island.W - 1, ci >> 2) + Mathf.Min(Island.H - 1, ck >> 2) * Island.W];
+                        float hsh = VoxelTerrain.Hash(ci, 97, ck);
+                        if ((sv == SForest || sv == SElder) && (cv == 0 || cv == 1 && hsh < 0.5f)) { allSurf[j] = (byte)(hi | (hsh < 0.12f ? SWild : SGrass)); litterOff++; }
+                        else if (sv == SGrass && (cv == 2 && hsh < 0.55f || cv == 1 && hsh < 0.18f)) { allSurf[j] = (byte)(hi | SForest); litterOn++; }
+                    }
+            }
+            long bytes = 0;
+            for (int rz = 0; rz < RZ; rz++)
+                for (int rx = 0; rx < RX; rx++)
+                {
+                    for (int kk = 0; kk < Region; kk++)
+                        for (int ii = 0; ii < Region; ii++)
+                        {
+                            int gi = rx * Region + ii, gk = rz * Region + kk;
+                            bool inside = gi < CX && gk < CZ;
+                            top[ii + kk * Region] = inside ? allTop[gi + gk * CX] : (short)0; surfB[ii + kk * Region] = inside ? allSurf[gi + gk * CX] : (byte)0;
+                        }
+                    parts.Add(EncodeRegion(rx, rz, top, surfB, hg));
+                }
+            using (var w = new BinaryWriter(File.Create(Path.Combine(dir, "ground.bin"))))
+            {
+                w.Write(parts.Count);
+                int off = 0;
+                w.Write(off);
+                foreach (var p in parts) { off += p.Length; w.Write(off); }
+                foreach (var p in parts) { w.Write(p); bytes += p.Length; }
+            }
+            log($"КАРТА МИРА земля: {RX * RZ} кусков, {bytes / 1024} КБ — {groundMs + sw.ElapsedMilliseconds} мс; подстилка под кронами: убрано {litterOff}, добавлено {litterOn} столбиков");
+            sw.Restart();
             var pb = WritePlants(tiles);
             File.WriteAllBytes(Path.Combine(dir, "plants.bin"), pb);
             log($"КАРТА МИРА растения: {plants} (убрано с путей, воды и построек {dropped}), {pb.Length / 1024} КБ — {sw.ElapsedMilliseconds} мс");

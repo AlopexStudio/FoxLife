@@ -53,7 +53,13 @@ namespace FoxLife
                     float s = 3f + (float)rnd.NextDouble() * 4f;
                     Shapes.Ball(st, 0, go.transform, new Vector3(x, s * 0.2f, z), new Vector3(s * 1.4f, s * 0.7f, s));
                 }
-                Shapes.Box(st, 0, go.transform, new Vector3(0, 0, 0), new Vector3(w, 1.2f, w * 0.45f));
+                // плоское основание — несколькими сплюснутыми шарами: прямоугольная плита снизу смотрелась огромным параллелограммом
+                for (int k = 0; k < 3; k++)
+                {
+                    float x = (k - 1) * w * 0.3f + ((float)rnd.NextDouble() - 0.5f) * 2f, z = ((float)rnd.NextDouble() - 0.5f) * w * 0.15f;
+                    float s = w * (0.35f + (float)rnd.NextDouble() * 0.15f);
+                    Shapes.Ball(st, 0, go.transform, new Vector3(x, 0f, z), new Vector3(s, 1.6f, s * 0.55f));
+                }
                 Voxelizer.Bake(go.transform, 0.5f);
                 foreach (var c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);
                 foreach (var r in go.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;

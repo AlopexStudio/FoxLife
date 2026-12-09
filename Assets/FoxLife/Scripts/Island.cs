@@ -92,7 +92,7 @@ namespace FoxLife
         public static readonly Vector3[] Islets = { new Vector3(LakeC.x - 26f, LakeC.y + 8f, 10f), new Vector3(LakeC.x + 35f, LakeC.y - 12f, 15f), new Vector3(LakeC.x - 61f, LakeC.y - 16f, 6.5f) };
 
         // долина: прямоугольник, где рельеф — прежний (Town.Natural и всё, что на нём)
-        const float VX0 = -96f, VZ0 = -84f, VX1 = 136f, VZ1 = 76f, VBlend = 85f; // широкий переход: край долины без крутых склонов
+        const float VX0 = -96f, VZ0 = -84f, VX1 = 136f, VZ1 = 76f, VBlend = 120f; // широкий переход: край долины без крутых склонов
 
         static float Smooth(float a, float b, float t) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a, b, t));
 
@@ -147,11 +147,26 @@ namespace FoxLife
         /// <summary>Вес долины: 1 — внутри прежней долины, 0 — дальше полосы перехода.</summary>
         public static float ValleyWeight(float x, float z)
         {
-            float dx = Mathf.Max(VX0 - x, 0, x - VX1), dz = Mathf.Max(VZ0 - z, 0, z - VZ1);
-            float d = Mathf.Sqrt(dx * dx + dz * dz);
+            // долина — не прямоугольник: скруглённые углы (радиус 45 м), край гуляет волнами двух размеров,
+            // переход к острову — широкий и пологий (без «чаши» с откосом по старой границе)
+            // (внутри прежнего прямоугольника — участки игры, там вес ровно 1: дома стоят на своей высоте)
+            const float R = 45f;
+            float ex = Mathf.Max(VX0 - x, 0, x - VX1), ez = Mathf.Max(VZ0 - z, 0, z - VZ1);
+            float d0 = Mathf.Sqrt(ex * ex + ez * ez);
+            if (d0 <= 0f) return 1f;
+            float dx = Mathf.Max(VX0 + R - x, 0, x - (VX1 - R)), dz = Mathf.Max(VZ0 + R - z, 0, z - (VZ1 - R));
+            float dr = Mathf.Sqrt(dx * dx + dz * dz) - R;
+            float d = Mathf.Lerp(d0, dr, Smooth(0f, 25f, d0));
+            d += ((Mathf.PerlinNoise(x * 0.012f + 3f, z * 0.012f + 17f) - 0.5f) * 50f + (Mathf.PerlinNoise(x * 0.04f + 9f, z * 0.04f + 1f) - 0.5f) * 14f) * Smooth(0f, 30f, d0);
             if (d <= 0f) return 1f;
-            d += (Mathf.PerlinNoise(x * 0.025f + 3f, z * 0.025f + 17f) - 0.5f) * 36f; // край долины — не прямоугольник
-            return 1f - Smooth(0, VBlend, Mathf.Max(0f, d));
+            float w = 1f - Smooth(0, VBlend, d);
+            // площадки соседних поселений (Вишнёвый Хутор, Пшеничная Горка) долина не перекраивает
+            for (int i = 0; i < Settlements.Length && w > 0f; i++)
+            {
+                float sd = (new Vector2(x, z) - Settlements[i].c).magnitude;
+                if (sd < Settlements[i].r * 2.2f) w *= Smooth(Settlements[i].r * 1.2f, Settlements[i].r * 2.2f, sd);
+            }
+            return w;
         }
 
         static float Blob(Vector2 c, float r, float x, float z, float noise = 0.25f)
@@ -399,35 +414,35 @@ namespace FoxLife
             // дорога идёт по земле: выравниваем только поперёк (высота дороги — сама земля, сглаженная вдоль).
             // Без резких порогов: где дорога далеко от земли, откос просто длиннее; у воды и у моря выравнивание
             // плавно сходит на нет (там мосты) — иначе на границе условия получается обрыв в несколько метров.
-            float rd = RoadDist(x, z, out float ryd);
-            if (rd < 22f)
+            float re = RoadEdge(x, z, out float ryd); // от края дороги (ширина у каждой своя — по трафику)
+            if (re < 20f)
             {
                 float wd = WaterNear(x, z, out float rwh), k = Smooth(rwh + 3f, rwh + 5f, wd) * Smooth(RiverHalf(z) + 3f, RiverHalf(z) + 5f, RiverDist(x, z)) * Smooth(-0.2f, 0.4f, h);
-                float reach = Mathf.Min(21f, 2.2f + Mathf.Abs(ryd - h) * 2f + 1.2f); // откосы насыпи и выемки ~1 : 2 (травяные)
-                if (k > 0f && rd < reach) h = Mathf.Lerp(h, Mathf.Lerp(ryd, h, Smooth(1.7f, reach, rd)), k);
+                float reach = Mathf.Min(19f, 0.5f + Mathf.Abs(ryd - h) * 2f + 1.2f); // откосы насыпи и выемки ~1 : 2 (травяные)
+                if (k > 0f && re < reach) h = Mathf.Lerp(h, Mathf.Lerp(ryd, h, Smooth(0f, reach, re)), k);
             }
             // рельсы: невысокая насыпь или неглубокая выемка (глубже — тоннель, выше — виадук, землю там не трогаем)
             float tr = WorldGraph.RailDist(x, z, out float ry, out int mode);
             // у начала виадука, пока он низко над сушей, — тоже насыпь (устой моста), иначе рельсы висят над откосом
             if ((mode == 0 || (mode == 1 && h > 0.3f && ry - h < 1.6f)) && tr < 22f)
             {
-                float reach = Mathf.Min(21f, 2.6f + Mathf.Abs(ry - h) * 2f + 1f);
+                float reach = Mathf.Min(22f, WorldGraph.RailHalf + 0.4f + Mathf.Abs(ry - h) * 2f + 1f);
                 float k = Mathf.Max(Smooth(-0.1f, 0.3f, h), ry - 0.15f < h ? 1f : 0f);
                 // откос насыпи не заходит на улицу поселения (уступ поперёк мостовой): у её края гаснет
-                if (tr < reach && tr > 2.2f && Landmarks.TownNear(x - 2f, z - 2f, 4f))
+                if (tr < reach && tr > WorldGraph.RailHalf + 0.4f && Landmarks.TownNear(x - 2f, z - 2f, 4f))
                     k *= Smooth(-0.2f, 1.2f, Landmarks.StreetEdge(x, z, 3f, out _));
-                if (tr < reach) h = Mathf.Lerp(h, Mathf.Lerp(ry - 0.15f, h, Smooth(2.2f, reach, tr)), k);
+                if (tr < reach) h = Mathf.Lerp(h, Mathf.Lerp(ry - 0.15f, h, Smooth(WorldGraph.RailHalf + 0.4f, reach, tr)), k);
             }
             // тропинки: земля под ними выровнена вдоль по профилю (немного, до ±0,7 м), края — плавные откосы
             if (WorldGraph.LanesGraded && h > -0.2f)
             {
-                float ld = WorldGraph.LaneDist(x, z, out float ly);
-                if (ld < 5f && !float.IsNaN(ly))
+                float le = WorldGraph.LaneEdge(x, z, out _, out float ly);
+                if (le < 4f && !float.IsNaN(ly))
                 {
-                    float reach = Mathf.Min(5f, 1.6f + Mathf.Abs(ly - h) * 2f);
+                    float reach = Mathf.Min(4f, 0.7f + Mathf.Abs(ly - h) * 2f);
                     float lw = WaterNear(x, z, out float lwh), kw = Smooth(lwh + 2f, lwh + 4f, lw); // русло не засыпаем — там мостик
-                    if (mode == 0) kw *= Smooth(2.2f, 4f, tr); // на переезде земля — по рельсам, тропинка подходит к ним
-                    if (ld < reach && kw > 0f) h = Mathf.Lerp(h, Mathf.Lerp(ly, h, Smooth(0.9f, reach, ld)), kw);
+                    if (mode == 0) kw *= Smooth(WorldGraph.RailHalf + 0.4f, WorldGraph.RailHalf + 2f, tr); // на переезде земля — по рельсам, тропинка подходит к ним
+                    if (le < reach && kw > 0f) h = Mathf.Lerp(h, Mathf.Lerp(ly, h, Smooth(0.05f, reach, le)), kw);
                 }
             }
             return h;

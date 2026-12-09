@@ -334,14 +334,21 @@ namespace FoxLife
         /// <summary>Насколько здесь лес (0 — поле, 1 — чаща): на опушке плавный переход.</summary>
         public static float ForestAmount(float x, float z)
         {
-            if (x < VMinX - 70 || x > VMinX + VW + 70 || z < VMinZ - 70 || z > VMinZ + VH + 70) return 0f;
+            if (x < VMinX - 130 || x > VMinX + VW + 130 || z < VMinZ - 130 || z > VMinZ + VH + 130) return 0f;
             float a = Mathf.InverseLerp(-44f, -56f, x + (Mathf.PerlinNoise(z * 0.05f, 3f) - 0.5f) * 12f + (Mathf.PerlinNoise(x * 0.15f, z * 0.15f) - 0.5f) * 5f);
             float b = Mathf.InverseLerp(-44f, -56f, z + (Mathf.PerlinNoise(x * 0.06f, 7f) - 0.5f) * 10f) * Mathf.InverseLerp(-16f, -26f, x);
             // к краю долины лес редеет постепенно (без прямой границы), дальше — свой лес острова
             float edge = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0.35f, 0.9f, Island.ValleyWeight(x, z) + (Mathf.PerlinNoise(x * 0.025f, z * 0.025f) - 0.5f) * 0.7f + (Mathf.PerlinNoise(x * 0.09f + 3f, z * 0.09f) - 0.5f) * 0.25f));
             return Mathf.Clamp01(Mathf.Max(a, b)) * edge;
         }
-        public static float MountainMask(float x, float z) => x < VMinX - 70 || x > VMinX + VW + 70 || z < VMinZ - 70 || z > VMinZ + VH + 70 ? 0f : Mathf.SmoothStep(0, 1, Mathf.InverseLerp(36f, 58f, z + (Mathf.PerlinNoise(x * 0.02f + 7f, 1f) - 0.5f) * 14f));
+        /// <summary>Горы долины (0..1): к краю её области сходят на нет плавно, по шуму — без прямого уступа по рамке.</summary>
+        public static float MountainMask(float x, float z)
+        {
+            if (x < VMinX - 130 || x > VMinX + VW + 130 || z < VMinZ - 130 || z > VMinZ + VH + 130) return 0f;
+            float m = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(36f, 58f, z + (Mathf.PerlinNoise(x * 0.02f + 7f, 1f) - 0.5f) * 14f));
+            // за горами долины — земля острова: горы долины тают туда, где долина отдаёт место острову
+            return m * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.05f, 0.6f, Island.ValleyWeight(x, z)));
+        }
 
         public static bool OnRoad(float x, float z)
         {
@@ -523,7 +530,8 @@ namespace FoxLife
             float core = Mathf.Max(Mathf.Max(-50f - x, 0, x - 116f), Mathf.Max(-46f - z, 0, z - 30f));
             float c = 1f - Mathf.SmoothStep(0, 1, core / 14f);
             float gentle = Mathf.PerlinNoise(x * 0.03f + 5f, z * 0.03f + 9f) * 1.7f - 0.45f;
-            float n = Mathf.PerlinNoise(x * 0.045f + 3.1f, z * 0.045f + 7.7f) * 2.6f + Mathf.PerlinNoise(x * 0.15f + 1.3f, z * 0.15f + 5.2f) * 0.5f - 0.5f;
+            // мелкая рябь (волна ~7 м) — едва заметная: сильнее она ложилась уступами вокселов «стиральной доской»
+            float n = Mathf.PerlinNoise(x * 0.045f + 3.1f, z * 0.045f + 7.7f) * 2.6f + Mathf.PerlinNoise(x * 0.15f + 1.3f, z * 0.15f + 5.2f) * 0.15f - 0.33f;
             foreach (var hl in Hills)
             {
                 float d = new Vector2(x - hl.x, z - hl.y).magnitude / hl.w;
@@ -718,49 +726,9 @@ namespace FoxLife
             put(new Vector3(16.5f, 0, 2.5f), 1.1f, false);
             put(new Vector3(17f, 0, 12.5f), 0.9f, true);
             put(new Vector3(2.5f, 0, 13.5f), 1f, false);
-            bool Free(float x, float z, float fdMin)
-            {
-                if (FlatDist(x, z) < fdMin || CreekDist(x, z) < 2.5f || PondDist(x, z) < PondR + 1.5f) return false;
-                if (new Vector2(x - MillPos.x, z - MillPos.y).magnitude < 6f) return false;
-                if (new Vector2(x - AncientPos.x, z - AncientPos.y).magnitude < 13f) return false;
-                return true;
-            }
-            // лес на западе: густо, ёлки вперемешку с лиственными
-            int placed = 0;
-            for (int i = 0; i < 6000 && placed < 260; i++)
-            {
-                float x = R(VMinX + 1, -40f), z = R(VMinZ + 1, VMinZ + VH - 1);
-                if (!InForest(x, z) || !Free(x, z, 1.2f)) continue;
-                if (Natural(x, z) > SnowLine - 1f) continue;
-                put(new Vector3(x, 0, z), R(0.9f, 1.6f), rnd.NextDouble() < 0.55);
-                placed++;
-                if (placed % 12 == 0) yield return null;
-            }
-            // горы: ёлки до линии снега, реже к вершинам
-            placed = 0;
-            for (int i = 0; i < 5000 && placed < 150; i++)
-            {
-                float x = R(VMinX + 1, VMinX + VW - 1), z = R(30f, VMinZ + VH - 1);
-                if (MountainMask(x, z) < 0.3f || !Free(x, z, 1.2f)) continue;
-                float ht = Natural(x, z);
-                if (ht > SnowLine - 0.5f || rnd.NextDouble() < ht / SnowLine * 0.7f) continue;
-                put(new Vector3(x, 0, z), R(0.8f, 1.3f), rnd.NextDouble() < 0.85);
-                placed++;
-                if (placed % 12 == 0) yield return null;
-            }
-            // рощи на холмах и пригорках долины
-            placed = 0;
-            for (int i = 0; i < 4000 && placed < 170; i++)
-            {
-                float x = R(-50f, VMinX + VW - 1), z = R(VMinZ + 1, 40f);
-                if (InForest(x, z) || MountainMask(x, z) > 0.3f || !Free(x, z, 1.2f)) continue;
-                float fd = FlatDist(x, z);
-                float clump = Mathf.PerlinNoise(x * 0.08f + 11f, z * 0.08f + 3f);
-                if (rnd.NextDouble() > clump * 1.2f + (fd > 8 ? 0.2f : -0.2f)) continue;
-                put(new Vector3(x, 0, z), R(0.8f, 1.4f), fd > 6 && rnd.NextDouble() < 0.4);
-                placed++;
-                if (placed % 12 == 0) yield return null;
-            }
+            // лес на западе, ёлки в горах и рощи на холмах — растения острова (IslandFoliage), по тем же правилам,
+            // что и вокруг: без прямоугольника по старой границе долины. Здесь — только деревья, посаженные лисами:
+            // во дворе, в парке и кольцом вокруг лесной поляны
             // парк
             Vector2[] spots = { new Vector2(-42, -16), new Vector2(-41, -30), new Vector2(-40, -39), new Vector2(-20, -39), new Vector2(-34, -40),
                 new Vector2(-19, -30), new Vector2(-19, -16), new Vector2(-37, -15), new Vector2(-21, -38), new Vector2(-36, -24) };
@@ -774,6 +742,7 @@ namespace FoxLife
                 if (LotIdAt(p.x, p.y) >= 0) continue;
                 put(new Vector3(p.x, 0, p.y), R(1.1f, 1.6f), i % 2 == 0);
             }
+            yield break;
         }
 
         // ================= украшения города (часть мира, строятся вместе с землёй) =================
@@ -1065,7 +1034,12 @@ namespace FoxLife
                 Put(g, lot, f, "bookshelf", s + 1, d - 1, 0, 1); Put(g, lot, f, "lamp", w - 1, 0, 0, 1); Put(g, lot, f, "plant", w - 1, d - 1, 0, 1);
             }
             else Put(g, lot, f, "computer", s, 0, 2);
-            if (tpl == 2) { Put(g, lot, f, "armchair", w + 1, 2, 2); Put(g, lot, f, "plant", w + 2, 0); }
+            if (tpl == 2)
+            {
+                // в башенку на второй этаж — лестница (раньше туда было не попасть), наверху — уголок с креслом
+                Put(g, lot, f, "stairs", w, 0, 0); Put(g, lot, f, "plant", w + 2, 0);
+                Put(g, lot, f, "armchair", w + 2, 2, 3, 1); Put(g, lot, f, "lamp", w + 2, 0, 0, 1);
+            }
             if (tpl == 0) { Put(g, lot, f, "pouf", 3, -1); Put(g, lot, f, "plant", 6, -1); }
             // двор
             int yz = f.south ? f.z0 + d + 1 : f.z0 - 2;
@@ -1215,6 +1189,8 @@ namespace FoxLife
             foreach (var lz in new[] { 5, 6 }) { Put(g, lot, f, "bookshelf", 0, lz, 3); Put(g, lot, f, "bookshelf", 15, lz, 1); }
             foreach (var lx in new[] { 4, 6, 10, 12 }) Put(g, lot, f, "armchair", lx, 6);
             Put(g, lot, f, "computer", 0, 0, 2); Put(g, lot, f, "armchair", 1, 2, 3);
+            Put(g, lot, f, "stairs", 2, 0, 0); // наверх, в звездочётную
+            Put(g, lot, f, "armchair", 0, 2, 1, 1); Put(g, lot, f, "lamp", 0, 0, 0, 1);
             Put(g, lot, f, "computer", 12, 0, 2);
             Put(g, lot, f, "table", 6, 3); Put(g, lot, f, "chair", 6, 2, 2); Put(g, lot, f, "chair", 7, 2, 2); Put(g, lot, f, "chair", 6, 4); Put(g, lot, f, "chair", 7, 4);
             Put(g, lot, f, "lamp", 5, 6); Put(g, lot, f, "lamp", 11, 6);

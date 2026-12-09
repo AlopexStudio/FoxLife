@@ -24,7 +24,7 @@ namespace FoxLife
         public enum NodeKind { Town, Village, Hamlet, Landmark, Station, BalloonPort, Spring, Mouth }
         public class Node { public NodeKind kind; public string name; public Vector2 p; }
         public class Home { public Vector2 p, door; public float yaw, r; public Landmarks.HouseKind kind; public int site = -1; public float[] yawBox; }
-        public class Lane { public string name; public Vector2[] p; public float[] y; public List<int> stairs = new List<int>(); }
+        public class Lane { public string name; public Vector2[] p; public float[] y; public float[] w; public float t = 1f; public List<int> stairs = new List<int>(); public float W(int i) => w != null && i < w.Length ? w[i] : 0.85f; }
         public class Station { public string name; public float s; public Vector3 pos; public Vector2 dir; }
         public class TramLine
         {
@@ -87,6 +87,9 @@ namespace FoxLife
             float gr = Routes.Grade(i0, k0, i1, k1, len);
             float c = len * (1f + 15f * gr + 1500f * Mathf.Max(0f, gr - 0.06f) * Mathf.Max(0f, gr - 0.06f)); // круче — выемка, насыпь или тоннель
             if (Routes.Wet(i1, k1)) c += len * 10f;
+            // вдоль реки (на её пойме) — дорого: линия пересекает реку поперёк, а не тянется виадуком вдоль русла
+            float rvd = Island.RiverDist(x, z), rh = Island.RiverHalf(z);
+            if (rvd > rh + 1f && rvd < rh + 30f) c += len * 3f;
             if (Routes.Valley(i1, k1) > 0.5f) c += len * 30f; // мимо Лисьей Долины, не по её улицам
             if (Island.LakeDist(x, z) < 1.08f) return float.PositiveInfinity;
             if (Island.RoadDist(x, z) < 8f) c += len * 4f; // не вдоль дороги (пересекать можно)
@@ -142,25 +145,68 @@ namespace FoxLife
             railsBuilding = false;
         }
 
+        /// <summary>Расстояние от оси двойного пути до оси каждой колеи (м): встречные вагоны расходятся, а не проезжают друг сквозь друга.</summary>
+        public const float TrackGap = 1.6f;
+        /// <summary>Половина ширины полотна двойного пути (щебень, шпалы) — от оси.</summary>
+        public const float RailHalf = 3.0f;
+
+        /// <summary>
+        /// Одна линия через весь остров — от Пшеничной Горки мимо Лисьей Долины в Хартбрук, оттуда через Мшистый лес
+        /// в Деревню на Сваях и вдоль берега к Ракушечному Причалу: каждое поселение на линии, пересадок нет.
+        /// Остановки — в поселениях; промежуточные — только там, где рядом живут (<see cref="AddCatchmentStops"/>).
+        /// </summary>
         static void MakeLines(List<TramLine> list)
         {
+            var S = Island.Settlements;
+            list.Add(MakeLine("Островная линия", new Color(0.79f, 0.29f, 0.25f), new[]
+                {
+                    Find(S[1].c + (ValleyStop - S[1].c).normalized * S[1].r * 1.25f, ValleyStop), // от края деревни, не через её лужайку
+                    Find(ValleyStop, M(0.465f, 0.645f)),
+                    // через реку в сотне метров южнее площади — прямым виадуком поперёк русла (Straighten), дальше на восток;
+                    // не через центр (там площадь и улицы) и не вниз к гавани с разворотом
+                    // поиск пути по склонам обходит речную долину ради пологого уклона (линия уходила к гавани и
+                    // возвращалась петлёй) — настоящая дорога перекидывает виадук: здесь — прямо поперёк долины
+                    Fixed(M(0.465f, 0.645f), M(0.57f, 0.64f)),
+                    Find(M(0.57f, 0.64f), M(0.70f, 0.49f)),
+                    Find(M(0.70f, 0.49f), S[4].c + (M(0.70f, 0.49f) - S[4].c).normalized * S[4].r * 1.3f),
+                    Find(S[4].c + (M(0.70f, 0.49f) - S[4].c).normalized * S[4].r * 1.3f, S[5].c),
+                },
+                ("Пшеничная Горка", S[1].c), ("Лисья Долина", ValleyStop), ("Хартбрук", S[0].c),
+                ("Деревня на Сваях", S[4].c), ("Ракушечный Причал", S[5].c)));
+        }
+
+        /// <summary>
+        /// Промежуточные остановки — где рядом живут: точка линии, у которой в 260 м больше всего домов, которым до
+        /// остановок поселений дальше 320 м; не ближе 420 м к соседней остановке. Без домов — без остановки.
+        /// </summary>
+        public static void AddCatchmentStops(TramLine line)
+        {
+            for (int round = 0; round < 3; round++)
             {
-                var S = Island.Settlements;
-                // мимо Лисьей Долины (не по жилым улицам): остановка у восточного выезда, к ней от долины — дорога
-                list.Add(MakeLine("Красная линия", new Color(0.79f, 0.29f, 0.25f), new[]
+                float bestS = -1f; int best = 0; Vector2 bp = Vector2.zero;
+                for (float s = 40f; s < line.Length - 40f; s += 15f)
+                {
+                    var p3 = line.At(s, out _); var p = new Vector2(p3.x, p3.z);
+                    bool near = false;
+                    foreach (var st in line.stations) if (Mathf.Abs(st.s - s) < 420f) near = true;
+                    if (near || line.ModeAt(s) != 0) continue;
+                    int cnt = 0;
+                    foreach (var h in Homes)
                     {
-                        Find(S[1].c + (ValleyStop - S[1].c).normalized * S[1].r * 1.25f, ValleyStop), // от края деревни, не через её лужайку
-                        Find(ValleyStop, M(0.47f, 0.605f)),
-                        // южнее площади, через реку — виадуком: поиском по рельефу (поперёк русла, где оно легло), а не
-                        // готовой ломаной — излучина реки могла лечь вдоль неё
-                        Find(M(0.47f, 0.605f), S[5].c),
-                    },
-                    ("Пшеничная Горка", S[1].c), ("Лисья Долина", ValleyStop), ("Луговая", M(0.40f, 0.565f)),
-                    ("Хартбрук", S[0].c), ("Вересковая", M(0.68f, 0.70f)), ("Ракушечный Причал", S[5].c)));
-                railNear.Clear(); MarkRail(list[list.Count - 1]);
-                // через Мшистый лес — остановка в самом лесу, а не там, где линия прошла бы мимо
-                list.Add(MakeLine("Синяя линия", new Color(0.24f, 0.5f, 0.65f), new[] { Find(M(0.565f, 0.55f), M(0.70f, 0.49f)), Find(M(0.70f, 0.49f), S[4].c) }, // остановки — по пути, без крюков
-                    ("Хартбрук-Восточная", M(0.565f, 0.55f)), ("Мшистый лес", M(0.70f, 0.49f)), ("Деревня на Сваях", S[4].c)));
+                        if ((h.p - p).sqrMagnitude > 260f * 260f) continue;
+                        bool served = false;
+                        foreach (var st in line.stations) if ((new Vector2(st.pos.x, st.pos.z) - h.p).sqrMagnitude < 320f * 320f) served = true;
+                        if (!served) cnt++;
+                    }
+                    if (cnt > best) { best = cnt; bestS = s; bp = p; }
+                }
+                if (best < 5 || bestS < 0f) break;
+                var z = Island.ZoneAt(bp.x, bp.y);
+                string name = z == Zone.Mosslight ? "Мшистый лес" : z == Zone.Highlands ? "Вересковая" : z == Zone.Fields ? "Полевая" : z == Zone.Birchwood ? "Берёзовая" : z == Zone.Elderwood ? "Старолесье" : "Луговая";
+                foreach (var st in line.stations) if (st.name == name) name += " вторая";
+                var pos = line.At(bestS, out var dir);
+                line.stations.Add(new Station { name = name, s = bestS, pos = pos, dir = new Vector2(dir.x, dir.z).normalized });
+                line.stations.Sort((a, b) => a.s.CompareTo(b.s));
             }
         }
 
@@ -191,6 +237,8 @@ namespace FoxLife
                     route = clean; fixedPt = fx;
                 }
             }
+            // через реку — прямо и поперёк русла (кратчайший виадук), а не дугой вдоль воды
+            Straighten(route, fixedPt);
             // настоящая железная дорога: без петель, без крюков на концах и без поворотов круче радиуса ~28 м
             RemoveLoops(route, fixedPt);
             TrimHooks(route, fixedPt);
@@ -297,6 +345,41 @@ namespace FoxLife
             }
             line.stations.Sort((a, b) => a.s.CompareTo(b.s));
             return line;
+        }
+
+        /// <summary>
+        /// Переход через реку и ручей — прямой и поперёк воды: середина перехода, направление с кратчайшим пролётом
+        /// (±60° от трассы), прямой отрезок на пролёт и по 30 м подходов с каждой стороны (точки закреплены).
+        /// </summary>
+        static void Straighten(List<Vector2> r, List<bool> fx)
+        {
+            bool Wet(Vector2 q) => Island.RiverDist(q.x, q.y) < Island.RiverHalf(q.y) + 1f || Island.WaterNear(q.x, q.y, out float h) < h + 1f;
+            for (int i = 1; i < r.Count - 1; i++)
+            {
+                if (!Wet(r[i])) continue;
+                int j = i; while (j < r.Count - 1 && Wet(r[j])) j++;
+                if (i < 30 || j > r.Count - 30) { i = j; continue; } // у концов линии — как есть
+                var c = (r[i - 1] + r[j]) * 0.5f; var road = (r[j] - r[i - 1]).normalized;
+                float ra = Mathf.Atan2(road.x, road.y), bestA = ra, bestL = float.MaxValue;
+                for (float da = -60f; da <= 60.1f; da += 5f)
+                {
+                    float an = ra + da * Mathf.Deg2Rad; var nd = new Vector2(Mathf.Sin(an), Mathf.Cos(an));
+                    float L = 0; for (float t = -40f; t <= 40f; t += 1f) if (Wet(c + nd * t)) L += 1f;
+                    L += Mathf.Abs(da) * 0.05f;
+                    if (L < bestL) { bestL = L; bestA = an; }
+                }
+                var dir = new Vector2(Mathf.Sin(bestA), Mathf.Cos(bestA));
+                if (Vector2.Dot(dir, road) < 0) dir = -dir;
+                float reach = bestL * 0.5f + 30f;
+                int s = i - 1, e = j;
+                while (s > 1 && (r[s] - c).magnitude < reach) s--;
+                while (e < r.Count - 2 && (r[e] - c).magnitude < reach) e++;
+                var mid = new List<Vector2>(); var mf = new List<bool>();
+                for (float t = -reach; t <= reach + 0.01f; t += 1.5f) { mid.Add(c + dir * t); mf.Add(true); }
+                r.RemoveRange(s + 1, e - s - 1); fx.RemoveRange(s + 1, e - s - 1);
+                r.InsertRange(s + 1, mid); fx.InsertRange(s + 1, mf);
+                i = s + 1 + mid.Count;
+            }
         }
 
         /// <summary>Петля трассы (путь вернулся к себе ближе 8 м) — вырезаем её.</summary>
@@ -455,6 +538,27 @@ namespace FoxLife
             LanesGraded = true;
         }
 
+        /// <summary>Насколько точка дальше края ближайшей тропы (на тропе — меньше нуля; до ~4 м), её трафик и высота профиля.</summary>
+        public static float LaneEdge(float x, float z, out float traffic, out float y)
+        {
+            traffic = 0f; y = float.NaN;
+            Landmarks.EnsurePlan();
+            if (laneGrid == null || !laneGrid.TryGetValue(GKey(Mathf.FloorToInt(x / 16f), Mathf.FloorToInt(z / 16f)), out var l)) return 99f;
+            float best = 99f;
+            var q = new Vector2(x, z);
+            foreach (var (li, si) in l)
+            {
+                var ln = Lanes[li];
+                var a = ln.p[si]; var ab = ln.p[si + 1] - a;
+                float k = Mathf.Clamp01(Vector2.Dot(q - a, ab) / Mathf.Max(1e-4f, ab.sqrMagnitude));
+                float d = (a + ab * k - q).magnitude - Mathf.Lerp(ln.W(si), ln.W(si + 1), k);
+                if (d < best) { best = d; traffic = ln.t; y = ln.y != null ? Mathf.Lerp(ln.y[si], ln.y[si + 1], k) : float.NaN; }
+            }
+            return best;
+        }
+
+        public static float LaneEdge(float x, float z) => LaneEdge(x, z, out _, out _);
+
         /// <summary>Расстояние до ближайшей тропинки и высота её профиля там (NaN — профиля нет).</summary>
         public static float LaneDist(float x, float z, out float y)
         {
@@ -484,7 +588,7 @@ namespace FoxLife
         }
 
         /// <summary>Здесь путь (дорога, рельсы, тропинка): деревья и постройки сюда не ставим.</summary>
-        public static bool Blocked(float x, float z) => Island.RoadDist(x, z) < 3.4f || RailDist(x, z, out _) < 3.4f || LaneDist(x, z) < 1.6f;
+        public static bool Blocked(float x, float z) => Island.RoadEdge(x, z) < 1.6f || RailDist(x, z, out _) < RailHalf + 1.6f || LaneEdge(x, z) < 0.6f;
 
         /// <summary>Цена шага для тропинки: пологие склоны, в обход построек; круто — можно, но там будут ступеньки.</summary>
         static float LaneCost(int i0, int k0, int i1, int k1, float len)

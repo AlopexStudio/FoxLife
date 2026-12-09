@@ -21,6 +21,8 @@ namespace FoxLife
         // ================= улицы и площади: данные и запросы =================
 
         static readonly List<float> streetHalf = new List<float>();
+        /// <summary>Половина ширины улицы в каждой точке — от трафика (null — по всей улице streetHalf).</summary>
+        static readonly List<float[]> streetW = new List<float[]>();
         static readonly List<bool> streetDirt = new List<bool>();
         static readonly List<Vector2[]> plazas = new List<Vector2[]>();
         static readonly List<bool> plazaCobble = new List<bool>();
@@ -30,7 +32,7 @@ namespace FoxLife
         public static IReadOnlyList<Vector2[]> Plazas { get { Ensure(); return plazas; } }
         public static IReadOnlyList<bool> PlazaCobble { get { Ensure(); return plazaCobble; } }
 
-        static void ClearStreets() { streets.Clear(); streetHalf.Clear(); streetDirt.Clear(); plazas.Clear(); plazaCobble.Clear(); plazaCulture.Clear(); sindex = null; }
+        static void ClearStreets() { streets.Clear(); streetHalf.Clear(); streetW.Clear(); streetDirt.Clear(); plazas.Clear(); plazaCobble.Clear(); plazaCulture.Clear(); sindex = null; }
 
         static int AddStreet(IList<Vector2> p, float half, bool dirt)
         {
@@ -45,14 +47,14 @@ namespace FoxLife
         // индекс отрезков улиц по клеткам 16 м (с запасом 20 м — расстояния точны до 20 м от края)
         const float SCell = 16f, SMargin = 20f;
         static Dictionary<long, List<int>> sindex;
-        static Vector2[] sa, sb; static int[] sst;
+        static Vector2[] sa, sb; static int[] sst; static float[] swa, swb;
         static List<Rect> townRects;
 
         static void EnsureStreetIndex()
         {
             if (sindex != null) return;
             sindex = new Dictionary<long, List<int>>();
-            var la = new List<Vector2>(); var lb = new List<Vector2>(); var ls = new List<int>();
+            var la = new List<Vector2>(); var lb = new List<Vector2>(); var ls = new List<int>(); var wa = new List<float>(); var wb = new List<float>();
             townRects = new List<Rect>();
             for (int s = 0; s < streets.Count; s++)
             {
@@ -61,6 +63,8 @@ namespace FoxLife
                 for (int i = 0; i + 1 < p.Length; i++)
                 {
                     int idx = la.Count; la.Add(p[i]); lb.Add(p[i + 1]); ls.Add(s);
+                    var sw = s < streetW.Count ? streetW[s] : null;
+                    wa.Add(sw != null && i + 1 < sw.Length ? sw[i] : streetHalf[s]); wb.Add(sw != null && i + 1 < sw.Length ? sw[i + 1] : streetHalf[s]);
                     float m = SMargin + streetHalf[s];
                     int i0 = Mathf.FloorToInt((Mathf.Min(p[i].x, p[i + 1].x) - m) / SCell), i1 = Mathf.FloorToInt((Mathf.Max(p[i].x, p[i + 1].x) + m) / SCell);
                     int k0 = Mathf.FloorToInt((Mathf.Min(p[i].y, p[i + 1].y) - m) / SCell), k1 = Mathf.FloorToInt((Mathf.Max(p[i].y, p[i + 1].y) + m) / SCell);
@@ -80,7 +84,7 @@ namespace FoxLife
                 foreach (var q in poly) { x0 = Mathf.Min(x0, q.x); z0 = Mathf.Min(z0, q.y); x1 = Mathf.Max(x1, q.x); z1 = Mathf.Max(z1, q.y); }
                 townRects.Add(Rect.MinMaxRect(x0 - 4f, z0 - 4f, x1 + 4f, z1 + 4f));
             }
-            sa = la.ToArray(); sb = lb.ToArray(); sst = ls.ToArray();
+            sa = la.ToArray(); sb = lb.ToArray(); sst = ls.ToArray(); swa = wa.ToArray(); swb = wb.ToArray();
         }
 
         static float SegDist(Vector2 a, Vector2 b, Vector2 p, out Vector2 on)
@@ -101,6 +105,16 @@ namespace FoxLife
             return d;
         }
 
+        /// <summary>Край улицы по задуманной ширине (как её закладывали при планировке), а не по ширине трафика.</summary>
+        public static float StreetEdgePlanned(float x, float z, float max)
+        {
+            Ensure(); EnsureStreetIndex();
+            if (!sindex.TryGetValue(Key(Mathf.FloorToInt(x / SCell), Mathf.FloorToInt(z / SCell)), out var l)) return max;
+            float best = max; var p = new Vector2(x, z);
+            foreach (int i in l) best = Mathf.Min(best, SegDist(sa[i], sb[i], p, out _) - streetHalf[sst[i]]);
+            return best;
+        }
+
         /// <summary>Расстояние до края ближайшей улицы (на улице — меньше нуля) и грунтовая ли она.</summary>
         public static float StreetEdge(float x, float z, float max, out bool dirt) => StreetEdge(new Vector2(x, z), max, -1, out dirt, out _, out _);
 
@@ -114,7 +128,9 @@ namespace FoxLife
             {
                 int s = sst[i];
                 if (s == skip) continue;
-                float d = SegDist(sa[i], sb[i], p, out var on) - streetHalf[s];
+                float d = SegDist(sa[i], sb[i], p, out var on);
+                float k = (on - sa[i]).magnitude / Mathf.Max(1e-4f, (sb[i] - sa[i]).magnitude);
+                d -= Mathf.Lerp(swa[i], swb[i], k);
                 if (d < best) { best = d; dirt = streetDirt[s]; street = s; onAxis = on; }
             }
             return best;
@@ -131,10 +147,25 @@ namespace FoxLife
             var p = new Vector2(x, z);
             for (int i = 0; i < plazas.Count; i++)
             {
-                float d = PolyDist(plazas[i], p) + (Mathf.PerlinNoise(x * 0.21f, z * 0.21f) - 0.5f) * 1.6f;
+                // край площади — чёткий (мостовая кончается бордюром), а не «размытый» шумом: иначе сквозь мощение
+                // проступали пятна улиц и троп, и площадь читалась полупрозрачной
+                float d = PolyDist(plazas[i], p);
                 if (d < 0f) { cobble = plazaCobble[i]; culture = plazaCulture[i]; return true; }
             }
             return false;
+        }
+
+        /// <summary>Насколько точка внутри площади (м от края, внутри — меньше нуля) и культура поселения; вне площадей — 99.</summary>
+        public static float PlazaEdge(float x, float z, out int culture)
+        {
+            Ensure();
+            culture = -1; float best = 99f; var p = new Vector2(x, z);
+            for (int i = 0; i < plazas.Count; i++)
+            {
+                float d = PolyDist(plazas[i], p);
+                if (d < best) { best = d; culture = plazaCulture[i]; }
+            }
+            return best;
         }
 
         public static bool InPlaza(float x, float z) => PlazaAt(x, z, out bool c) && c;
@@ -439,7 +470,12 @@ namespace FoxLife
             var gates = new List<Vector2>();
             foreach (var road in Island.Roads)
                 foreach (var end in new[] { road[0], road[road.Length - 1] })
-                    if ((end - t.c).magnitude < t.R * 1.35f && (end - t.c).magnitude > 6f) gates.Add(end);
+                    if ((end - t.c).magnitude < t.R * 1.35f && (end - t.c).magnitude > 6f)
+                    {
+                        // соседние концы дорог (в 35 м) — один въезд: иначе к площади тянется «веник» почти одинаковых улиц
+                        bool near = false; foreach (var g0 in gates) if ((g0 - end).magnitude < 35f) near = true;
+                        if (!near) gates.Add(end);
+                    }
             // мосты
             var bridgeEnds = new List<(Vector2 near, Vector2 far, Vector2 n)>();
             var avoid = new List<Vector2>();
@@ -462,6 +498,20 @@ namespace FoxLife
             foreach (var (tp, arrive) in targets)
             {
                 var d = tp - t.plazaC;
+                // рядом уже идёт главная улица в ту же сторону — въезд примыкает к ней (развилка), а не тянет к площади
+                // ещё одну улицу почти по её следу
+                Vector2 join = Vector2.zero; float jd = float.MaxValue;
+                foreach (int mi in t.mains)
+                    foreach (var q in streets[mi])
+                    {
+                        float dq = (q - tp).magnitude;
+                        if (dq < jd && (q - t.plazaC).magnitude > 18f && Vector2.Dot(q - t.plazaC, d) > 0f) { jd = dq; join = q; }
+                    }
+                if (jd < Mathf.Min(40f, d.magnitude * 0.6f))
+                {
+                    if (jd > 4f) t.mains.Add(AddStreet(Route(t, join, tp, seed++), t.mainHalf * 0.85f, t.dirt));
+                    continue;
+                }
                 float ax = NearestAxis(AngleOf(d) - Theta(t, t.plazaC));
                 usedSides.Add(Mathf.Repeat(ax, 360f));
                 var exit = PlazaExit(t, Dir(ax + Theta(t, t.plazaC)));
@@ -551,7 +601,7 @@ namespace FoxLife
                     if (StreetEdge(q, 1f, -1, out _, out int bad, out _) < 0.3f) { return Fail(0); }
                     if (PlazaAt(q.x, q.y, out _)) return Fail(1);
                     if (WorldPlan.Wet(q.x, q.y, 0.8f) || !DryOfRiver(q, 1.5f) || Island.CoastDist(q.x, q.y) < 3f) return Fail(2);
-                    if (Island.RoadDist(q.x, q.y) < 2.4f || WorldGraph.RailDist(q.x, q.y) < 3f || NearStation(q, 10f)) return Fail(3);
+                    if (Island.RoadDist(q.x, q.y) < 2.4f || WorldGraph.RailDist(q.x, q.y) < WorldGraph.RailHalf + 0.6f || NearStation(q, 10f)) return Fail(3);
                     float y = G(q); lo = Mathf.Min(lo, y); hi = Mathf.Max(hi, y);
                 }
             if (hi - lo > maxDrop) return Fail(4);

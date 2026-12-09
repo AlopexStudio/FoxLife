@@ -228,6 +228,28 @@ namespace FoxLife
         static readonly Color RoadC = new Color(0.62f, 0.45f, 0.28f), RoadEdge = new Color(0.38f, 0.27f, 0.17f), LaneC = new Color(0.86f, 0.74f, 0.55f);
         static readonly Color HouseC = new Color(0.62f, 0.22f, 0.2f), DoorC = new Color(1f, 0.85f, 0.2f), BigC = new Color(0.85f, 0.6f, 0.1f), PropC = new Color(0.35f, 0.33f, 0.36f);
 
+        static float Avg(float[] a) { if (a == null || a.Length == 0) return 1.7f; float s = 0; foreach (var v in a) s += v; return s / a.Length; }
+
+        static SaveGame townFile;
+
+        /// <summary>Дома Лисьей Долины из города карты (town.foxtown): стены первого этажа — толще, верхних — тоньше.</summary>
+        static void TownHouses(Canvas cv, bool detail)
+        {
+            if (townFile == null)
+            {
+                try { if (System.IO.File.Exists(WorldFile.TownPath)) townFile = JsonUtility.FromJson<SaveGame>(System.IO.File.ReadAllText(WorldFile.TownPath)); }
+                catch (System.Exception e) { Debug.LogWarning("FoxLife: карта — город не прочитан: " + e.Message); }
+                if (townFile == null) return;
+            }
+            var wall = new Color(0.55f, 0.25f, 0.2f);
+            foreach (var e in townFile.edges)
+            {
+                if (e.kind == (int)EdgeKind.Fence || e.kind == (int)EdgeKind.Gate || e.kind == (int)EdgeKind.Railing || e.kind == (int)EdgeKind.RailingOpen) continue;
+                var a = new Vector2(e.x, e.z); var b = e.v ? new Vector2(e.x, e.z + 1) : new Vector2(e.x + 1, e.z);
+                cv.Line(a, b, e.level == 0 ? (detail ? 0.25f : 0f) : 0f, wall, e.level == 0 ? 1f : 0.5f, 0f, 1f);
+            }
+        }
+
         static void Layers(Canvas cv, bool detail)
         {
             var sites = Landmarks.Sites;
@@ -242,9 +264,16 @@ namespace FoxLife
                 cv.Line(new Vector2(cv.x0, z), new Vector2(cv.x0 + cv.w / cv.ppm, z), 0, new Color(1, 1, 1), 0.18f);
                 cv.Text(new Vector2(cv.x0 + 3f / cv.ppm, z + 2f / cv.ppm), z.ToString(), new Color(0.2f, 0.2f, 0.25f), 2);
             }
-            // долина
-            cv.Poly(new[] { new Vector2(Town.VMinX, Town.VMinZ), new Vector2(Town.VMinX + Town.VW, Town.VMinZ), new Vector2(Town.VMinX + Town.VW, Town.VMinZ + Town.VH), new Vector2(Town.VMinX, Town.VMinZ + Town.VH) },
-                0, new Color(1f, 1f, 1f), 0.5f, 4f, 1f, true);
+            // Лисья Долина — такое же поселение, как другие: её участки — как участки острова, дома — из города карты
+            foreach (var vl in Town.Lots)
+            {
+                if (vl.removed || vl.rect.width <= 0) continue;
+                var r = vl.rect;
+                var c = new[] { new Vector2(r.xMin, r.yMin), new Vector2(r.xMax, r.yMin), new Vector2(r.xMax, r.yMax), new Vector2(r.xMin, r.yMax) };
+                if (detail) cv.Fill(c, new Color(1f, 1f, 1f), 0.16f);
+                cv.Poly(c, detail ? 0.25f : 0f, new Color(1f, 1f, 1f), 0.85f, 0f, 1f, true);
+            }
+            TownHouses(cv, detail);
             // участки
             foreach (var l in WorldPlan.Lots)
             {
@@ -255,9 +284,9 @@ namespace FoxLife
             foreach (var s in Town.Streets) cv.Poly(s.p, s.half * 2f, s.footpath ? LaneC : RoadC, 0.9f);
             for (int si = 0; si < Landmarks.Plazas.Count; si++) cv.Fill(Landmarks.Plazas[si], Landmarks.PlazaCobble[si] ? new Color(0.86f, 0.8f, 0.7f) : new Color(0.55f, 0.78f, 0.45f), 0.95f);
             for (int si = 0; si < Landmarks.Streets.Count; si++) cv.Poly(Landmarks.Streets[si], Landmarks.StreetHalf[si] * 2f, Landmarks.StreetDirt[si] ? LaneC : new Color(0.78f, 0.7f, 0.6f), 0.95f);
-            foreach (var r in Island.Roads) cv.Poly(r, 4.2f, RoadEdge, 1f, 0, 1.6f);
-            foreach (var r in Island.Roads) cv.Poly(r, 3.2f, RoadC, 1f, 0, 1f);
-            foreach (var l in WorldGraph.Lanes) cv.Poly(l.p, 1.4f, LaneC, 1f, 0, 1f);
+            // ширина — от трафика (у каждого пути своя)
+            for (int ri = 0; ri < Island.Roads.Length; ri++) { float w = Avg(Island.RoadHalf[ri]) * 2f; cv.Poly(Island.Roads[ri], w + 1f, RoadEdge, 1f, 0, 1.6f); cv.Poly(Island.Roads[ri], w, RoadC, 1f, 0, 1f); }
+            foreach (var l in WorldGraph.Lanes) cv.Poly(l.p, l.W(0) * 2f, LaneC, Mathf.Lerp(0.55f, 1f, Mathf.InverseLerp(0.2f, 2f, l.t)), 0, 1f);
             foreach (var b in Landmarks.bridgeSpans)
             {
                 var a = b.c - b.dir * b.len * 0.5f; var e = b.c + b.dir * b.len * 0.5f;

@@ -3,8 +3,8 @@
 namespace FoxLife
 {
     /// <summary>
-    /// Табличка места: когда камера переходит в другое поселение или край острова, вверху экрана плавно появляется
-    /// его название и девиз (Хартбрук — «Где сходятся реки и дороги»), а потом тает.
+    /// Табличка места: когда камера в меню города переходит в другое поселение или край острова, вверху экрана плавно
+    /// появляется его название и девиз (Хартбрук — «Где сходятся реки и дороги»), а потом тает. В обычной игре не показывается.
     /// </summary>
     public partial class GameUI
     {
@@ -15,7 +15,9 @@ namespace FoxLife
         void Update()
         {
             // место ищется раз в полсекунды, а не в OnGUI (тот вызывается несколько раз за кадр)
-            if (G == null || G.cam == null || G.loading || Time.unscaledTime < placeCheck) return;
+            if (G == null || G.cam == null || G.loading) return;
+            if (G.mode != Mode.Town) { placeShown = ""; placeTime = -99f; return; } // вернулись в меню города — покажем, где камера
+            if (Time.unscaledTime < placeCheck) return;
             placeCheck = Time.unscaledTime + 0.5f;
             var t = G.cam.target;
             string name = Landmarks.PlaceAt(new Vector2(t.x, t.z), out string motto);

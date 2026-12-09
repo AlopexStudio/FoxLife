@@ -11,7 +11,7 @@ namespace FoxLife
     /// </summary>
     public class IslandFoliage : MonoBehaviour
     {
-        const float Tile = 64f;
+        public const float Tile = 64f;
         enum Kind { Tree, Pine, Blossom, Elder, Shroom, Bush, Orchard, Birch, Flowers, Rock, Reed, Palm, Willow }
 
         Material mat;
@@ -492,11 +492,23 @@ namespace FoxLife
                 {
                     int hx = tx * 16 + gx, hz = tz * 16 + gz;
                     float x = x0 + gx * 4f + 0.4f + Hs(hx, 1, hz) * 3.2f, z = z0 + gz * 4f + 0.4f + Hs(hx, 2, hz) * 3.2f;
-                    if (Island.ValleyWeight(x, z) > 0.7f) continue;
                     var zone = Island.ZoneAt(x, z);
                     float h = Town.Height(x, z);
                     if (h < 0.3f) continue;
                     var kind = Pick(zone, h, Hs(hx, 3, hz), x, z, out float density);
+                    // Лисья Долина — по тем же правилам, что весь остров, а не отдельным прямоугольником деревьев:
+                    // её лес на западе, ёлки в горах и рощи на холмах плавно переходят в лес и луга вокруг
+                    float vw = Island.ValleyWeight(x, z);
+                    if (vw > 0.05f)
+                    {
+                        if (Town.FlatDist(x, z) < 1.5f || Town.CreekDist(x, z) < 2.5f || Town.PondDist(x, z) < Town.PondR + 1.5f) continue;
+                        if ((new Vector2(x, z) - Town.MillPos).magnitude < 6f || (new Vector2(x, z) - Town.AncientPos).magnitude < 13f) continue;
+                        float forest = Town.ForestAmount(x, z), mount = Town.MountainMask(x, z);
+                        float clump = Mathf.PerlinNoise(x * 0.08f + 11f, z * 0.08f + 3f);
+                        float vd = forest * 1.1f + mount * 0.45f * (1f - Mathf.InverseLerp(0f, Town.SnowLine, h)) + Mathf.Max(0f, clump - 0.45f) * 0.6f;
+                        Kind? vk = mount > 0.3f ? (Hs(hx, 11, hz) < 0.85f ? Kind.Pine : Kind.Tree) : forest > 0.2f ? (Hs(hx, 11, hz) < 0.55f ? Kind.Pine : Kind.Tree) : Hs(hx, 11, hz) < 0.15f ? Kind.Bush : Kind.Tree;
+                        if (Hs(hx, 12, hz) < vw) { kind = vk; density = vd; } // на краю — вперемешку с островом
+                    }
                     // лесистость пятнами: где-то чаща, где-то поляна
                     density *= Mathf.Lerp(0.25f, 1.6f, Mathf.PerlinNoise(x * 0.012f + 9f, z * 0.012f + 2f));
                     // у воды: у самой кромки — камыш, дальше — прибрежная полоса: ивы, ольха, кусты (пятнами, с просветами
@@ -531,7 +543,8 @@ namespace FoxLife
                         // поля чистые; по межам — живые изгороди (кусты сплошной полосой, изредка дерево)
                         int fid = Island.FieldCell(x, z, out float border, out Vector2 fsite);
                         float yard = Landmarks.HamletEdge(x, z);
-                        border = Mathf.Min(border, Mathf.Min(WorldGraph.PathDist(x, z) - 2.3f, Island.RoadDist(x, z) - 4f));
+                        border = Mathf.Min(border, Mathf.Min(WorldGraph.PathDist(x, z) - 2.3f, Island.RoadEdge(x, z) - 2f));
+                        border = Mathf.Min(border, WorldGraph.RailDist(x, z) - WorldGraph.RailHalf - 2.2f); // вдоль рельсов — изгородь, как межа
                         if (yard >= 0f && Mathf.Min(border, yard) < 1.6f) continue; // межи и край двора — отдельным проходом ниже
                         bool pasture = VoxelTerrain.Hash(fid, 91, 7) >= 0.8f || Island.FieldInfo(fid, fsite).x > 0.15f;
                         if (yard < 0f) { if (kind == Kind.Tree || kind == Kind.Birch) density *= 0.5f; } else
@@ -544,7 +557,7 @@ namespace FoxLife
                     if (cdist < 0f && Island.SeaIsletAt(x, z, 0.85f) >= 0) cdist = 99f;
                     if ((kind != Kind.Reed && !riparian && (rvd < 12f || ld < 1.1f)) || (riparian && zone == Zone.Capital) || cdist < (kind == Kind.Palm || kind == Kind.Rock ? 2f : 6f) || !Landmarks.Free(x, z)) continue;
                     if (Landmarks.StreetEdge(x, z, 5f, out _) < (kind == Kind.Flowers ? 0.3f : 2.5f) || Landmarks.PlazaAt(x, z, out bool pc) && (pc || kind != Kind.Flowers)) continue;
-                    if (kind != Kind.Flowers && (Island.RoadDist(x, z) < 3.2f || WorldGraph.PathDist(x, z) < 1.8f)) continue; // дороги и тропинки — свободны
+                    if (kind != Kind.Flowers && (Island.RoadEdge(x, z) < 1.2f || WorldGraph.LaneEdge(x, z) < 0.9f || WorldGraph.PathDist(x, z) < 1.8f)) continue; // дороги и тропинки — свободны
                     float y = Mathf.Round(h * 4f) / 4f; // верх столбика земли (при запекании — точно по столбику карты)
                     if (kind == Kind.Flowers || kind == Kind.Reed) y -= 0.05f; else if (kind == Kind.Rock) y -= 0.3f;
                     Put(x, y, z, kind.Value, Hs(hx, 5, hz), Hs(hx, 7, hz) * 360f, 0.8f + Hs(hx, 6, hz) * 0.45f);
@@ -556,15 +569,17 @@ namespace FoxLife
                     int hx = tx * 32 + gx, hz = tz * 32 + gz;
                     float x = x0 + gx * 2f + 0.4f + Hs(hx, 21, hz) * 1.2f, z = z0 + gz * 2f + 0.4f + Hs(hx, 22, hz) * 1.2f;
                     if (Island.ZoneAt(x, z) != Zone.Fields || Island.ValleyWeight(x, z) > 0.7f) continue;
+                    if (WorldGraph.RailDist(x, z) < WorldGraph.RailHalf + 1.5f) continue;
                     Island.FieldCell(x, z, out float border);
                     float yardE = Landmarks.HamletEdge(x, z);
                     border = Mathf.Min(border, yardE); // двор хутора тоже обнесён изгородью
-                    border = Mathf.Min(border, Mathf.Min(WorldGraph.PathDist(x, z) - 2.3f, Island.RoadDist(x, z) - 4f)); // и обочины дорог и тропинок
+                    border = Mathf.Min(border, Mathf.Min(WorldGraph.PathDist(x, z) - 2.3f, Island.RoadEdge(x, z) - 2f)); // и обочины дорог и тропинок
+                    border = Mathf.Min(border, WorldGraph.RailDist(x, z) - WorldGraph.RailHalf - 2.6f); // и вдоль рельсов
                     if (border > 0.75f || Mathf.PerlinNoise(x * 0.06f + 3f, z * 0.06f + 7f) < 0.22f) continue;
                     float h = Town.Height(x, z);
                     if (h < 0.3f || yardE < 0f || !Landmarks.Free(x, z)) continue;
                     if (Island.RiverDist(x, z) < 12f || Island.LakeDist(x, z) < 1.1f || Island.StreamDist(x, z) < 3.5f || Island.CoastDist(x, z) < 6f) continue;
-                    if (Island.RoadDist(x, z) < 3.9f || WorldGraph.PathDist(x, z) < 2.2f || Landmarks.StreetEdge(x, z, 5f, out _) < 2.5f) continue;
+                    if (Island.RoadEdge(x, z) < 1.9f || WorldGraph.PathDist(x, z) < 2.2f || Landmarks.StreetEdge(x, z, 5f, out _) < 2.5f) continue;
                     float rr = Hs(hx, 23, hz);
                     var kind = rr < 0.9f ? Kind.Bush : rr < 0.97f ? Kind.Tree : Kind.Birch;
                     float sc = kind == Kind.Bush ? 0.95f + Hs(hx, 25, hz) * 0.4f : 0.85f + Hs(hx, 25, hz) * 0.35f;
@@ -573,7 +588,9 @@ namespace FoxLife
         }
 
         public const int TilesX = Island.W / (int)Tile, TilesZ = Island.H / (int)Tile;
-        public const byte KindReed = (byte)Kind.Reed, KindFlowers = (byte)Kind.Flowers, KindRock = (byte)Kind.Rock;
+        public const byte KindReed = (byte)Kind.Reed, KindFlowers = (byte)Kind.Flowers, KindRock = (byte)Kind.Rock, KindBush = (byte)Kind.Bush;
+        /// <summary>Дерево с кроной (под ним — лесная подстилка), а не куст, цветы, камень или камыш.</summary>
+        public static bool IsTree(byte k) { var kk = (Kind)k; return kk == Kind.Tree || kk == Kind.Pine || kk == Kind.Blossom || kk == Kind.Elder || kk == Kind.Orchard || kk == Kind.Birch || kk == Kind.Willow; }
 
         /// <summary>Вид поверхности — путь (дорога, мостовая, тропинка, улица): на нём растений нет.</summary>
         public static bool OnWaySurf(int s) => s == 1 || s == 2 || s == 4 || s == 6 || s == 12 || s == 22; // Road, Curb, Path, Plaza, PathX, Dirt

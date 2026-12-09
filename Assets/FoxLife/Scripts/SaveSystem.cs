@@ -576,15 +576,19 @@ namespace FoxLife
                 }
             foreach (var lot in g.house.lots) g.house.RebuildRoofs(lot);
             var surfaces = g.house.Surfaces();
-            // по порядку и по имени: если поверхностей стало больше (город), лишние пропускаются
-            int j = 0;
+            // по имени и по порядку внутри имени: n-я «Крыша» сохранения — n-й крыше города. Раньше искали по общему
+            // порядку: если фонари и кусты шли в другом порядке, поиск проскакивал крыши, и у всех домов оставалась
+            // крыша по умолчанию — одинаковая рыжая
+            var surfByName = new Dictionary<string, List<Styleable>>();
+            foreach (var sf in surfaces) { if (!surfByName.TryGetValue(sf.displayName, out var l)) surfByName[sf.displayName] = l = new List<Styleable>(); l.Add(sf); }
+            var used = new Dictionary<string, int>();
             foreach (var ss in s.surfaces)
             {
-                int k = j;
-                while (k < surfaces.Count && surfaces[k].displayName != ss.name) k++;
-                if (k >= surfaces.Count) continue;
-                ApplyStyles(surfaces[k], ss.styles);
-                j = k + 1;
+                if (ss.name == null || !surfByName.TryGetValue(ss.name, out var l)) continue;
+                used.TryGetValue(ss.name, out int n);
+                if (n >= l.Count) continue;
+                ApplyStyles(l[n], ss.styles);
+                used[ss.name] = n + 1;
             }
 
             yield return null;

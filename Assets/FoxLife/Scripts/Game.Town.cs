@@ -87,6 +87,9 @@ namespace FoxLife
 
         public void NewGame()
         {
+            // город по умолчанию — часть карты мира (World/town.foxtown): дома долины со всеми этажами, мебелью и семьями
+            // запечены вместе с островом; без карты (запекание, -nomap) — строим по-старому
+            if (WorldFile.Loaded && !WorldFile.BakeMode && System.IO.File.Exists(WorldFile.TownPath)) { NewGameFromTown(WorldFile.TownPath); return; }
             SaveSystem.BeginSave();
             ui.screen = GameUI.MenuScreen.None;
             StartCoroutine(NewGameRoutine());

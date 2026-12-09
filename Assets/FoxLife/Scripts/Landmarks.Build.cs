@@ -190,6 +190,9 @@ namespace FoxLife
                 v.Box(V(-w / 2 + 0.5f, by - 0.25f, -d / 2 - 1.2f), V(w / 2 - 0.5f, by, -d / 2), Wood);
                 v.Box(V(-w / 2 + 0.5f, by, -d / 2 - 1.2f), V(w / 2 - 0.5f, by + 0.9f, -d / 2 - 0.95f), p => Mathf.Repeat(p.x, 0.5f) < 0.25f ? WoodDark : Wood);
             }
+            // свои черты дома (не у всех): лоджия в углу фасада, балкон, плющ по стене, слуховое окно на крыше
+            if (cd != null && kind != HouseKind.Beach && kind != HouseKind.Stilt && kind != HouseKind.Shop)
+                HouseQuirks(v, w, d, floors, k, seed, doorX, fh);
             // крыша и труба
             bool chimney = true;
             float dr = d + 2f * jet;
@@ -200,6 +203,50 @@ namespace FoxLife
                 float cx = (Hs(seed, 10, 9) - 0.5f) * (w - 2f), cz = (Hs(seed, 11, 9) > 0.5f ? 1 : -1) * dr * 0.18f;
                 float roofAt = top + (dr * 0.5f + 0.45f - Mathf.Abs(cz)) * k.pitch;
                 v.Box(V(cx - 0.4f, top, cz - 0.4f), V(cx + 0.4f, roofAt + 0.9f, cz + 0.4f), p => p.y > roofAt + 0.6f ? StoneDark : H("#B8735A"));
+            }
+        }
+
+        /// <summary>
+        /// Черты, которые делают дом в поселении своим (облик культуры — общий, а дома не под копирку):
+        /// лоджия в углу фасада (угол вынут, на углу — столб и перила), балкон второго этажа, плющ по стене,
+        /// слуховое окно над фасадом. Всё — внутри габарита дома (участок и соседи не задеты).
+        /// </summary>
+        static void HouseQuirks(Vox v, float w, float d, int floors, Look k, int seed, float doorX, float fh)
+        {
+            // лоджия: в углу фасада, подальше от двери
+            if (w >= 6.5f && Hs(seed, 61, 1) < 0.3f)
+            {
+                float sx = doorX > 0f ? -1f : 1f, lw = 2.25f, ld = 1.5f;
+                float x0 = sx > 0 ? w / 2 - lw : -w / 2, x1 = sx > 0 ? w / 2 : -w / 2 + lw;
+                v.Erase(V(x0, 0.75f, -d / 2 - 0.3f), V(x1, 0.5f + fh, -d / 2 + ld));
+                // внутренние стенки лоджии и пол из досок
+                v.Box(V(sx > 0 ? x0 : x1 - 0.25f, 0.5f, -d / 2), V(sx > 0 ? x0 + 0.25f : x1, 0.5f + fh, -d / 2 + ld), k.wall);
+                v.Box(V(x0, 0.5f, -d / 2 + ld - 0.25f), V(x1, 0.5f + fh, -d / 2 + ld), k.wall);
+                v.Box(V(x0, 0.5f, -d / 2), V(x1, 0.75f, -d / 2 + ld), p => Mathf.Repeat(p.x, 0.5f) < 0.25f ? WoodLight : Wood);
+                // окно и дверь в глубине
+                v.Paint(V((x0 + x1) / 2 - 0.5f, 0.75f, -d / 2 + ld - 0.3f), V((x0 + x1) / 2 + 0.5f, 2.3f, -d / 2 + ld + 0.01f), p => p.y > 2.05f || Mathf.Abs(p.x - (x0 + x1) / 2) > 0.38f ? k.trim : (Color?)WarmWin);
+                // столб на углу и перила
+                float cx = sx > 0 ? w / 2 - 0.15f : -w / 2 + 0.15f;
+                v.Box(V(cx - 0.15f, 0.5f, -d / 2 - 0.15f), V(cx + 0.15f, 0.5f + fh, -d / 2 + 0.15f), k.trim);
+                v.Box(V(x0, 0.75f, -d / 2 - 0.12f), V(x1, 1.6f, -d / 2 + 0.1f), p => Mathf.Repeat(p.x, 0.5f) < 0.25f || p.y > 1.4f ? k.trim : (Color?)null);
+            }
+            // балкон второго этажа с цветами
+            if (floors > 1 && Hs(seed, 62, 1) < 0.28f)
+            {
+                float bx = (Hs(seed, 63, 1) - 0.5f) * (w - 3f), by = 0.5f + fh;
+                v.Box(V(bx - 1.1f, by - 0.2f, -d / 2 - 0.75f), V(bx + 1.1f, by, -d / 2), Wood);
+                v.Box(V(bx - 1.1f, by, -d / 2 - 0.75f), V(bx + 1.1f, by + 0.85f, -d / 2 - 0.55f), p => p.y > by + 0.65f ? k.trim : Mathf.Repeat(p.x, 0.5f) < 0.25f ? k.trim : (Color?)null);
+                v.Box(V(bx - 1f, by + 0.85f, -d / 2 - 0.75f), V(bx + 1f, by + 1.05f, -d / 2 - 0.55f), p => Hs(Mathf.FloorToInt(p.x * 4f), seed, 3) < 0.5f ? H("#F27C9B") : Leaf);
+            }
+            // плющ по стене — пятном от земли вверх
+            if (Hs(seed, 64, 1) < 0.18f)
+            {
+                float side = Hs(seed, 65, 1) < 0.5f ? -1f : 1f, iz = (Hs(seed, 66, 1) - 0.5f) * d * 0.6f;
+                v.Paint(V(side * w / 2 - 0.3f, 0.5f, iz - 1.6f), V(side * w / 2 + 0.3f, 0.5f + fh * Mathf.Min(floors, 2) * 0.85f, iz + 1.6f), p =>
+                {
+                    float r = new Vector2(p.z - iz, (p.y - 0.5f) * 0.6f).magnitude;
+                    return Hs(Mathf.FloorToInt(p.y * 4f), Mathf.FloorToInt(p.z * 4f), seed) < 1.2f - r * 0.55f ? (Hs(Mathf.FloorToInt(p.y * 4f), 3, Mathf.FloorToInt(p.z * 4f)) < 0.5f ? Leaf : H("#5E8F4A")) : (Color?)null;
+                });
             }
         }
 

@@ -479,6 +479,7 @@ namespace FoxLife
         void TownScreen()
         {
             TownLabels();
+            PlaceBanner(); // названия и девизы мест — только в меню города, в обычной игре они не мешают
             // плашка в левом нижнем углу: название города и «Сохранить город»
             if (townEditing && !townSaveOpen) { CreatePanel(); return; } // редактор семьи — на весь край, без нижней плашки
             var titleSt = new GUIStyle(sTitle) { wordWrap = false };
