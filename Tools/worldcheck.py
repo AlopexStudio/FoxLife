@@ -25,13 +25,13 @@ S, MINY, REGION = 0.25, -2.0, 256
 WATER = -0.25
 SURF = ["Grass", "Road", "Curb", "Gravel", "Path", "Sand", "Plaza", "Forest", "Rock", "Snow", "Wild", "Meadow", "PathX",
         "Field", "Lavender", "Blossom", "Glow", "Elder", "Beach", "Sunflower", "Plowed", "Pebble", "Dirt", "Heather",
-        "Flag", "Boards", "Petal", "Shell", "Slate", "Mossy", "Straw"]
+        "Flag", "Boards", "Petal", "Shell", "Slate", "Mossy", "Straw", "SnowPath"]
 SURF_COL = {"Grass": "#9ACB7C", "Road": "#CDBFA6", "Curb": "#B9B2A6", "Gravel": "#C2B49A", "Path": "#E2D6C1", "Sand": "#E8D9A8",
             "Plaza": "#D8CBB2", "Forest": "#6F9A55", "Rock": "#9C979A", "Snow": "#F4F7FA", "Wild": "#B9D48A", "Meadow": "#A9D488",
             "PathX": "#E2D6C1", "Field": "#E8C860", "Lavender": "#9F86D0", "Blossom": "#D8B0C4", "Glow": "#7FA79A", "Elder": "#5E8A4E",
             "Beach": "#F0E2B6", "Sunflower": "#E8C030", "Plowed": "#A88566", "Pebble": "#B5ADA0", "Dirt": "#B49A78", "Heather": "#B08AB8",
-            "Flag": "#D3CABC", "Boards": "#A77B53", "Petal": "#E9D0D4", "Shell": "#F4EEE3", "Slate": "#8E99A3", "Mossy": "#9AA592", "Straw": "#D4B270"}
-WAYS = {SURF.index(n) for n in ("Road", "Curb", "Gravel", "Path", "PathX", "Plaza", "Dirt", "Flag", "Boards", "Petal", "Shell", "Slate", "Mossy", "Straw")}
+            "Flag": "#D3CABC", "Boards": "#A77B53", "Petal": "#E9D0D4", "Shell": "#F4EEE3", "Slate": "#8E99A3", "Mossy": "#9AA592", "Straw": "#D4B270", "SnowPath": "#D3DAE4"}
+WAYS = {SURF.index(n) for n in ("Road", "Curb", "Gravel", "Path", "PathX", "Plaza", "Dirt", "Flag", "Boards", "Petal", "Shell", "Slate", "Mossy", "Straw", "SnowPath")}
 PLANT = ["Tree", "Pine", "Blossom", "Elder", "Shroom", "Bush", "Orchard", "Birch", "Flowers", "Rock", "Reed", "Palm", "Willow"]
 # постройки, которые не стоят на земле всем низом (мосты, перроны, шары, корабли, парящие острова…)
 NOT_ON_GROUND = {"Ship", "Balloon", "TramCarOn", "Rails", "SkyIslet", "RopeBridge", "Pier", "Bridge", "BridgeDeck", "Platform",
@@ -208,7 +208,8 @@ def draw_way(p, half):
 
 for r_ in W["roads"]: draw_way(r_["p"], 1.5)
 for l_ in W["lanes"]: draw_way(l_["p"], 0.75)
-for st in W["streets"]: draw_way(st["p"], st.get("half") or 2.0)
+for r_ in W.get("valleyStreets", []): draw_way(r_["p"], r_.get("half") or 1.0)
+# улицы поселений — пути по трафику (дороги и тропы); «streets» карты — только коридоры застройки
 for pl_ in W.get("plazas", []):
     q = pl_["p"]
     if len(q) >= 6: wd.polygon([((q[j] - X0) / S, (q[j + 1] - Z0) / S) for j in range(0, len(q), 2)], fill=1)
@@ -236,7 +237,7 @@ def on_deck(x, z):
 
 
 cliff_seen = set()
-for kind, lst, half in (("дорога", W["roads"], 1.5), ("тропинка", W["lanes"], 0.0), ("улица", W["streets"], None)):
+for kind, lst, half in (("дорога", W["roads"], 1.5), ("тропинка", W["lanes"], 0.0)):
     for ln in lst:
         hw = (ln.get("half") or 2.0) if half is None else half
         stairs = set(ln.get("stairs") or [])

@@ -24,7 +24,7 @@ namespace FoxLife
     public static class Traffic
     {
         /// <summary>Половина ширины пути (м) по трафику (проходов в день): плавно, без ступенек.</summary>
-        public static float Half(float t) => Mathf.Clamp(0.33f + 0.5f * Mathf.Log(1f + Mathf.Max(0f, t)), 0.33f, 2.9f);
+        public static float Half(float t) => Mathf.Clamp(0.33f + 0.38f * Mathf.Log(1f + Mathf.Max(0f, t)), 0.33f, 2.6f);
 
         /// <summary>С какого трафика тропа видна (ниже — трава, по которой изредка проходят).</summary>
         public const float Visible = 0.18f;
@@ -118,6 +118,73 @@ namespace FoxLife
                 for (int c = found; c >= 0; c = parent[c]) path.Add(c);
                 path.Reverse();
                 return path;
+            }
+
+            // ---------- поиск во все стороны (Дейкстра): от одного источника ко всем целям сразу ----------
+            float[] dd; int[] dpar, dstamp, dheapI; float[] dheapF; int dcur; public readonly List<int> Order = new List<int>();
+            static readonly int[] D8I = { 1, -1, 0, 0, 1, 1, -1, -1 }, D8K = { 0, 0, 1, -1, 1, -1, 1, -1 };
+
+            /// <summary>Цена пути от последнего источника до клетки (бесконечность — не дошли).</summary>
+            public float Dist(int c) => dstamp[c] == dcur ? dd[c] : float.PositiveInfinity;
+            /// <summary>Откуда пришли в клетку (−1 — источник).</summary>
+            public int Parent(int c) => dpar[c];
+
+            /// <summary>
+            /// Поиск от src ко всем клеткам (8 направлений) с дополнительными рёбрами extra (переезд трамваем или шаром:
+            /// из клетки станции — сразу в клетку другой станции). Order — клетки в порядке, как их нашли.
+            /// </summary>
+            public void Dijkstra(int src, Cost cost, Dictionary<int, List<(int to, float c)>> extra)
+            {
+                int n = w * h;
+                if (dd == null) { dd = new float[n]; dpar = new int[n]; dstamp = new int[n]; dheapI = new int[n * 9]; dheapF = new float[n * 9]; }
+                dcur++; Order.Clear();
+                int count = 0;
+                void Push(int idx, float f)
+                {
+                    if (count >= dheapI.Length) return;
+                    int c = count++;
+                    while (c > 0) { int p = (c - 1) >> 1; if (dheapF[p] <= f) break; dheapF[c] = dheapF[p]; dheapI[c] = dheapI[p]; c = p; }
+                    dheapF[c] = f; dheapI[c] = idx;
+                }
+                dd[src] = 0; dpar[src] = -1; dstamp[src] = dcur; Push(src, 0);
+
+                while (count > 0)
+                {
+                    float fTop = dheapF[0]; int cur = dheapI[0]; count--;
+                    if (count > 0)
+                    {
+                        float f = dheapF[count]; int idx = dheapI[count]; int c = 0;
+                        while (true)
+                        {
+                            int l = c * 2 + 1; if (l >= count) break;
+                            int r = l + 1; int mm = r < count && dheapF[r] < dheapF[l] ? r : l;
+                            if (dheapF[mm] >= f) break;
+                            dheapF[c] = dheapF[mm]; dheapI[c] = dheapI[mm]; c = mm;
+                        }
+                        dheapF[c] = f; dheapI[c] = idx;
+                    }
+                    if (fTop > dd[cur] + 1e-3f) continue;
+                    Order.Add(cur);
+                    int ci = cur % w, ck = cur / w;
+                    for (int d = 0; d < 8; d++)
+                    {
+                        int ni = ci + D8I[d], nk = ck + D8K[d];
+                        if (ni < 0 || nk < 0 || ni >= w || nk >= h) continue;
+                        int nidx = ni + nk * w;
+                        float c = cost(cur, nidx, d < 4 ? step : step * 1.41421f);
+                        if (float.IsInfinity(c) || float.IsNaN(c)) continue;
+                        float ng = fTop + c;
+                        if (dstamp[nidx] == dcur && dd[nidx] <= ng) continue;
+                        dstamp[nidx] = dcur; dd[nidx] = ng; dpar[nidx] = cur; Push(nidx, ng);
+                    }
+                    if (extra != null && extra.TryGetValue(cur, out var ex))
+                        foreach (var (to, c) in ex)
+                        {
+                            float ng = fTop + c;
+                            if (dstamp[to] == dcur && dd[to] <= ng) continue;
+                            dstamp[to] = dcur; dd[to] = ng; dpar[to] = cur; Push(to, ng);
+                        }
+                }
             }
 
             /// <summary>Клетки ломаной из клеток (шаги «конём» — с промежуточной клеткой), каждая один раз.</summary>

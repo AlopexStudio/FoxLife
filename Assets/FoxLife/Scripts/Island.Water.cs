@@ -95,19 +95,7 @@ namespace FoxLife
                     // метров ниже склона, и русло прорезало вокруг родника огромный амфитеатр)
                     if (def.goal != 0)
                         for (int i = 0; i < n; i++) { float tail = w.length - acc[i]; if (tail < 40f) w.surf[i] = Mathf.Min(w.surf[i], WaterLevel + tail * 0.08f); }
-                    // горный ручей — плёсами и перекатами (как настоящий): вода стоит ровно, пока земля не уйдёт вниз
-                    // на 0,35–0,6 м, и там срывается маленьким водопадом; на равнине плёсы длинные, на круче — короткие
-                    if (def.spring)
-                    {
-                        float lvl = w.surf[0]; int last = 0;
-                        for (int i = 1; i < n; i++)
-                        {
-                            float drop = 0.35f + 0.25f * VoxelTerrain.Hash(i, 71, (int)def.src.x);
-                            bool atSea = w.surf[i] <= WaterLevel + 0.3f;
-                            if (atSea || lvl - w.surf[i] > drop || acc[i] - acc[last] > 26f) { lvl = w.surf[i]; last = i; }
-                            w.surf[i] = Mathf.Min(lvl, w.surf[i - 1]);
-                        }
-                    }
+                    // (уровень держим по земле: «плёсы», поднятые над ней, висели пластинами над склоном — вода «текла вверх»)
                     list.Add(w);
                 }
             }

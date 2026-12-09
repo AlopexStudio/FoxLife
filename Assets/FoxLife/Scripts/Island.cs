@@ -140,7 +140,9 @@ namespace FoxLife
                 if ((a.y > z) != (b.y > z) && x < (b.x - a.x) * (z - a.y) / (b.y - a.y) + a.x) inside = !inside;
                 d = Mathf.Min(d, SegDist(p, a, b));
             }
-            float wobble = (Mathf.PerlinNoise(x * 0.009f + 11f, z * 0.009f + 3f) - 0.5f) * 45f + (Mathf.PerlinNoise(x * 0.035f + 5f, z * 0.035f + 9f) - 0.5f) * 10f;
+            // бухты и мысы (крупно, ~300 м), заливчики (~110 м) и мелкая неровность — берег не эллипс
+            float wobble = (Mathf.PerlinNoise(x * 0.0035f + 71f, z * 0.0035f - 23f) - 0.5f) * 110f
+                + (Mathf.PerlinNoise(x * 0.009f + 11f, z * 0.009f + 3f) - 0.5f) * 45f + (Mathf.PerlinNoise(x * 0.035f + 5f, z * 0.035f + 9f) - 0.5f) * 10f;
             return (inside ? d : -d) + wobble;
         }
 
@@ -299,7 +301,12 @@ namespace FoxLife
         public static int FieldCell(float x, float z, out float border, out Vector2 site)
         {
             site = default;
-            var w = Warp(x, z, 22f);
+            // поля разного размера и вытянутые (полосами вдоль склона, как пашут), а не одинаковые выпуклые клетки:
+            // координаты повёрнуты по медленно меняющемуся направлению и растянуты вдоль него
+            var w0 = Warp(x, z, 22f);
+            float ang = Fbm(x + 41f, z - 13f, 2, 0.004f) * 6.283f, scale = 0.75f + Fbm(x - 77f, z + 29f, 2, 0.006f) * 0.6f;
+            float ca = Mathf.Cos(ang), sa = Mathf.Sin(ang);
+            var w = new Vector2((w0.x * ca + w0.y * sa) / (1.6f * scale), (-w0.x * sa + w0.y * ca) / (0.85f * scale));
             const float cell = 22f;
             int cx = Mathf.FloorToInt(w.x / cell), cz = Mathf.FloorToInt(w.y / cell);
             float d1 = float.MaxValue, d2 = float.MaxValue; int id = 0;
@@ -311,7 +318,8 @@ namespace FoxLife
                     float d = (w - c).magnitude;
                     if (d < d1) { d2 = d1; d1 = d; id = gx * 7919 + gz; site = c; } else if (d < d2) d2 = d;
                 }
-            border = (d2 - d1) * 0.5f;
+            border = (d2 - d1) * 0.5f * 0.85f * scale; // в метрах (по узкой стороне растяжения)
+            { float u = site.x * 1.6f * scale, v = site.y * 0.85f * scale; site = new Vector2(u * ca - v * sa, u * sa + v * ca); } // середина поля — обратно в мир
             return id;
         }
 

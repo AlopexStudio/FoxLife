@@ -38,7 +38,7 @@ namespace FoxLife
         [Serializable] public class PathRec { public string name; public float[] p; public float[] y; public float[] w; public float[] t; public int[] stairs; public float half; public bool dirt; }
         [Serializable] public class PlazaRec { public float[] p; public bool cobble; public int culture = -1; }
         [Serializable] public class StationRec { public string name; public float s, x, y, z, dx, dz; }
-        [Serializable] public class TramRec { public string name; public float r, g, b; public float[] pts, acc; public int[] mode; public bool[] inValley; public List<StationRec> stations = new List<StationRec>(); }
+        [Serializable] public class TramRec { public string name; public float r, g, b; public float[] pts, acc, loopA, loopB; public int[] mode; public bool[] inValley; public List<StationRec> stations = new List<StationRec>(); }
         [Serializable] public class WayRec { public string name, mouth; public float[] p, surf; public float half0, half1, depth, length; public bool spring; }
         [Serializable] public class NodeRec { public int kind; public string name; public float x, z; }
         [Serializable] public class HomeRec { public float x, z, dx, dz, yaw, r; public int kind, site; }
@@ -325,6 +325,8 @@ namespace FoxLife
         // ================= пути и данные графа из карты =================
 
         public static Vector2[] V2s(float[] p) { var a = new Vector2[p.Length / 2]; for (int i = 0; i < a.Length; i++) a[i] = new Vector2(p[i * 2], p[i * 2 + 1]); return a; }
+        static Vector3[] V3s(float[] p) { if (p == null || p.Length < 6) return null; var a = new Vector3[p.Length / 3]; for (int i = 0; i < a.Length; i++) a[i] = new Vector3(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); return a; }
+        public static float[] Flat3(Vector3[] a) { if (a == null) return null; var p = new float[a.Length * 3]; for (int i = 0; i < a.Length; i++) { p[i * 3] = a[i].x; p[i * 3 + 1] = a[i].y; p[i * 3 + 2] = a[i].z; } return p; }
         public static float[] Flat(Vector2[] a) { var p = new float[a.Length * 2]; for (int i = 0; i < a.Length; i++) { p[i * 2] = a[i].x; p[i * 2 + 1] = a[i].y; } return p; }
 
         public static void LoadRoads(List<Vector2[]> list, List<float[]> ys, List<string> names, List<float[]> ws, List<float[]> ts)
@@ -351,7 +353,7 @@ namespace FoxLife
             foreach (var t in data.trams)
             {
                 int n = t.pts.Length / 3;
-                var line = new WorldGraph.TramLine { name = t.name, color = new Color(t.r, t.g, t.b), pts = new Vector3[n], acc = t.acc, mode = t.mode, inValley = t.inValley };
+                var line = new WorldGraph.TramLine { name = t.name, color = new Color(t.r, t.g, t.b), pts = new Vector3[n], acc = t.acc, mode = t.mode, inValley = t.inValley, loopA = V3s(t.loopA), loopB = V3s(t.loopB) };
                 for (int i = 0; i < n; i++) line.pts[i] = new Vector3(t.pts[i * 3], t.pts[i * 3 + 1], t.pts[i * 3 + 2]);
                 foreach (var s in t.stations) line.stations.Add(new WorldGraph.Station { name = s.name, s = s.s, pos = new Vector3(s.x, s.y, s.z), dir = new Vector2(s.dx, s.dz) });
                 list.Add(line);

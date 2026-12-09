@@ -84,7 +84,7 @@ namespace FoxLife
                 case "ClockTower": ClockTower(r.V2(), r.F()); break;
                 case "DomeHall": DomeHall(r.V2(), r.F()); break;
                 case "Fountain": Fountain(r.V2()); break;
-                case "Bridge": Bridge(r.V2(), r.F(), r.F(), r.F()); break;
+                case "Bridge": Bridge(r.V2(), r.F(), r.F(), r.F(), r.I()); break;
                 case "Pier": Pier(r.V2(), r.V2(), r.F(), r.F(), r.B()); break;
                 case "Boardwalk": Boardwalk(r.V2(), r.V2(), r.F(), r.F()); break;
                 case "Lighthouse": Lighthouse(r.V2()); break;
@@ -116,6 +116,7 @@ namespace FoxLife
                 case "WizardTower": WizardTower(r.V2()); break;
                 case "Signpost": Signpost(r.V2(), r.F(), r.I()); break;
                 case "Rails": Rails(r.Line(), r.I(), r.I()); break;
+                case "RailLoop": RailLoop(r.Line(), r.I()); break;
                 case "ValleyStop": ValleyStop(r.Station(), r.V2(), r.C()); break;
                 case "Stairs": Stairs(r.VA()); break;
                 case "TramStop": TramStop(r.Station(), r.V2(), r.C()); break;

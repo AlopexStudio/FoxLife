@@ -10,10 +10,10 @@ namespace FoxLife
             => Best(p, search, seed, q => Land(q, r) && DryOfRiver(q, r) && !Overlaps(q, r) && !OnWay(q, r) ? -(q - p).magnitude : -9999f, 120);
 
         /// <summary>Мост: строится одним куском, а место под ним занято по всей длине — дома на мост не встанут.</summary>
-        static void BridgeSite(Vector2 c, Vector2 dir, float len, float width)
+        static void BridgeSite(Vector2 c, Vector2 dir, float len, float width, int kind = 3)
         {
             float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
-            AddWay("Bridge", c, width * 0.5f + 0.5f, l => l.Bridge(c, yaw, len, width), yaw);
+            AddWay("Bridge", c, width * 0.5f + 0.5f, l => l.Bridge(c, yaw, len, width, kind), yaw);
             bridgeSpans.Add((c, dir, len, width));
             for (float t = -len * 0.5f; t <= len * 0.5f + 0.01f; t += 3f)
                 if (Mathf.Abs(t) > 1f) AddWay("BridgeDeck", c + dir * t, width * 0.5f + 0.5f, null);

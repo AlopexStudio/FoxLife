@@ -79,6 +79,21 @@ namespace FoxLife
             float y0, found;
             if (kind == HouseKind.Stilt) { y0 = Mathf.Max(1.75f, Ground(p, w + 1f, d + 3f, yaw, out _) + 0.5f); found = 0; }
             else { y0 = Ground(p, w + 1f, d + 1f, yaw, out float low); found = y0 - low + 0.8f; }
+            // у части домов — пристройка сбоку: основной объём и пониже крыло со своей крышей (ступенчатый, Г-образный
+            // силуэт), в том же габарите — соседи и участок не задеты
+            if (culture >= 0 && w >= 7f && kind != HouseKind.Stilt && kind != HouseKind.Beach && kind != HouseKind.Shop && Hs(seed, 71, 3) < 0.32f)
+            {
+                float wm = Mathf.Round(w * 0.62f * 4f) / 4f, ww = w - wm, dw = Mathf.Round(d * (0.7f + Hs(seed, 72, 3) * 0.25f) * 4f) / 4f;
+                float side = Hs(seed, 73, 3) < 0.5f ? -1f : 1f;
+                var right = new Vector2(Mathf.Cos(yaw * Mathf.Deg2Rad), -Mathf.Sin(yaw * Mathf.Deg2Rad));
+                var fwd = Dir(yaw);
+                var pm = p + right * (-side * ww * 0.5f);
+                var pw = p + right * (side * wm * 0.5f) + fwd * ((d - dw) * 0.5f); // крыло отступает от улицы назад
+                BuildHouseAt(pm, yaw, seed, kind, wm, d, floors, look, y0, found, culture);
+                var lw = look; lw.pitch *= 0.85f;
+                BuildHouseAt(pw, yaw + 90f, seed + 7, kind, dw, ww, 1, lw, y0, found, culture); // повёрнуто: конёк крыла поперёк главного
+                return;
+            }
             BuildHouseAt(p, yaw, seed, kind, w, d, floors, look, y0, found, culture);
         }
 
@@ -395,9 +410,15 @@ namespace FoxLife
 
         // ---------- каменный мост ----------
 
-        public void Bridge(Vector2 p, float yaw, float length, float width)
+        /// <summary>
+        /// Мост по размеру пути (kind): 0 — бревно через ручей (едва заметная тропка), 1 — деревянный мостик с перилами
+        /// (тропа), 2 — каменный мостик с тумбами (оживлённая тропа, улица), 3 — большой каменный мост с фонарями
+        /// (дорога). Все — проходимые для лисичек (BridgeMark).
+        /// </summary>
+        public void Bridge(Vector2 p, float yaw, float length, float width, int kind)
         {
-            if (Rec("Bridge", p, yaw, length, width)) return;
+            if (Rec("Bridge", p, yaw, length, width, kind)) return;
+            if (kind < 3) { SmallBridge(p, yaw, length, width, kind); return; }
             float bank = Mathf.Max(1.2f, Mathf.Round(Mathf.Max(G(p + Dir(yaw) * length * 0.5f), G(p - Dir(yaw) * length * 0.5f)) * 4f) / 4f);
             float L = length * 0.5f;
             // концы моста — пандусами до земли за бровкой берега (иначе между настилом и улицей остаётся уступ)
@@ -423,7 +444,61 @@ namespace FoxLife
                     v.Box(V(sx - 0.2f, deck(sz), sz - 0.2f), V(sx + 0.2f, deck(sz) + 2.4f, sz + 0.2f), H("#3E4A45"));
                     v.Box(V(sx - 0.3f, deck(sz) + 2.4f, sz - 0.3f), V(sx + 0.3f, deck(sz) + 2.9f, sz + 0.3f), Lamp);
                 }
-            Mesh(v, "Мост", V(p.x, bank, p.y), yaw);
+            var go = Mesh(v, "Мост", V(p.x, bank, p.y), yaw);
+            Walkable(go, bank + 1.2f, length, width);
+        }
+
+        /// <summary>По мосту можно пройти (сетка проходимости долины и лисички): метка с длиной, шириной и высотой настила.</summary>
+        static void Walkable(GameObject go, float deckY, float length, float width)
+        {
+            if (go == null) return;
+            var m = new GameObject("настил"); m.transform.SetParent(go.transform, false);
+            m.transform.position = new Vector3(go.transform.position.x, deckY - 0.11f, go.transform.position.z);
+            var mark = m.AddComponent<BridgeMark>(); mark.length = length; mark.width = width;
+        }
+
+        /// <summary>Малые мосты: бревно, деревянный мостик, каменный мостик (настил почти ровный — по нему ходят пешком).</summary>
+        void SmallBridge(Vector2 p, float yaw, float length, float width, int kind)
+        {
+            float gA = G(p - Dir(yaw) * length * 0.5f), gB = G(p + Dir(yaw) * length * 0.5f);
+            float bank = Mathf.Max(0.3f, Mathf.Round(Mathf.Max(gA, gB) * 4f) / 4f);
+            float L = length * 0.5f, hw = width * 0.5f;
+            var v = new Vox(V(-hw - 0.6f, -2.5f, -L - 0.6f), V(hw + 0.6f, 2.5f, L + 0.6f), kind == 2 ? 0.25f : 0.125f, 5 + kind);
+            float hump = kind == 2 ? 0.45f : kind == 1 ? 0.2f : 0f;
+            Func<float, float> deck = z => hump * (1f - (z / L) * (z / L));
+            if (kind == 0)
+            {
+                // бревно (иногда два рядом) с затёсанным верхом, концы лежат на берегах
+                foreach (float ox in width > 0.9f ? new[] { -0.22f, 0.22f } : new[] { 0f })
+                    v.Seg(V(ox, -0.2f, -L - 0.4f), V(ox, -0.2f, L + 0.4f), 0.25f, q => q.y > -0.05f ? WoodLight : Mathf.Repeat(q.z, 0.75f) < 0.3f ? WoodDark : Wood);
+                v.Box(V(-0.08f, -0.2f, -L - 0.3f), V(0.08f, 0.9f, -L - 0.15f), WoodDark); // колышек на берегу
+            }
+            else if (kind == 1)
+            {
+                // доски поперёк на двух балках, перила на столбиках
+                v.Shape(V(-hw, -0.4f, -L), V(hw, 0.6f, L), q => q.y <= deck(q.z) && q.y > deck(q.z) - 0.25f, q => Mathf.Repeat(q.z, 0.5f) < 0.125f ? WoodDark : Wood);
+                foreach (var sx in new[] { -hw + 0.15f, hw - 0.15f })
+                {
+                    v.Shape(V(sx - 0.1f, -0.7f, -L), V(sx + 0.1f, 0.4f, L), q => q.y <= deck(q.z) - 0.25f && q.y > deck(q.z) - 0.55f, q => WoodDark);
+                    for (float z = -L; z <= L + 0.01f; z += Mathf.Max(1.2f, length / 4f)) v.Box(V(sx - 0.07f, deck(z), z - 0.07f), V(sx + 0.07f, deck(z) + 0.85f, z + 0.07f), WoodDark);
+                    v.Shape(V(sx - 0.06f, 0.3f, -L), V(sx + 0.06f, 1.4f, L), q => Mathf.Abs(q.y - deck(q.z) - 0.8f) < 0.06f, q => Wood);
+                }
+            }
+            else
+            {
+                // каменный мостик: кладка аркой, плиты настила, парапет с тумбами на концах
+                v.Shape(V(-hw, -2.5f, -L), V(hw, 1f, L), q =>
+                {
+                    float top = deck(q.z) + (Mathf.Abs(q.x) > hw - 0.25f ? 0.55f : 0f);
+                    float under = -0.4f - 1.2f * (1f - Mathf.Abs(q.z) / L) * 0.6f;
+                    return q.y <= top && q.y >= Mathf.Min(under, deck(q.z) - 0.5f) && (Mathf.Abs(q.z) > L * 0.55f || q.y > deck(q.z) - 0.6f - (1f - Mathf.Abs(q.z) / L) * 0.2f);
+                }, q => Mathf.Abs(q.x) < hw - 0.25f && q.y > deck(q.z) - 0.25f ? H("#CFC6B8") : ((Mathf.FloorToInt(q.y * 2.5f) + Mathf.FloorToInt(q.z * 1.6f)) & 1) == 0 ? H("#D8CDBB") : H("#B5A992"));
+                foreach (var sz in new[] { -L + 0.3f, L - 0.3f })
+                    foreach (var sx in new[] { -hw + 0.12f, hw - 0.12f })
+                        v.Box(V(sx - 0.25f, deck(sz), sz - 0.25f), V(sx + 0.25f, deck(sz) + 0.9f, sz + 0.25f), H("#E3DACB"));
+            }
+            var go = Mesh(v, kind == 0 ? "Бревно через ручей" : kind == 1 ? "Деревянный мостик" : "Каменный мостик", V(p.x, bank, p.y), yaw);
+            Walkable(go, bank + deck(0f), length, Mathf.Max(width, 0.8f));
         }
 
         // ---------- причал ----------

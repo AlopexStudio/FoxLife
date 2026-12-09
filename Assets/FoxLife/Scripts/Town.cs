@@ -246,7 +246,38 @@ namespace FoxLife
 
         static Vector2 P(float x, float z) => new Vector2(x, z);
 
-        public static readonly Line[] Streets =
+        /// <summary>
+        /// Улицы долины — пути по трафику, как во всех поселениях острова (Landmarks.Trails): из карты мира, а при
+        /// запекании — из модели поездок. Прежние улицы (<see cref="StreetHints"/>) — только черновик до неё.
+        /// </summary>
+        public static Line[] Streets
+        {
+            get
+            {
+                if (streets == null)
+                {
+                    streets = StreetHints;
+                    if (WorldFile.Loaded && WorldFile.Data.valleyStreets != null && WorldFile.Data.valleyStreets.Count > 0)
+                    {
+                        var l = new List<Line>();
+                        foreach (var r in WorldFile.Data.valleyStreets) l.Add(new Line(r.half, r.dirt, WorldFile.V2s(r.p)));
+                        streets = l.ToArray();
+                    }
+                }
+                return streets;
+            }
+        }
+        static Line[] streets;
+
+        /// <summary>Улицы долины по трафику (при запекании): кэши высот, ровных мест, дорожек участков и мостов — заново.</summary>
+        public static void SetStreets(Line[] l)
+        {
+            streets = l; flat = null; lotPaths = null; bridges = null;
+            foreach (var s in streets) s.prof = null;
+        }
+
+        /// <summary>Прежние (ручные) улицы долины — черновик до модели поездок.</summary>
+        public static readonly Line[] StreetHints =
         {
             // главная улица: из леса через весь городок и за холмы на восток
             new Line(1.5f, false, P(-97, -12), P(-84, -10), P(-72, -6), P(-60, -2.5f), P(-48, -4), P(-40, -5), P(-33, -5.5f), P(-24, -4.5f), P(-12, -5.5f), P(0, -6),
@@ -490,20 +521,7 @@ namespace FoxLife
         {
             if (bridges != null) return bridges;
             bridges = new List<BridgeDef>();
-            foreach (var s in Streets)
-            {
-                float best = float.MaxValue; Vector2 bc = default, bd = default;
-                for (int i = 0; i + 1 < s.p.Length; i++)
-                    for (float k = 0; k <= 1f; k += 0.01f)
-                    {
-                        var q = Vector2.Lerp(s.p[i], s.p[i + 1], k);
-                        float d = CreekDist(q.x, q.y);
-                        if (d < best) { best = d; bc = q; bd = (s.p[i + 1] - s.p[i]).normalized; }
-                    }
-                if (best > 0.8f) continue;
-                CreekDistT(bc.x, bc.y, out float bt);
-                bridges.Add(new BridgeDef { c = bc, yaw = Mathf.Atan2(bd.x, bd.y) * Mathf.Rad2Deg, length = s.footpath ? 7.5f : 8.5f, width = s.footpath ? 1.8f : 3.4f, wooden = s.footpath, y = Mathf.Max(0.05f, CreekLevel(bt) + 0.1f) });
-            }
+            // мосты долины — общие мосты острова (Landmarks: бревно, деревянный и каменный мостики), а не свои украшения
             return bridges;
         }
 
@@ -588,7 +606,7 @@ namespace FoxLife
                 for (int i = 0; i < n; i++)
                 {
                     var q = s.PointAt(i);
-                    if (CreekDist(q.x, q.y) < 4f) { raw[i] = 0.05f; continue; }
+                    if (CreekDist(q.x, q.y) < 4f) continue; // через ручей — мост (общий мост острова): улица не спускается к воде
                     for (int li = 0; li < Lots.Length; li++)
                     {
                         if (Lots[li].removed) continue;

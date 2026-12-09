@@ -44,6 +44,7 @@ namespace FoxLife
                 case Surf.Slate: return SlateA;
                 case Surf.Mossy: return Color.Lerp(CobA, Moss, 0.3f);
                 case Surf.Straw: return Color.Lerp(DirtA, StrawA, 0.3f);
+                case Surf.SnowPath: return SnowPathA;
                 case Surf.Wild: return Color.Lerp(GrassA, WildYellow, 0.15f);
                 case Surf.Road: case Surf.Plaza: case Surf.Curb: return RoadA;
                 case Surf.Gravel: case Surf.Path: return Gravel;
@@ -77,14 +78,6 @@ namespace FoxLife
         Surf LodSurf(float x, float z, float h, float slope, bool roads = false)
         {
             if (h < -0.3f) return Surf.Sand;
-            if (Island.ValleyWeight(x, z) >= 0.5f)
-            {
-                if (Town.StreetKind(x, z) == 1) return Surf.Road;
-                if (h > Town.SnowPaint) return Surf.Snow;
-                if (slope > 2.4f && Town.MountainMask(x, z) > 0.2f) return Surf.Rock;
-                if (Town.ForestAmount(x, z) > 0.5f) return Surf.Forest;
-                return IslandSurf(Zone.Meadow, x, z, h, slope, Mathf.PerlinNoise(x * 0.07f, z * 0.07f), Mathf.RoundToInt(x), Mathf.RoundToInt(z));
-            }
             var zn = Island.ZoneAt(x, z);
             var surf = IslandSurf(zn, x, z, h, slope, Mathf.PerlinNoise(x * 0.07f, z * 0.07f), Mathf.RoundToInt(x), Mathf.RoundToInt(z), roads);
             // издали зона читается целиком: сады — розовым, Мшистый лес — сиреневым, Старолесье — тёмным
@@ -129,8 +122,13 @@ namespace FoxLife
                     float max = half(i) + 1.5f;
                     bool wet = Town.Height(p[i].x, p[i].y) < y - 0.03f;
                     float r = wet ? Reach(p[i], -side, y, max) : 0f, l = wet ? Reach(p[i], side, y, max) : 0f;
-                    float fall = i + 1 < n ? Mathf.Clamp01((y - surf(i + 1)) * 1.2f) : 0f; // перекат — светлее (пена)
-                    var col = new Color32((byte)(fall * 220), 70, 0, 255);
+                    // пена — только на настоящем перекате (вода падает круче ~30 % на шаге), а не на каждом спуске:
+                    // иначе по всей ленте бежали белые полосы. Глубина цвета — настоящая (вода над дном у оси),
+                    // как у рек на уровне моря: ручей синий, а не бледная плёнка
+                    float stepLen = i + 1 < n ? Mathf.Max(0.5f, (p[i + 1] - p[i]).magnitude) : 1f;
+                    float fall = i + 1 < n ? Mathf.Clamp01(((y - surf(i + 1)) / stepLen - 0.3f) * 2.5f) : 0f;
+                    float deep = Mathf.Clamp01((y - Town.Height(p[i].x, p[i].y)) / 1.2f);
+                    var col = new Color32((byte)(fall * 200), (byte)Mathf.RoundToInt(Mathf.Lerp(0.42f, 0.85f, deep) * 255f), 0, 255);
                     vl[i] = v.Count;
                     v.Add(new Vector3(p[i].x - side.x * r, y, p[i].y - side.y * r)); c.Add(col);
                     v.Add(new Vector3(p[i].x + side.x * l, y, p[i].y + side.y * l)); c.Add(col);

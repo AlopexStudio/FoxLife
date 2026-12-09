@@ -264,7 +264,7 @@ namespace FoxLife
         // номера хранятся в карте мира (5 бит): новые — только в конец, не больше 32
         // Flag…Straw — мощение площадей поселений, у каждого своё (Landmarks.Cultures)
         enum Surf : byte { Grass, Road, Curb, Gravel, Path, Sand, Plaza, Forest, Rock, Snow, Wild, Meadow, PathX, Field, Lavender, Blossom, Glow, Elder, Beach, Sunflower, Plowed, Pebble, Dirt, Heather,
-            Flag, Boards, Petal, Shell, Slate, Mossy, Straw }
+            Flag, Boards, Petal, Shell, Slate, Mossy, Straw, SnowPath } // SnowPath — утоптанный снег (последний: вид — 5 бит)
 
         static Color H(string hex) { ColorUtility.TryParseHtmlString(hex, out var c); return c; }
         static readonly Color GrassA = H("#9ACB7C"), GrassB = H("#8BC071"), GrassC = H("#A9D488");
@@ -277,7 +277,7 @@ namespace FoxLife
         static readonly Color PlazaA = H("#E3D3BE"), PlazaB = H("#CDB3A0"), Gravel = H("#DCCFB8"), GravelB = H("#CFC0A6");
         static readonly Color WildPink = H("#F3A6C4"), WildYellow = H("#F6DC74"), WildWhite = H("#FFF8EE"), WildBlue = H("#A9C3F0"), Moss = H("#7DB466"), Sand = H("#E3D2A8");
         static readonly Color ForestA = H("#6FA457"), ForestB = H("#7AAE5E"), Needles = H("#8A7A55"), Fern = H("#5E9448");
-        static readonly Color RockA = H("#BDB8B4"), RockB = H("#A9A39E"), RockC = H("#C9C4BE"), SnowA = H("#F1F6FF"), SnowB = H("#DDE7F4");
+        static readonly Color RockA = H("#BDB8B4"), RockB = H("#A9A39E"), RockC = H("#C9C4BE"), SnowA = H("#F1F6FF"), SnowB = H("#DDE7F4"), SnowPathA = H("#D3DAE4"), SnowPathB = H("#C2CAD6");
         // остров: пляжи, поля, лаванда, светящийся мох, старый лес
         static readonly Color BeachA = H("#EEDFB8"), BeachB = H("#E3CF9F"), WheatA = H("#E8C25E"), WheatB = H("#D9AE47");
         static readonly Color LavA = H("#A68BD8"), LavB = H("#9478C6"), LavLeaf = H("#8FA67A");
@@ -470,43 +470,21 @@ namespace FoxLife
             }
             else if (!house)
             {
+                // Лисья Долина — по тем же правилам, что весь остров (IslandSurf: пути по трафику, снег по своей линии,
+                // скалы на кручах, луга); своё у неё только то, что есть и у других поселений: площадь (участок площади
+                // и рынка), берег ручья и пруда, сами участки (свой двор — газон)
                 bool inV = page.inValley;
-                int road = inV ? Town.StreetKind(wx, wz) : 0;
                 int lotId = inV ? Town.LotIdAt(wx, wz) : -1;
                 var kind = lotId >= 0 ? Town.Lots[lotId].kind : LotKind.Home;
                 bool square = lotId >= 0 && (kind == LotKind.Square || kind == LotKind.Market);
                 bool bank = inV && (Town.CreekDist(wx, wz) < Town.Creek.half + 0.9f || Town.PondDist(wx, wz) < Town.PondR + 0.9f);
                 float tY = MinY + t * S;
-                if (road == 1 || square) s = kind == LotKind.Square && lotId >= 0 ? Surf.Plaza : Surf.Road;
-                else if (road == 2) s = Surf.Curb;
-                else if (road == 3) s = Surf.Gravel;
-                else if (inV && Town.OnLotPath(wx, wz)) s = Surf.Path;
+                float slope = Mathf.Abs(BaseH(x + 4, z) - BaseH(x - 4, z)) + Mathf.Abs(BaseH(x, z + 4) - BaseH(x, z - 4));
+                if (square) s = kind == LotKind.Square ? Surf.Plaza : Surf.Road;
                 else if (tY < -0.3f || (bank && tY < 0.1f)) s = Surf.Sand;
-                else if (Town.CreekDistT(wx, wz, out _) < Town.Creek.half + 0.7f) s = Surf.Pebble; // русло ручья и за краем долины: галька под водой
-                else if (lotId >= 0 && tY > Town.SnowPaint - 1.5f + (Mathf.PerlinNoise(wx * 0.15f, wz * 0.15f) - 0.5f) * 1.5f) s = Surf.Snow;   // площадка в горах — под снегом, как всё вокруг
-                else if (lotId >= 0) s = Hash(x, 41, z) < Mathf.SmoothStep(0, 1, Town.ForestAmount(wx, wz)) ? Surf.Forest : Surf.Grass;
-                else if (NodeRoad(wx, wz) < 0f || NodeLane(wx, wz) < 0f) s = Hash(x, 43, z) < 0.55f ? Surf.Dirt : Surf.Gravel; // дороги острова — до самой долины
-                else if (NodeValley(wx, wz) < 0.5f + (Hash(x, 53, z) - 0.5f) * 0.7f) // край долины — вперемешку с островом, без резкой границы
-                {
-                    // остров: вид земли по зоне (зона — по сетке 2 м страницы)
-                    float slope = Mathf.Abs(BaseH(x + 4, z) - BaseH(x - 4, z)) + Mathf.Abs(BaseH(x, z + 4) - BaseH(x, z - 4));
-                    int lx = (x & (Chunk - 1)) >> 3, lz = (z & (Chunk - 1)) >> 3;
-                    s = IslandSurf(JitZone(page, x, z), wx, wz, tY, slope, Hash(x, 41, z), x, z, true);
-                }
-                else
-                {
-                    // крутизна — по соседям (камень на обрывах)
-                    float slope = Mathf.Abs(BaseH(x + 4, z) - BaseH(x - 4, z)) + Mathf.Abs(BaseH(x, z + 4) - BaseH(x, z - 4));
-                    float snow = Town.SnowPaint + (Mathf.PerlinNoise(wx * 0.15f, wz * 0.15f) - 0.5f) * 1.5f;
-                    if (tY > snow) s = Surf.Snow;
-                    else if (slope > 2.4f && Town.MountainMask(wx, wz) > 0.2f) s = Surf.Rock;
-                    else if (Hash(x, 41, z) < Mathf.SmoothStep(0, 1, Town.ForestAmount(wx, wz))) s = Surf.Forest;
-                    else
-                    {
-                        float meadow = Mathf.PerlinNoise(wx * 0.11f + 40f, wz * 0.11f + 9f);
-                        s = meadow > 0.62f && Hash(x, 77, z) < (meadow - 0.62f) * 0.35f ? Surf.Wild : Surf.Grass;
-                    }
-                }
+                else if (Town.CreekDistT(wx, wz, out _) < Town.Creek.half + 0.7f) s = Surf.Pebble; // русло ручья: галька под водой
+                else if (lotId >= 0) s = tY > SnowLineAt(wx, wz) ? Surf.Snow : Surf.Grass; // свой двор — газон (подстилка — под кронами, при запекании)
+                else s = IslandSurf(JitZone(page, x, z), wx, wz, tY, slope, Hash(x, 41, z), x, z, true);
             }
             byte pv = bakingGround ? (byte)0 : Pnt(x, z);
             if (!house && pv != 0)
@@ -521,10 +499,7 @@ namespace FoxLife
                     case Paint.Grass: s = Hash(x, 77, z) < 0.03f ? Surf.Wild : Surf.Grass; vr = 255; break;
                 }
             }
-            // у нарисованной дороги (и у старой, рядом с которой рисовали) — бортик по краю
-            if (!house && s == Surf.Road && (pv != 0 || NearPaint(x, z)))
-                for (int f = 2; f < 6; f++)
-                    if (!RoadCol(x + N[f].x, z + N[f].z)) { s = Surf.Curb; break; }
+            // у дорог бортика нет: «обводка» бросалась в глаза там, где дорога переходит в тропу без неё
             page = PageAt(x, z);
             page.surf[pi] = (byte)s;
             page.vari[pi] = vr != 255 && (pv == 0 || house) ? vr : Variant(s, wx, wz, x, z);
@@ -561,13 +536,9 @@ namespace FoxLife
                 // поселения: площадь (в деревне — луг), мощёные улицы столицы, грунтовые деревенские
                 // площадь — мощёная, у каждого поселения по-своему (по ней ходят все — травой не зарастает)
                 float pe = Landmarks.PlazaEdge(wx, wz, out int pc);
-                if (pe < 0f) return pe > -0.5f ? Surf.Curb : (Surf)Landmarks.PlazaSurf(pc); // по краю — бордюр из тёмного камня
+                if (pe < 0f) return (Surf)Landmarks.PlazaSurf(pc); // без «обводки»: бордюр по краю площади ничего не значил и выделял её из окружения
                 if (zn == Zone.Capital && RiverD(wx, wz) < RiverH(wx, wz) + 2.2f && tY > -0.3f) return Surf.Curb; // каменные набережные
-                float se; bool dirt;
-                if (nodes != null && nodes.town) { se = nodes.Get(nodes.street, wx, wz); dirt = nodes.Get(nodes.streetDirt, wx, wz) > 0.5f; }
-                else se = Landmarks.StreetEdge(wx, wz, 3f, out dirt);
-                if (dirt) { if (se < 0.15f) return se < -0.45f || hash < 0.55f ? Surf.Dirt : Surf.Gravel; }
-                else if (se < 0.4f) return se < 0f ? Surf.Road : Surf.Curb;
+                // улицы — не отдельный слой: это пути по трафику (ниже), в городе, где мостят, — мостовая
             }
             if (roadNear && zn != Zone.Sea)
             {
@@ -584,9 +555,17 @@ namespace FoxLife
                 // стык тропы с дорогой — плавным скруглением (гладкий минимум расстояний), одним покрытием с дорогой
                 float kf = 1.6f, hf = Mathf.Max(kf - Mathf.Abs(re - le), 0f) / kf;
                 float fillet = Mathf.Min(re, le) - hf * hf * kf * 0.25f;
+                // в городе, где мостят улицы (столица, Лисья Долина), оживлённый путь — мостовая
+                bool paveHere = tY > 0.1f && (nodes != null ? nodes.town : Landmarks.TownNear(wx, wz, 0f)) || zn == Zone.Valley;
+                if (paveHere && (re < 0f && rw >= 1.0f || le < 0f && lt >= 1.5f))
+                {
+                    var cul = Landmarks.Def((int)Landmarks.CultureAt(new Vector2(wx, wz)));
+                    if (cul.plaza == 6) return Surf.Road;
+                }
                 if (tY > 0.1f && (re < 0f || fillet < 0f && re < le + 1f))
                 {
                     // дорога: чем больше по ней ездят, тем больше щебня (её подсыпают), тихая — грунтовая колея
+                    if (tY > snow - 1f) return hash < 0.2f ? Surf.Pebble : Surf.SnowPath; // в снегу — укатанный снег
                     if (snowy) return hash < 0.25f ? Surf.Pebble : Surf.Dirt;
                     float gravel = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1.2f, 2.4f, rw));
                     if (slope > 1.6f) return hash < 0.2f ? Surf.Pebble : Surf.Gravel; // на круче — каменистая
@@ -600,8 +579,13 @@ namespace FoxLife
                 {
                     // тропа: где ходят редко — примятая трава с проплешинами, где часто — сплошная утоптанная земля
                     float worn = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.15f, 1.5f, lt));
-                    if (le > -0.35f && hash > 0.45f + 0.55f * worn) return Surf.Grass;
-                    if (hash < (1f - worn) * 0.45f) return hash < (1f - worn) * 0.15f ? Surf.Wild : Surf.Grass;
+                    // у тропы своя основа: в снегу — снег (тропа — утоптанный снег), на пляже и дюнах — песок, иначе трава
+                    bool snowGround = tY > snow - 1f, sandGround = (zn == Zone.Coast || zn == Zone.Sunshell) && tY < 1.9f;
+                    Surf around = snowGround ? Surf.Snow : sandGround ? Surf.Beach : Surf.Grass;
+                    if (le > -0.35f && hash > 0.45f + 0.55f * worn) return around;
+                    if (hash < (1f - worn) * 0.45f) return around == Surf.Grass && hash < (1f - worn) * 0.15f ? Surf.Wild : around;
+                    if (snowGround) return Surf.SnowPath;
+                    if (sandGround) return Surf.Sand;
                     if (snowy) return hash < 0.3f ? Surf.Pebble : Surf.Dirt;
                     if (slope > 1.4f) return hash < 0.35f ? Surf.Pebble : Surf.Gravel; // на круче — каменистая, не бурая полоса по скале
                     return hash < 0.12f + 0.25f * Mathf.InverseLerp(3f, 15f, lt) ? Surf.Gravel : Surf.Dirt;
@@ -662,7 +646,8 @@ namespace FoxLife
                     // рельсы — тоже межа: вдоль них полоса травы, поле начинается за ней (не колосья под шпалами)
                     border = Mathf.Min(border, NodeRail(wx, wz) - WorldGraph.RailHalf - 3f);
                     border = Mathf.Min(border, WaterEdge(wx, wz) - 9f);
-                    if (border < 1.1f) return border < 0.5f && hash < 0.5f ? Surf.Wild : Surf.Grass;
+                    border = Mathf.Min(border, (tY - 2.2f) * 4f); // у моря (низина у пляжа) — луг, а не обрывок поля на песке
+                    if (border < 0.75f) return border < 0.35f && hash < 0.5f ? Surf.Wild : Surf.Grass;
                     // поле целиком на круче — пастбище (не пашут поперёк холма клочьями), отдельная круча в поле — трава
                     if (slope > 3f) return Surf.Grass;
                     float crop = Hash(id, 91, 7);
@@ -675,7 +660,13 @@ namespace FoxLife
                 case Zone.Frostpeak: return tY > snow - 6f && hash < 0.35f ? Surf.Rock : hash < 0.55f ? Surf.Forest : Surf.Grass;
                 case Zone.Crystal: return hash < 0.22f ? Surf.Rock : hash < 0.3f ? Surf.Wild : Surf.Grass;
                 case Zone.Cape: return hash < 0.15f ? Surf.Rock : Surf.Grass;
-                case Zone.Highlands: return hash < 0.42f ? Surf.Heather : hash < 0.5f ? Surf.Wild : hash < 0.56f ? Surf.Rock : Surf.Grass;
+                case Zone.Highlands:
+                {
+                    // вереск растёт куртинами (кусты по 1–5 м), между ними — трава и камни, а не россыпь «конфетти»
+                    float clump = Mathf.PerlinNoise(wx * 0.32f + 17f, wz * 0.32f - 5f) * 0.7f + Mathf.PerlinNoise(wx * 0.09f, wz * 0.09f + 3f) * 0.3f;
+                    if (clump > 0.5f + (hash - 0.5f) * 0.08f) return Surf.Heather;
+                    return hash < 0.06f ? Surf.Rock : hash < 0.14f ? Surf.Wild : Surf.Grass;
+                }
                 case Zone.Birchwood: return hash < 0.28f ? Surf.Forest : hash < 0.38f ? Surf.Wild : Surf.Grass;
             }
             float meadow = Mathf.PerlinNoise(wx * 0.11f + 40f, wz * 0.11f + 9f);
@@ -930,6 +921,7 @@ namespace FoxLife
                     case Surf.Dirt: return Vary(Hash(x, 19, z) > 0.8f ? GravelB : DirtA, x, y, z, 0.03f);
                     case Surf.Heather: { float hh = Hash(x, 20, z); return Vary(hh < 0.45f ? HeatherA : hh < 0.7f ? HeatherB : hh < 0.85f ? GrassB : HeatherLeaf, x, y, z, 0.035f); }
                     case Surf.Flag: case Surf.Boards: case Surf.Petal: case Surf.Shell: case Surf.Slate: case Surf.Mossy: case Surf.Straw: return PlazaPaving(s, x, y, z);
+                    case Surf.SnowPath: { float hs = Hash(x, 21, z); return Vary(hs > 0.9f ? SnowA : hs > 0.25f ? SnowPathA : SnowPathB, x, y, z, 0.02f); } // утоптанный снег: сероватый, со следами
                     default:
                     {
                         int patch = vr & 3;

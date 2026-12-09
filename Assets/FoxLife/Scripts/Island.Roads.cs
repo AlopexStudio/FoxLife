@@ -261,6 +261,46 @@ namespace FoxLife
             Debug.Log($"FoxLife: дороги по трафику: поездок {trips.Count}, отрезков {legs.Count}");
         }
 
+        /// <summary>
+        /// Дороги острова — из сети поездок (Landmarks.Trails): отрезки с большим трафиком. Высота — как у любой дороги
+        /// (земля, сглаженная вдоль, уклон ограничен, мосты над водой), ширина в каждой точке — от трафика.
+        /// Прежние дороги между поселениями (PlanRoadNet) были только черновиком для расстановки мест.
+        /// </summary>
+        public static void SetRoadNet(List<(List<Vector2> p, List<float> t, string name)> legs)
+        {
+            EnsureRoads();
+            legs.Sort((a, b) => Avg(b.t).CompareTo(Avg(a.t)));
+            var list = new List<Vector2[]>(); var ys = new List<float[]>(); var names = new List<string>();
+            var hw = new List<float[]>(); var tr = new List<float[]>();
+            int seed = 100;
+            RoadTraffic = new List<float>();
+            foreach (var lg in legs)
+            {
+                if (lg.p.Count < 3) continue;
+                FinishRoad(lg.p, lg.name, seed++, list, ys, names);
+                var pts = list[list.Count - 1]; var w = new float[pts.Length]; var tt = new float[pts.Length];
+                float T = Avg(lg.t);
+                for (int i = 0; i < pts.Length; i++)
+                {
+                    // трафик точки — у ближайшей исходной точки отрезка (до сглаживания)
+                    int bi = 0; float bd = float.MaxValue;
+                    for (int k = 0; k < lg.p.Count; k += 2) { float d = (lg.p[k] - pts[i]).sqrMagnitude; if (d < bd) { bd = d; bi = k; } }
+                    tt[i] = lg.t[Mathf.Min(bi, lg.t.Count - 1)];
+                }
+                for (int i = 0; i < pts.Length; i++)
+                {
+                    float sum = 0; int c = 0;
+                    for (int k = Mathf.Max(0, i - 8); k <= Mathf.Min(pts.Length - 1, i + 8); k++) { sum += tt[k]; c++; }
+                    w[i] = Mathf.Max(1.0f, Traffic.Half(sum / c));
+                }
+                hw.Add(w); tr.Add(tt); RoadTraffic.Add(T);
+            }
+            roads = list.ToArray(); roadY = ys.ToArray(); roadNames = names.ToArray(); roadHalf = hw.ToArray(); roadTr = tr.ToArray();
+            BuildRoadGrid();
+        }
+
+        static float Avg(List<float> a) { if (a == null || a.Count == 0) return 0f; float s = 0; foreach (var v in a) s += v; return s / a.Count; }
+
         /// <summary>Трафик дорог (поездок в день между поселениями) — при запекании; дальше ширину уточняют все поездки.</summary>
         public static List<float> RoadTraffic;
 

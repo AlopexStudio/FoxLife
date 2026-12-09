@@ -505,7 +505,8 @@ namespace FoxLife
                         if ((new Vector2(x, z) - Town.MillPos).magnitude < 6f || (new Vector2(x, z) - Town.AncientPos).magnitude < 13f) continue;
                         float forest = Town.ForestAmount(x, z), mount = Town.MountainMask(x, z);
                         float clump = Mathf.PerlinNoise(x * 0.08f + 11f, z * 0.08f + 3f);
-                        float vd = forest * 1.1f + mount * 0.45f * (1f - Mathf.InverseLerp(0f, Town.SnowLine, h)) + Mathf.Max(0f, clump - 0.45f) * 0.6f;
+                        // густота — как была у леса долины (~600 деревьев): гуще — и долина заметно тяжелее для видеокарты
+                        float vd = (forest * 1.1f + mount * 0.45f * (1f - Mathf.InverseLerp(0f, Town.SnowLine, h)) + Mathf.Max(0f, clump - 0.45f) * 0.6f) * 0.55f;
                         Kind? vk = mount > 0.3f ? (Hs(hx, 11, hz) < 0.85f ? Kind.Pine : Kind.Tree) : forest > 0.2f ? (Hs(hx, 11, hz) < 0.55f ? Kind.Pine : Kind.Tree) : Hs(hx, 11, hz) < 0.15f ? Kind.Bush : Kind.Tree;
                         if (Hs(hx, 12, hz) < vw) { kind = vk; density = vd; } // на краю — вперемешку с островом
                     }
@@ -593,7 +594,7 @@ namespace FoxLife
         public static bool IsTree(byte k) { var kk = (Kind)k; return kk == Kind.Tree || kk == Kind.Pine || kk == Kind.Blossom || kk == Kind.Elder || kk == Kind.Orchard || kk == Kind.Birch || kk == Kind.Willow; }
 
         /// <summary>Вид поверхности — путь (дорога, мостовая, тропинка, улица): на нём растений нет.</summary>
-        public static bool OnWaySurf(int s) => s == 1 || s == 2 || s == 4 || s == 6 || s == 12 || s == 22; // Road, Curb, Path, Plaza, PathX, Dirt
+        public static bool OnWaySurf(int s) => s == 1 || s == 2 || s == 4 || s == 6 || s == 12 || s == 22 || s == 31; // Road, Curb, Path, Plaza, PathX, Dirt, SnowPath
         static readonly List<Plant> genBuf = new List<Plant>();
 
         GameObject BuildTileInner(Vector2Int t, out int count)

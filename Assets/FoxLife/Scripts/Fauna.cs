@@ -138,8 +138,8 @@ namespace FoxLife
         {
             float x0 = Town.MinX + key.x * Tile, z0 = Town.MinZ + key.y * Tile;
             float cx = x0 + Tile * 0.5f, cz = z0 + Tile * 0.5f;
-            if (Island.ValleyWeight(cx, cz) > 0.3f) return;
             var zone = Island.ZoneAt(cx, cz);
+            if (zone == Zone.Valley) zone = Zone.Meadow; // в Лисьей Долине — те же зайцы и бабочки, что на лугах вокруг
             int s = key.x * 7919 + key.y * 104729;
             float day = Game.I != null ? Game.I.DaylightNow : 1f;
             void Spawn(Kind k, int n, float range, float minH = 0.3f)

@@ -31,6 +31,8 @@ namespace FoxLife
             public string name; public Color color; public Vector3[] pts; public float[] acc; public List<Station> stations = new List<Station>();
             public int[] mode;        // 0 — по земле, 1 — виадук, 2 — тоннель
             public bool[] inValley;   // по улицам долины (рельсы вровень с мостовой)
+            /// <summary>Разворотные кольца на концах (одна колея): у начала (из обратной колеи в прямую) и у конца (из прямой в обратную).</summary>
+            public Vector3[] loopA, loopB;
             public float Length => acc[acc.Length - 1];
             /// <summary>Способ в точке s: 0 — по земле, 1 — виадук, 2 — тоннель.</summary>
             public int ModeAt(float s)
@@ -137,11 +139,15 @@ namespace FoxLife
             trams = list;
             railGrid = new SegGrid(14f);
             foreach (var t in trams)
+            {
                 for (int i = 0; i + 1 < t.pts.Length; i++)
                 {
                     var a = t.pts[i]; var b = t.pts[i + 1];
                     railGrid.Add(new Vector2(a.x, a.z), new Vector2(b.x, b.z), a.y, b.y, 0, 0, Mathf.Min(t.mode[i], t.mode[i + 1])); // кусок у входа в тоннель — ещё выемка
                 }
+                foreach (var lp in new[] { t.loopA, t.loopB })
+                    if (lp != null) for (int i = 0; i + 1 < lp.Length; i++) railGrid.Add(new Vector2(lp[i].x, lp[i].z), new Vector2(lp[i + 1].x, lp[i + 1].z), lp[i].y, lp[i + 1].y, 0, 0, 0);
+            }
             railsBuilding = false;
         }
 
@@ -321,6 +327,8 @@ namespace FoxLife
             var line = new TramLine { name = name, color = col, pts = new Vector3[n], acc = new float[n], mode = mode, inValley = lockY };
             for (int i = 0; i < n; i++) line.pts[i] = new Vector3(route[i].x, y[i], route[i].y);
             for (int i = 1; i < n; i++) line.acc[i] = line.acc[i - 1] + (line.pts[i] - line.pts[i - 1]).magnitude;
+            line.loopB = Loop(line.pts[n - 1], (line.pts[n - 1] - line.pts[Mathf.Max(0, n - 6)]).normalized, true);
+            line.loopA = Loop(line.pts[0], (line.pts[0] - line.pts[Mathf.Min(n - 1, 5)]).normalized, false);
             foreach (var st in stops)
             {
                 // станция — у места, по земле (не в тоннеле и не на виадуке, и не у портала), на прямом участке:
@@ -380,6 +388,39 @@ namespace FoxLife
                 r.InsertRange(s + 1, mid); fx.InsertRange(s + 1, mf);
                 i = s + 1 + mid.Count;
             }
+        }
+
+        /// <summary>
+        /// Разворотное кольцо на конце линии (одна колея, как у настоящего трамвая): вагон приходит по своей (правой)
+        /// колее, огибает кольцо за конечной и уходит по другой. e — конец оси, d — наружу. atEnd — у конца линии
+        /// (из прямой колеи в обратную), иначе у начала (из обратной в прямую). Высота — как у конца путей.
+        /// </summary>
+        static Vector3[] Loop(Vector3 e, Vector3 d, bool atEnd)
+        {
+            var d2 = new Vector2(d.x, d.z).normalized; var right = new Vector2(d2.y, -d2.x);
+            var E = new Vector2(e.x, e.z);
+            const float R = 13f;
+            var C = E + d2 * (6f + R);
+            // кольцо огибаем против часовой (правостороннее движение): с правой колеи — направо и вокруг
+            var inTrack = E + right * TrackGap; var outTrack = E - right * TrackGap;
+            var ctrl = new List<Vector2> { inTrack, inTrack + d2 * 5f, C + right * R, C + d2 * R, C - right * R, outTrack + d2 * 5f, outTrack };
+            // сплайн Катмулла — Рома через опорные точки, шаг ~1,5 м
+            var pts = new List<Vector2>();
+            for (int i = 0; i + 1 < ctrl.Count; i++)
+            {
+                var p0 = ctrl[Mathf.Max(0, i - 1)]; var p1 = ctrl[i]; var p2 = ctrl[i + 1]; var p3 = ctrl[Mathf.Min(ctrl.Count - 1, i + 2)];
+                int steps = Mathf.Max(2, Mathf.CeilToInt((p2 - p1).magnitude / 1.5f));
+                for (int k = 0; k < steps; k++)
+                {
+                    float t = k / (float)steps, t2 = t * t, t3 = t2 * t;
+                    pts.Add(0.5f * (2f * p1 + (-p0 + p2) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 + (-p0 + 3f * p1 - 3f * p2 + p3) * t3));
+                }
+            }
+            pts.Add(outTrack);
+            var res = new Vector3[pts.Count];
+            for (int i = 0; i < pts.Count; i++) res[i] = new Vector3(pts[i].x, e.y, pts[i].y);
+            // (у начала d смотрит назад вдоль линии: вагон приходит по обратной колее справа от себя — и порядок тот же)
+            return res;
         }
 
         /// <summary>Петля трассы (путь вернулся к себе ближе 8 м) — вырезаем её.</summary>

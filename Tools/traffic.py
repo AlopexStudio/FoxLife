@@ -44,9 +44,7 @@ paths = []  # (вид, имя, точки, ширина[], трафик)
 for r in W["roads"]:
     p = pts(r["p"]); w = r.get("w") or [1.7] * len(p); t = r.get("t") or [10] * len(p)
     paths.append(("дорога", r["name"], p, w, sum(t) / max(1, len(t))))
-for s in W["streets"] + W.get("valleyStreets", []):
-    p = pts(s["p"]); w = s.get("w") or [s.get("half", 2)] * len(p)
-    paths.append(("улица", s.get("name") or "улица", p, w, -1))
+# улицы поселений — те же пути по трафику (дороги и тропы); «streets» карты — только задуманные коридоры застройки
 for l in W["lanes"]:
     p = pts(l["p"]); w = l.get("w") or [0.85] * len(p); t = (l.get("t") or [1])[0]
     paths.append(("тропа", l["name"], p, w, t))
@@ -108,8 +106,12 @@ for i in range(len(nodes)):
 
 
 def dijkstra(src, targets, limit):
-    dist = {src: 0.0}
-    pq = [(0.0, src)]
+    srcs = src if isinstance(src, list) else [(0.0, src)]
+    dist = {}
+    pq = []
+    for d0, s0 in srcs:
+        if d0 < dist.get(s0, 1e18): dist[s0] = d0; pq.append((d0, s0))
+    heapq.heapify(pq)
     while pq:
         d, u = heapq.heappop(pq)
         if d > dist.get(u, 1e18) or d > limit:
@@ -144,11 +146,11 @@ for tr in trips:
     straight = math.dist(a, b)
     if straight < 40:
         continue
-    d = dijkstra(na[0][1], {j for _, j in nb}, straight * 4 + 200)
+    d = dijkstra([(dd, j) for dd, j in na], {j for _, j in nb}, straight * 4 + 200)  # от всех узлов у двери
     if d is None:
         prob("разрыв сети", a, f"поездка «{tr['why']}»: по путям не дойти (до цели {straight:.0f} м по прямой)")
         continue
-    ratio = (d + na[0][0]) / straight
+    ratio = d / straight
     det.append((ratio, tr, d))
     # Хельбинг: если обход по готовому пути длиннее срезки на ~30 %, лисички протопчут срезку сами —
     # у частой поездки такой обход значит, что в сети не хватает тропы (или мостика); у редкой — терпимо до ×2
