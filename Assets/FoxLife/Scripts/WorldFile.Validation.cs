@@ -57,8 +57,8 @@ namespace FoxLife
                 var d = new WorldJson();
                 string manifest = DecodeText(Read("world.json", manifestHash));
                 JsonUtility.FromJsonOverwrite(manifest, d);
-                if (upgrade) Require(d.version == 4 || d.version == HouseGeometryVersion,
-                    $"Для миграции нужна карта формата 4 или {HouseGeometryVersion}.");
+                if (upgrade) Require(d.version >= 4 && d.version <= Version,
+                    $"Для миграции нужна карта формата 4–{Version}.");
                 ValidateManifest(d, upgrade ? d.version : Version);
                 var layers = new List<string>();
                 foreach (var field in typeof(WorldJson).GetFields())
@@ -406,7 +406,7 @@ namespace FoxLife
                 $"Неизвестный вид постройки в месте №{site}.");
             if (obj.k == BakedModel)
             {
-                Require(d.version == Version && obj.i != null && obj.i.Length >= 2,
+                Require(d.version >= 6 && d.version <= Version && obj.i != null && obj.i.Length >= 2,
                     $"Неверная запись запечённой постройки в месте №{site}.");
                 Floats(obj.f, 0, obj.k);
                 for (int i = 1; i < obj.i.Length; i++)

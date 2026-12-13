@@ -62,7 +62,8 @@ namespace FoxLife
         sealed class Reader
         {
             readonly WorldFile.ObjRec o; int fi, ii;
-            public Reader(WorldFile.ObjRec o) { this.o = o; }
+            readonly IList<WorldGraph.TramLine> tramLines;
+            public Reader(WorldFile.ObjRec o, IList<WorldGraph.TramLine> tramLines = null) { this.o = o; this.tramLines = tramLines; }
             public float F() => o.f[fi++];
             public int I() => o.i[ii++];
             public bool B() => o.i[ii++] != 0;
@@ -70,8 +71,8 @@ namespace FoxLife
             public Vector3 V3() => new Vector3(F(), F(), F());
             public Color C() => new Color(F(), F(), F(), F());
             public Vector3[] VA() { var a = new Vector3[I()]; for (int k = 0; k < a.Length; k++) a[k] = V3(); return a; }
-            public WorldGraph.TramLine Line() => WorldGraph.Trams[I()];
-            public WorldGraph.Station Station() { var t = WorldGraph.Trams[I()]; return t.stations[I()]; }
+            public WorldGraph.TramLine Line() => (tramLines ?? WorldGraph.Trams)[I()];
+            public WorldGraph.Station Station() { var t = (tramLines ?? WorldGraph.Trams)[I()]; return t.stations[I()]; }
         }
 
         /// <summary>Собрать постройку по записи карты.</summary>
@@ -88,7 +89,7 @@ namespace FoxLife
 
         void PlayRecipe(WorldFile.ObjRec o, IList<string> strings)
         {
-            var r = new Reader(o);
+            var r = new Reader(o, captureTrams);
             switch (o.k)
             {
                 case "House": House(r.V2(), r.F(), r.I(), (HouseKind)r.I(), r.I()); break; // только -worldbake, для следа
@@ -148,18 +149,20 @@ namespace FoxLife
 
         Func<float, float, float> captureHeight;
         Action<Vox, string, Vector3, float, bool> captureMesh;
+        IList<WorldGraph.TramLine> captureTrams;
 
         float ModelHeight(Vector2 p) => captureHeight == null ? G(p) : captureHeight(p.x, p.y);
 
         internal void CaptureStaticModel(WorldFile.ObjRec recipe, Func<float, float, float> height,
-            Action<Vox, string, Vector3, float, bool> mesh)
+            Action<Vox, string, Vector3, float, bool> mesh, IList<WorldGraph.TramLine> tramLines = null)
         {
             if (!WorldFile.IsStaticRecipe(recipe.k) || captureMesh != null || recTo != null)
                 throw new InvalidOperationException($"Нельзя снять геометрию рецепта «{recipe.k}».");
             captureHeight = height;
             captureMesh = mesh;
+            captureTrams = tramLines;
             try { PlayRecipe(recipe, null); }
-            finally { captureMesh = null; captureHeight = null; }
+            finally { captureMesh = null; captureHeight = null; captureTrams = null; }
         }
 
         int restoredParts, peakPartArrayBytes;

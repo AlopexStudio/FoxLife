@@ -21,7 +21,9 @@ namespace FoxLife
         {
             "House" or "ClockTower" or "DomeHall" or "Fountain" or "Pier" or "Boardwalk" or "Barn" or
             "HayBales" or "GiantBlossom" or "Gazebo" or "Observatory" or "Ruins" or "TreeHouse" or
-            "RopeBridge" or "MushroomHouse" or "Burrow" or "CaveArch" => true,
+            "RopeBridge" or "MushroomHouse" or "Burrow" or "CaveArch" or "Garden" or "Beehives" or
+            "WoodPile" or "StoneCircle" or "Chapel" or "WizardTower" or "Signpost" or "Stairs" or
+            "TramStop" or "Spring" => true,
             _ => false
         };
 
@@ -144,7 +146,7 @@ namespace FoxLife
         static void WriteVector(BinaryWriter w, Vector3 v) { w.Write(v.x); w.Write(v.y); w.Write(v.z); }
 
 #if UNITY_EDITOR
-        /// <summary>Перевод карты формата 4 или 5 с сохранением прежних слоёв.</summary>
+        /// <summary>Перевод карты формата 4–6 с сохранением прежних слоёв.</summary>
         public static string UpgradeStaticGeometry(string root)
         {
             string previous = ActiveGeneration(root);
@@ -163,7 +165,7 @@ namespace FoxLife
                             using var input = File.OpenRead(Path.Combine(source, file));
                             input.CopyTo(output);
                         });
-                    BakeStaticGeometry(writer, old.manifest, old.heights, landmarks, Debug.Log, old.geometry);
+                    BakeStaticGeometry(writer, old.manifest, old.heights, landmarks, Debug.Log, old.geometry, LoadTrams(old.manifest));
                     old.manifest.version = Version;
                     old.manifest.sha256.geometry = Sha256(File.ReadAllBytes(Path.Combine(writer.DirectoryPath, GeometryFile)));
                     writer.Write("world.json", JsonUtility.ToJson(old.manifest));
@@ -174,10 +176,11 @@ namespace FoxLife
 #endif
 
         static void BakeStaticGeometry(GenerationWriter writer, WorldJson manifest, short[] heights,
-            Landmarks landmarks, Action<string> log, Geometry previous = null)
+            Landmarks landmarks, Action<string> log, Geometry previous = null, IList<WorldGraph.TramLine> tramLines = null)
         {
             int captured = 0, newParts = 0, copied = 0, parts = 0;
             long cells = 0, filled = 0, verifyTicks = 0;
+            var expanded = new Dictionary<string, int>(StringComparer.Ordinal);
             var stringIndices = new Dictionary<string, int>(StringComparer.Ordinal);
             for (int i = 0; i < manifest.strings.Count; i++) stringIndices.TryAdd(manifest.strings[i], i);
             writer.Write(GeometryFile, stream =>
@@ -191,11 +194,11 @@ namespace FoxLife
                 for (int site = 0; site < manifest.sites.Count; site++)
                     foreach (var obj in manifest.sites[site].objs)
                     {
-                        if (obj.k == BakedHouse)
+                        if (obj.k == BakedHouse || obj.k == BakedModel)
                         {
                             int first = obj.i[0];
                             obj.i[0] = parts;
-                            for (int i = first; i < first + obj.i[1]; i++)
+                            for (int i = first; i < first + PartCount(obj); i++)
                             {
                                 // Сохраняем заголовок и сжатые байты без повторного запекания.
                                 Part part = previous.parts[i];
@@ -209,12 +212,22 @@ namespace FoxLife
                 output.Flush();
                 stream.Position = 8;
                 output.Write(parts);
+                foreach (var expected in new Dictionary<string, int>
+                {
+                    ["Garden"] = 22, ["Beehives"] = 9, ["WoodPile"] = 8, ["StoneCircle"] = 2,
+                    ["Chapel"] = 1, ["WizardTower"] = 1, ["Signpost"] = 54, ["Stairs"] = 84,
+                    ["TramStop"] = 8, ["Spring"] = 6
+                })
+                    Require(expanded.TryGetValue(expected.Key, out int actual) && actual == expected.Value,
+                        $"В карте ожидалось записей «{expected.Key}»: {expected.Value}, найдено {actual}.");
 
                 void Capture(int site, ObjRec obj)
                 {
                     int first = parts;
                     int depth = Landmarks.DepthSlot(manifest.sites[site].kind, site);
                     bool house = obj.k == "House";
+                    expanded.TryGetValue(obj.k, out int recipesOfKind);
+                    expanded[obj.k] = recipesOfKind + 1;
                     var names = new List<int>(3) { first };
                     landmarks.CaptureStaticModel(obj, height, (vox, name, pos, yaw, shadows) =>
                     {
@@ -231,9 +244,9 @@ namespace FoxLife
                             stringIndices.Add(name, index);
                         }
                         names.Add(index);
-                    });
+                    }, tramLines);
                     int count = parts - first;
-                    Require(house ? count >= 1 && count <= 2 : count == (obj.k == "Barn" ? 2 : 1),
+                    Require(house ? count >= 1 && count <= 2 : count == (obj.k == "Barn" || obj.k == "Garden" ? 2 : 1),
                         $"Рецепт «{obj.k}», место №{site}, дал неожиданное число моделей: {count}.");
                     obj.k = house ? BakedHouse : BakedModel;
                     obj.f = Array.Empty<float>();

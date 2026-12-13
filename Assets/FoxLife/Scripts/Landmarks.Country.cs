@@ -161,7 +161,7 @@ namespace FoxLife
         public void Garden(Vector2 p, float yaw, int seed)
         {
             if (Rec("Garden", p, yaw, seed)) return;
-            float y0 = Ground(p, 8f, 6f, yaw, out float low);
+            float y0 = Ground(p, 8f, 6f, yaw, out float low, captureHeight);
             y0 = Mathf.Round((y0 + low) * 0.5f * 4f) / 4f;
             var v = new Vox(V(-4.5f, low - y0 - 0.5f, -3.5f), V(4.5f, 1.5f, 3.5f), 0.25f, seed);
             // основание до самого верха: на склоне огород — терраса на сухой каменной кладке, плетень стоит на ней, а не висит
@@ -214,7 +214,7 @@ namespace FoxLife
                 v.Box(V(x - 0.5f, 1.1f, -0.5f), V(x + 0.5f, 1.25f, 0.5f), H("#B65A45"));
                 v.Box(V(x - 0.15f, 0.25f, -0.42f), V(x + 0.15f, 0.35f, -0.38f), H("#3A3432"));
             }
-            Mesh(v, "Ульи", V(p.x, Mathf.Round(G(p) * 4f) / 4f, p.y), Hs(seed, 5, 5) * 360f);
+            Mesh(v, "Ульи", V(p.x, Mathf.Round(ModelHeight(p) * 4f) / 4f, p.y), Hs(seed, 5, 5) * 360f);
         }
 
         public void WoodPile(Vector2 p, float yaw, int seed)
@@ -227,19 +227,19 @@ namespace FoxLife
                     float x = -1.3f + i * 0.4f + row * 0.2f, y = 0.2f + row * 0.36f;
                     v.Seg(V(x, y, -0.7f), V(x, y, 0.7f), 0.18f, q => Mathf.Abs(q.z) > 0.6f ? H("#E3C49A") : H("#8A6142"));
                 }
-            Mesh(v, "Поленница", V(p.x, Mathf.Round(G(p) * 4f) / 4f - 0.1f, p.y), yaw + 90f);
+            Mesh(v, "Поленница", V(p.x, Mathf.Round(ModelHeight(p) * 4f) / 4f - 0.1f, p.y), yaw + 90f);
         }
 
         public void StoneCircle(Vector2 p, int seed)
         {
             if (Rec("StoneCircle", p, seed)) return;
-            float y0 = Mathf.Round(G(p) * 4f) / 4f;
+            float y0 = Mathf.Round(ModelHeight(p) * 4f) / 4f;
             // каждый камень стоит на земле под собой (круг бывает и на склоне), а не на высоте середины
             var gy = new float[9]; float lo = -2f, hi = 5f;
             for (int i = 0; i < 9; i++)
             {
                 var a = Dir(i * 40f + Hs(seed, i, 1) * 10f) * (5.8f + Hs(seed, i, 2) * 0.8f);
-                gy[i] = G(p + a) - y0;
+                gy[i] = ModelHeight(p + a) - y0;
                 lo = Mathf.Min(lo, gy[i] - 2f); hi = Mathf.Max(hi, gy[i] + 4.5f);
             }
             var v = new Vox(V(-8f, lo, -8f), V(8f, hi, 8f), 0.25f, seed);
@@ -285,7 +285,7 @@ namespace FoxLife
         public void Chapel(Vector2 p, float yaw)
         {
             if (Rec("Chapel", p, yaw)) return;
-            float y0 = Ground(p, 7f, 11f, yaw, out float low), found = y0 - low + 0.8f;
+            float y0 = Ground(p, 7f, 11f, yaw, out float low, captureHeight), found = y0 - low + 0.8f;
             var v = new Vox(V(-4.5f, -found - 0.5f, -8.5f), V(4.5f, 18.5f, 7f), 0.25f, 31);
             v.Box(V(-3.75f, -found, -6f), V(3.75f, 0.5f, 6.25f), Stone);
             v.Box(V(-3.5f, 0.5f, -5.75f), V(3.5f, 5f, 6f), q => Mathf.Abs(q.x) > 3.25f && Mathf.Abs(q.z) > 5.5f ? Stone : White);
@@ -324,7 +324,7 @@ namespace FoxLife
         public void WizardTower(Vector2 p)
         {
             if (Rec("WizardTower", p)) return;
-            float y0 = Ground(p, 6f, 6f, 0, out float low), found = y0 - low + 1f;
+            float y0 = Ground(p, 6f, 6f, 0, out float low, captureHeight), found = y0 - low + 1f;
             var v = new Vox(V(-4.5f, -found - 0.5f, -4.5f), V(4.5f, 27f, 4.5f), 0.25f, 41);
             var stone = H("#A9A3B8"); var roof = H("#6C4FA8"); var roofB = H("#5A3F94");
             v.Cyl(V(0, -found, 0), 3.4f, found + 0.6f, StoneDark);
@@ -358,7 +358,7 @@ namespace FoxLife
                 v.Box(V(dir > 0 ? 0.95f : -1.1f, y + 0.05f, -0.03f), V(dir > 0 ? 1.1f : -0.95f, y + 0.15f, 0.03f), Pick(cols, seed + i, 1));
             }
             v.Ball(V(0, 2.15f, 0), 0.1f, Gold);
-            Mesh(v, "Указатель", V(p.x, Mathf.Round(G(p) * 4f) / 4f, p.y), yaw);
+            Mesh(v, "Указатель", V(p.x, Mathf.Round(ModelHeight(p) * 4f) / 4f, p.y), yaw);
         }
 
         // ================= пути: мосты, тропинки к домам, места в графе =================
@@ -806,7 +806,7 @@ namespace FoxLife
             pts.Add(new Vector2(path[path.Length - 1].x, path[path.Length - 1].z));
             int m = pts.Count;
             var top = new float[m];
-            for (int i = 0; i < m; i++) top[i] = Mathf.Round(G(pts[i]) * 4f) / 4f;
+            for (int i = 0; i < m; i++) top[i] = Mathf.Round(ModelHeight(pts[i]) * 4f) / 4f;
             var o = pts[0]; float y0 = top[0];
             float lo = float.MaxValue, hi = float.MinValue, x0 = float.MaxValue, x1 = float.MinValue, z0 = float.MaxValue, z1 = float.MinValue;
             for (int i = 0; i < m; i++)
@@ -816,6 +816,11 @@ namespace FoxLife
             }
             const float half = 0.7f, depth = 0.5f;
             float minY = -Mathf.Ceil((y0 - lo + depth + 0.25f) * 4f) / 4f; // клетки — ровно по сетке 0,25 от верха земли
+            float maxY = hi - y0 + 0.5f;
+            int nx = Mathf.CeilToInt((x1 - x0 + 2f) / 0.25f), ny = Mathf.CeilToInt((maxY - minY) / 0.25f);
+            int nz = Mathf.CeilToInt((z1 - z0 + 2f) / 0.25f);
+            if (nx <= 0 || ny <= 0 || nz <= 0 || nx > ushort.MaxValue || ny > ushort.MaxValue || nz > ushort.MaxValue || (long)nx * ny * nz > 1024 * 1024)
+                throw new InvalidOperationException($"Лестница ({m} точек, {nx}×{ny}×{nz} = {(long)nx * ny * nz} клеток) превышает безопасный предел 1 048 576 до выделения сетки.");
             var v = new Vox(V(x0 - o.x - 1f, minY, z0 - o.y - 1f), V(x1 - o.x + 1f, hi - y0 + 0.5f, z1 - o.y + 1f), 0.25f, 64);
             int Near(Vector3 q, out float d)
             {
@@ -849,7 +854,7 @@ namespace FoxLife
             float yaw = Mathf.Atan2(s.dir.x, s.dir.y) * Mathf.Rad2Deg + (Vector2.Dot(side, right) > 0 ? 0f : 180f); // пути — по локальной −X
             var pc = new Vector2(s.pos.x, s.pos.z) + side * (3.6f + WorldGraph.TrackGap);
             float y0 = s.pos.y;
-            float low = Mathf.Min(G(pc), G(pc + s.dir * 6f), G(pc - s.dir * 6f));
+            float low = Mathf.Min(ModelHeight(pc), ModelHeight(pc + s.dir * 6f), ModelHeight(pc - s.dir * 6f));
             float found = Mathf.Max(0.5f, y0 - low + 0.6f);
             var v = new Vox(V(-2.4f, -found - 0.5f, -6.5f), V(2.2f, 3.6f, 6.5f), 0.125f, 61);
             // перрон: каменное основание, светлая плитка, жёлтая полоса у края
@@ -1127,7 +1132,7 @@ namespace FoxLife
                 // семь камней по дуге 300°, проём 60° — к стоку (локальная +Z)
                 var a = Dir(30f + 25f + i * 42f + Hs(seed, i, 1) * 12f) * (2.2f + Hs(seed, i, 2) * 0.6f);
                 var w = rot * V(a.x, 0, a.y);
-                float gy = G(p + new Vector2(w.x, w.z)) - y0;
+                float gy = ModelHeight(p + new Vector2(w.x, w.z)) - y0;
                 stones[i] = (a, 0.5f + Hs(seed, i, 3) * 0.45f, gy);
                 top = Mathf.Max(top, gy);
             }

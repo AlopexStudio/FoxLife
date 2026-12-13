@@ -25,7 +25,7 @@ namespace FoxLife
     /// </summary>
     public static partial class WorldFile
     {
-        public const int Version = 6;
+        public const int Version = 7;
         public const int Region = 256;                  // столбиков в куске земли (64 м)
         public const int CX = Island.W * 4, CZ = Island.H * 4; // столбиков 25 см
         public const int RX = (CX + Region - 1) / Region, RZ = (CZ + Region - 1) / Region;
@@ -344,9 +344,12 @@ namespace FoxLife
         }
 
         public static List<WorldGraph.TramLine> LoadTrams()
+            => LoadTrams(data);
+
+        internal static List<WorldGraph.TramLine> LoadTrams(WorldJson source)
         {
             var list = new List<WorldGraph.TramLine>();
-            foreach (var t in data.trams)
+            foreach (var t in source.trams)
             {
                 int n = t.pts.Length / 3;
                 var line = new WorldGraph.TramLine { name = t.name, color = new Color(t.r, t.g, t.b), pts = new Vector3[n], acc = t.acc, mode = t.mode, inValley = t.inValley, loopA = V3s(t.loopA), loopB = V3s(t.loopB) };
