@@ -8,7 +8,7 @@ import zlib
 from pathlib import Path
 
 
-from world_generation import LAYER_FILES
+from world_generation import GEOMETRY_FILE, LAYER_FILES, resolve_world
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,11 +50,13 @@ def write_saves(root, town):
     (root / "truncated.json").write_bytes(b'{"version":12,"foxes":[')
 
 
-def write_maps(root, files):
+def write_maps(root, files, legacy):
+    layers = {**LAYER_FILES, "geometry": GEOMETRY_FILE}
+
     def manifest(members, document):
         document["sha256"] = {
             key: hashlib.sha256(members[name]).hexdigest()
-            for key, name in LAYER_FILES.items()
+            for key, name in layers.items()
         }
         members["world.json"] = as_json(document)
         return members
@@ -72,7 +74,8 @@ def write_maps(root, files):
         return compressor.compress(data) + compressor.flush()
 
     document = json.loads(files["world.json"].decode("utf-8-sig"))
-    document["version"] = 4
+    if document["version"] != 5:
+        raise ValueError("Для фикстур требуется опубликованная карта формата 5.")
     complete = manifest(files.copy(), document)
     no_trees = json.loads(files["town.foxtown"].decode("utf-8-sig"))
     no_trees.update(trees=[], flowers=[])
@@ -80,7 +83,7 @@ def write_maps(root, files):
                      {**document, "valleyStreets": [], "valleyTrees": [],
                       "valleyFlowers": [], "valleyDecor": []})
     cases = {
-        "complete": ("Полный комплект аудита с манифестом формата 4", complete),
+        "complete": ("Полный комплект с запечёнными домами и манифестом формата 5", complete),
         "missing-manifest": ("Отсутствует world.json", {k: v for k, v in complete.items() if k != "world.json"}),
         "missing-binary": ("Отсутствует zone.bin", {k: v for k, v in complete.items() if k != "zone.bin"}),
         "truncated-height": ("Первые 32 байта height.bin",
@@ -90,7 +93,7 @@ def write_maps(root, files):
         "wrong-grid-size": ("Распакованный zone.bin длиннее на один байт при корректном SHA-256",
                             change_file("zone.bin", lambda b: deflate(zlib.decompress(b, -15) + b"\0"),
                                         update_checksum=True)),
-        "legacy-format": ("Совместимый по размерам комплект старой версии", files),
+        "legacy-format": ("Совместимый по размерам комплект формата 4", legacy),
         "bad-dimensions": ("Неверная ширина острова", change_manifest(w=document["w"] - 1)),
         "missing-layer": ("Отсутствует обязательный список улиц долины",
                           manifest(complete.copy(), {k: v for k, v in document.items() if k != "valleyStreets"})),
@@ -102,6 +105,18 @@ def write_maps(root, files):
                                change_file("town_items.json", wrong_item_size, update_checksum=True)),
         "truncated-town-items": ("Нарушена контрольная сумма производного слоя",
                                   change_file("town_items.json", lambda b: b[:32], update_checksum=False)),
+        "missing-geometry": ("Отсутствует слой запечённых домов",
+                             {k: v for k, v in complete.items() if k != GEOMETRY_FILE}),
+        "truncated-geometry": ("Нарушена контрольная сумма слоя геометрии",
+                               change_file(GEOMETRY_FILE, lambda b: b[:-1], update_checksum=False)),
+        "corrupt-geometry": ("Неизвестный материал первой модели при корректном SHA-256",
+                             change_file(GEOMETRY_FILE, lambda b: b[:18] + b"\xff" + b[19:], update_checksum=True)),
+        "corrupt-geometry-stream": ("Неверный Deflate первой модели при корректном SHA-256",
+                                    change_file(GEOMETRY_FILE, lambda b: b[:64] + b"\x07" + b[65:], update_checksum=True)),
+        "bad-geometry-reference": ("Повторная ссылка на модель при корректном манифесте",
+                                   change_manifest(sites=wrong_geometry_reference(document))),
+        "house-recipe": ("Рецепт обычного дома в карте формата 5",
+                         change_manifest(sites=wrong_geometry_reference(document, recipe=True))),
         "bad-manifest-hash": ("Манифест изменён после публикации", complete),
         "missing-pointer": ("Отсутствует указатель", complete),
         "bad-pointer": ("Указатель содержит недопустимое имя каталога", complete),
@@ -129,6 +144,16 @@ def wrong_item_size(data):
     return as_json(items)
 
 
+def wrong_geometry_reference(document, recipe=False):
+    sites = json.loads(as_json(document["sites"]))
+    house = next(obj for site in sites for obj in site["objs"] if obj["k"] == "BakedHouse")
+    if recipe:
+        house.update(k="House", f=[0, 0, 0], i=[0, 0, 0])
+    else:
+        house["i"][0] += 1
+    return sites
+
+
 def corrupt_ground(data):
     # Первый байт первого куска. BTYPE=3 зарезервирован в формате Deflate.
     count = int.from_bytes(data[:4], "little")
@@ -136,15 +161,23 @@ def corrupt_ground(data):
     return data[:start] + b"\x07" + data[start + 1:]
 
 
-def generate(output):
-    files = {name: original(name) for name in WORLD_FILES}
+def generate(output, world):
+    directory = resolve_world(world)
+    files = {name: (directory / name).read_bytes() for name in (*WORLD_FILES, GEOMETRY_FILE)}
+    legacy_source = subprocess.check_output(
+        ["git", "show", "bef1de1:Assets/StreamingAssets/World/active.txt"], cwd=ROOT
+    ).decode("ascii").strip()
+    legacy = {name: subprocess.check_output(
+        ["git", "show", f"bef1de1:Assets/StreamingAssets/World/generations/{legacy_source}/{name}"], cwd=ROOT
+    ) for name in WORLD_FILES}
     output.mkdir(parents=True)
     saves = output / "saves"
     saves.mkdir()
-    write_saves(saves, files["town.foxtown"])
-    map_cases = write_maps(output / "maps", files)
+    write_saves(saves, original("town.foxtown"))
+    map_cases = write_maps(output / "maps", files, legacy)
     manifest = {
         "sourceCommit": BASE,
+        "sourceGeneration": directory.name,
         "cases": {
             "saves/current.json": "Ручной падеж, желание с ID адресата, сохранённый ракурс",
             "saves/legacy-fields.json": "Желание только с именем, ракурс отсутствует",
@@ -160,5 +193,6 @@ def generate(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="Новая папка для фикстур")
+    parser.add_argument("--world", type=Path, default=ROOT / "Assets/StreamingAssets/World")
     args = parser.parse_args()
-    generate(args.output)
+    generate(args.output, args.world)

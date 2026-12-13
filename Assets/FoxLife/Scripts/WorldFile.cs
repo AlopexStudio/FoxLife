@@ -25,7 +25,7 @@ namespace FoxLife
     /// </summary>
     public static partial class WorldFile
     {
-        public const int Version = 4;
+        public const int Version = 5;
         public const int Region = 256;                  // столбиков в куске земли (64 м)
         public const int CX = Island.W * 4, CZ = Island.H * 4; // столбиков 25 см
         public const int RX = (CX + Region - 1) / Region, RZ = (CZ + Region - 1) / Region;
@@ -170,6 +170,7 @@ namespace FoxLife
             zgrid = map.zones;
             groundPacked = map.ground;
             plantTiles = map.plants;
+            geometry = map.geometry;
             TownJson = map.townJson;
             data = map.manifest;
             LoadMs = sw.ElapsedMilliseconds;
@@ -177,11 +178,13 @@ namespace FoxLife
         }
 
         /// <summary>Высота земли (весь остров с долиной) — по сетке 1 м карты, между узлами плавно.</summary>
-        public static float IslandH(float x, float z)
+        public static float IslandH(float x, float z) => IslandHeightAt(hgrid, x, z);
+
+        static float IslandHeightAt(short[] grid, float x, float z)
         {
             float fx = Mathf.Clamp(x - Island.X0, 0, HW - 1.001f), fz = Mathf.Clamp(z - Island.Z0, 0, HH - 1.001f);
             int i = (int)fx, k = (int)fz; float tx = fx - i, tz = fz - k; int a = i + k * HW;
-            float h0 = hgrid[a] + (hgrid[a + 1] - hgrid[a]) * tx, h1 = hgrid[a + HW] + (hgrid[a + HW + 1] - hgrid[a + HW]) * tx;
+            float h0 = grid[a] + (grid[a + 1] - grid[a]) * tx, h1 = grid[a + HW] + (grid[a + HW + 1] - grid[a + HW]) * tx;
             return (h0 + (h1 - h0) * tz) * 0.01f;
         }
 

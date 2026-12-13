@@ -184,6 +184,13 @@ public static class FoxLifeSetup
         Debug.Log("FoxLife: URP настроен (" + pPath + ")");
     }
 
+    public static void UpgradeWorldGeometry()
+    {
+        string generation = FoxLife.WorldFile.UpgradeHouseGeometry(FoxLife.WorldFile.Dir);
+        AssetDatabase.Refresh();
+        Debug.Log($"FoxLife: геометрия домов опубликована в поколении {generation}.");
+    }
+
     [MenuItem("FoxLife/Build Windows")]
     public static void BuildWindows()
     {

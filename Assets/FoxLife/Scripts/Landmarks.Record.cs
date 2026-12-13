@@ -7,7 +7,7 @@ namespace FoxLife
     /// <summary>
     /// Постройки как данные карты. Каждая сборка (<c>House</c>, <c>Windmill</c>, <c>Bridge</c>…) начинается с <see cref="Rec"/>:
     /// при запекании карты (<c>-worldbake</c>) вызов не строит, а записывает вид и параметры в <see cref="WorldFile.ObjRec"/>;
-    /// в игре записи из карты воспроизводятся (<see cref="Play"/>) — постройка собирается той же сборкой.
+    /// в игре <see cref="Play"/> восстанавливает дома из готовых вокселей, остальные постройки — по рецептам.
     /// Новая сборка: первая строка — <c>if (Rec("Имя", параметры…)) return;</c> и ветка в <see cref="Play"/>.
     /// Параметры: float, int, bool, перечисления, Vector2/3, Color, Vector3[], линия трамвая и станция (номерами).
     /// </summary>
@@ -80,7 +80,8 @@ namespace FoxLife
             var r = new Reader(o);
             switch (o.k)
             {
-                case "House": House(r.V2(), r.F(), r.I(), (HouseKind)r.I(), r.I()); break;
+                case "House": House(r.V2(), r.F(), r.I(), (HouseKind)r.I(), r.I()); break; // только -worldbake, для следа
+                case WorldFile.BakedHouse: PlayBakedHouse(r.I(), r.I()); break;
                 case "ClockTower": ClockTower(r.V2(), r.F()); break;
                 case "DomeHall": DomeHall(r.V2(), r.F()); break;
                 case "Fountain": Fountain(r.V2()); break;
@@ -132,6 +133,33 @@ namespace FoxLife
                 case "ShipDrift": ShipDrift(r.V2(), r.F(), r.F(), r.I(), r.B()); break;
                 case "BalloonShuttleOn": BalloonShuttleOn(r.VA(), r.I(), r.F()); break;
                 default: Debug.LogWarning("FoxLife: неизвестная постройка в карте: " + o.k); break;
+            }
+        }
+
+        internal static void CaptureHouse(WorldFile.ObjRec recipe, Func<float, float, float> height,
+            Action<Vox, Vector3, float> part)
+        {
+            var r = new Reader(recipe);
+            ModelHouse(r.V2(), r.F(), r.I(), (HouseKind)r.I(), r.I(), height, part);
+        }
+
+        int restoredParts;
+        long decodeTicks, meshTicks, decodeAllocated;
+
+        void PlayBakedHouse(int first, int count)
+        {
+            for (int i = first; i < first + count; i++)
+            {
+                long begin = System.Diagnostics.Stopwatch.GetTimestamp();
+                long allocated = GC.GetAllocatedBytesForCurrentThread();
+                var part = WorldFile.ReadHousePart(i);
+                decodeAllocated += GC.GetAllocatedBytesForCurrentThread() - allocated;
+                long decoded = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (part.vox.Mesh(LayerMat(part.depth * 0.25f), root, "дом", part.pos, part.yaw, part.shadows) == null)
+                    throw new InvalidOperationException($"Запечённая модель №{i} не дала меш.");
+                decodeTicks += decoded - begin;
+                meshTicks += System.Diagnostics.Stopwatch.GetTimestamp() - decoded;
+                restoredParts++;
             }
         }
 

@@ -17,7 +17,7 @@ namespace FoxLife
         }
 
         /// <summary>Высота площадки под постройкой: верх — по самой высокой точке, низ фундамента — по самой низкой.</summary>
-        static float Ground(Vector2 p, float w, float d, float yaw, out float low)
+        static float Ground(Vector2 p, float w, float d, float yaw, out float low, Func<float, float, float> height = null)
         {
             var q = Quaternion.Euler(0, yaw, 0);
             float hi = float.MinValue; low = float.MaxValue;
@@ -25,7 +25,8 @@ namespace FoxLife
                 for (int k = -1; k <= 1; k++)
                 {
                     var o = q * new Vector3(i * w * 0.5f, 0, k * d * 0.5f);
-                    float h = G(p.x + o.x, p.y + o.z);
+                    float x = p.x + o.x, z = p.y + o.z;
+                    float h = height == null ? G(x, z) : height(x, z);
                     hi = Mathf.Max(hi, h); low = Mathf.Min(low, h);
                 }
             // на склоне дом врезается в гору, а не стоит на высокой тумбе
@@ -72,13 +73,20 @@ namespace FoxLife
 
         public void House(Vector2 p, float yaw, int seed, HouseKind kind, int culture)
         {
+            WorldFile.RequireBake();
             if (Rec("House", p, yaw, seed, kind, culture)) return;
+            ModelHouse(p, yaw, seed, kind, culture, null, (vox, pos, angle) => Mesh(vox, "дом", pos, angle));
+        }
+
+        static void ModelHouse(Vector2 p, float yaw, int seed, HouseKind kind, int culture,
+            Func<float, float, float> height, Action<Vox, Vector3, float> part)
+        {
             HouseSize(kind, seed, out float w, out float d, out int floors);
             var look = LookFor(kind, seed);
             if (culture >= 0) ApplyCulture(ref look, Def(culture), kind, seed);
             float y0, found;
-            if (kind == HouseKind.Stilt) { y0 = Mathf.Max(1.75f, Ground(p, w + 1f, d + 3f, yaw, out _) + 0.5f); found = 0; }
-            else { y0 = Ground(p, w + 1f, d + 1f, yaw, out float low); found = y0 - low + 0.8f; }
+            if (kind == HouseKind.Stilt) { y0 = Mathf.Max(1.75f, Ground(p, w + 1f, d + 3f, yaw, out _, height) + 0.5f); found = 0; }
+            else { y0 = Ground(p, w + 1f, d + 1f, yaw, out float low, height); found = y0 - low + 0.8f; }
             // у части домов — пристройка сбоку: основной объём и пониже крыло со своей крышей (ступенчатый, Г-образный
             // силуэт), в том же габарите — соседи и участок не задеты
             if (culture >= 0 && w >= 7f && kind != HouseKind.Stilt && kind != HouseKind.Beach && kind != HouseKind.Shop && Hs(seed, 71, 3) < 0.32f)
@@ -89,12 +97,12 @@ namespace FoxLife
                 var fwd = Dir(yaw);
                 var pm = p + right * (-side * ww * 0.5f);
                 var pw = p + right * (side * wm * 0.5f) + fwd * ((d - dw) * 0.5f); // крыло отступает от улицы назад
-                BuildHouseAt(pm, yaw, seed, kind, wm, d, floors, look, y0, found, culture);
+                BuildHouseAt(pm, yaw, seed, kind, wm, d, floors, look, y0, found, culture, part);
                 var lw = look; lw.pitch *= 0.85f;
-                BuildHouseAt(pw, yaw + 90f, seed + 7, kind, dw, ww, 1, lw, y0, found, culture); // повёрнуто: конёк крыла поперёк главного
+                BuildHouseAt(pw, yaw + 90f, seed + 7, kind, dw, ww, 1, lw, y0, found, culture, part); // конёк крыла поперёк главного
                 return;
             }
-            BuildHouseAt(p, yaw, seed, kind, w, d, floors, look, y0, found, culture);
+            BuildHouseAt(p, yaw, seed, kind, w, d, floors, look, y0, found, culture, part);
         }
 
         /// <summary>Размер дома (ширина по фасаду, глубина, этажи) — его знает и план (участок, место на улице), и сборка.</summary>
@@ -113,7 +121,8 @@ namespace FoxLife
             w = Mathf.Round(w * 4f) / 4f; d = Mathf.Round(d * 4f) / 4f;
         }
 
-        void BuildHouseAt(Vector2 p, float yaw, int seed, HouseKind kind, float w, float d, int floors, Look look, float y0, float found, int culture = -1)
+        static void BuildHouseAt(Vector2 p, float yaw, int seed, HouseKind kind, float w, float d, int floors, Look look,
+            float y0, float found, int culture, Action<Vox, Vector3, float> part)
         {
             float top = 0.5f + floors * 2.5f, roofH = (d * 0.5f + 0.4f) * look.pitch;
             float stiltDown = kind == HouseKind.Stilt ? y0 + 2.6f : 0f; // сваи до дна (на берегу уходят в землю)
@@ -127,7 +136,7 @@ namespace FoxLife
                         v.Box(V(sx - 0.2f, -stiltDown, sz - 0.2f), V(sx + 0.2f, 0.5f, sz + 0.2f), WoodDark);
                 v.Box(V(-w / 2 - 0.5f, 0.25f, -d / 2 - 2.4f), V(w / 2 + 0.5f, 0.5f, -d / 2), p2 => Mathf.Repeat(p2.x, 0.75f) < 0.25f ? WoodDark : Wood);
             }
-            Mesh(v, "дом", V(p.x, y0, p.y), yaw);
+            part(v, V(p.x, y0, p.y), yaw);
         }
 
         static void BuildHouse(Vox v, float w, float d, int floors, Look k, int seed, float found, HouseKind kind, int culture = -1)

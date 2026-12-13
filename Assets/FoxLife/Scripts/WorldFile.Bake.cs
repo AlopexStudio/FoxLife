@@ -160,6 +160,7 @@ namespace FoxLife
             Buffer.BlockCopy(fLo, 0, fb, fw * fh * 2, fw * fh * 2);
             Buffer.BlockCopy(fHi, 0, fb, fw * fh * 4, fw * fh * 2);
             writer.Write("build.bin", Deflate(fb));
+            BakeHouseGeometry(writer, d, hg, log);
             log($"КАРТА МИРА след построек: {cells} клеток 0,5 м, украшений долины {d.valleyProps.Count} — {sw.ElapsedMilliseconds} мс");
             // растения острова плитками 64 м: стоят ровно на верху своего столбика; на путях, в воде и в постройках — нет
             sw.Restart();

@@ -16,7 +16,7 @@ namespace FoxLife
         [Serializable]
         public class Checksums
         {
-            public string height, zone, ground, plants, build, town, town_items;
+            public string height, zone, ground, plants, build, town, town_items, geometry;
         }
 
         sealed class Map
@@ -27,6 +27,7 @@ namespace FoxLife
             public byte[][] ground;
             public IslandFoliage.Plant[][] plants;
             public string townJson;
+            public Geometry geometry;
         }
 
         static string ManifestHash(string dir) => Sha256(File.ReadAllBytes(Path.Combine(dir, "world.json")));
@@ -38,7 +39,7 @@ namespace FoxLife
             {
                 height = Hash("height.bin"), zone = Hash("zone.bin"), ground = Hash("ground.bin"),
                 plants = Hash("plants.bin"), build = Hash("build.bin"), town = Hash("town.foxtown"),
-                town_items = Hash("town_items.json")
+                town_items = Hash("town_items.json"), geometry = Hash(GeometryFile)
             };
         }
 
@@ -48,7 +49,7 @@ namespace FoxLife
                 return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
         }
 
-        static Map ReadMap(string dir, string manifestHash)
+        static Map ReadMap(string dir, string manifestHash, int version = Version)
         {
             string file = "world.json";
             try
@@ -56,13 +57,20 @@ namespace FoxLife
                 var d = new WorldJson();
                 string manifest = DecodeText(Read("world.json", manifestHash));
                 JsonUtility.FromJsonOverwrite(manifest, d);
-                ValidateManifest(d);
+                ValidateManifest(d, version);
                 var layers = new List<string>();
                 foreach (var field in typeof(WorldJson).GetFields())
                     if (typeof(IList).IsAssignableFrom(field.FieldType)) layers.Add(field.Name);
                 RequireJsonLayers(manifest, layers);
                 var h = d.sha256;
                 var m = new Map { manifest = d, heights = new short[HW * HH] };
+                if (version == Version)
+                {
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    m.geometry = ReadGeometry(Read(GeometryFile, h.geometry), d);
+                    Debug.Log($"FoxLife: ВОКСЕЛИ проверено {m.geometry.parts.Length} частей, " +
+                        $"{m.geometry.bytes.Length} Б сжатых данных, {watch.Elapsed.TotalMilliseconds:0.0} мс.");
+                }
 
                 var heights = InflateExact(Read("height.bin", h.height), m.heights.Length * sizeof(short));
                 Buffer.BlockCopy(heights, 0, m.heights, 0, heights.Length);
@@ -157,13 +165,13 @@ namespace FoxLife
                 throw new InvalidDataException($"Отсутствует слой «{name}».");
         }
 
-        static byte[] InflateExact(byte[] packed, int size)
+        static byte[] InflateExact(byte[] packed, int size, int offset = 0, int length = -1)
         {
             var raw = new byte[size];
             int pos = 0, extra;
             try
             {
-                using (var input = new MemoryStream(packed, false))
+                using (var input = new MemoryStream(packed, offset, length < 0 ? packed.Length : length, false))
                 using (var reader = new DeflateStream(input, CompressionMode.Decompress))
                 {
                     while (pos < size)
@@ -242,9 +250,9 @@ namespace FoxLife
             }
         }
 
-        static void ValidateManifest(WorldJson d)
+        static void ValidateManifest(WorldJson d, int version)
         {
-            Require(d.version == Version, $"Несовместимая версия карты ({d.version}, нужна {Version}).");
+            Require(d.version == version, $"Несовместимая версия карты ({d.version}, нужна {version}).");
             Require(d.x0 == Island.X0 && d.z0 == Island.Z0 && d.w == Island.W && d.h == Island.H,
                 "Неверные границы острова.");
             Require(d.sha256 != null, "Отсутствуют контрольные суммы комплекта.");
@@ -337,6 +345,7 @@ namespace FoxLife
             new Dictionary<string, (int, int)>
             {
                 ["House"] = (3, 3),
+                [BakedHouse] = (0, 2),
                 ["ClockTower"] = (3, 0),
                 ["DomeHall"] = (3, 0),
                 ["Fountain"] = (2, 0),
@@ -393,6 +402,8 @@ namespace FoxLife
         {
             Require(obj != null && obj.k != null && objectShapes.ContainsKey(obj.k),
                 $"Неизвестный вид постройки в месте №{site}.");
+            Require((obj.k != "House" || d.version == 4) && (obj.k != BakedHouse || d.version == Version),
+                $"В месте №{site} обычный дом записан в неподходящем формате.");
             var shape = objectShapes[obj.k];
             Require(obj.i?.Length == shape.ints, $"Неверные параметры постройки «{obj.k}», место №{site}.");
             int floats = shape.floats;

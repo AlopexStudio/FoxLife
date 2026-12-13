@@ -1,0 +1,144 @@
+"""Просмотр воксельных моделей домов из опубликованной карты FoxLife."""
+
+import argparse
+import json
+import math
+import struct
+import zlib
+from pathlib import Path
+
+from world_generation import GEOMETRY_FILE, resolve_world
+
+
+HEADER = struct.Struct("<4sHHi")
+PART = struct.Struct("<3H2B8fiHHi")
+
+
+def models(directory):
+    manifest = json.loads((directory / "world.json").read_bytes())
+    if manifest["version"] != 5:
+        raise ValueError("Для просмотра нужна карта формата 5.")
+    names = []
+    for site, record in enumerate(manifest["sites"]):
+        for obj in record["objs"]:
+            if obj["k"] == "House":
+                raise ValueError(f"Место {site} содержит рецепт дома.")
+            if obj["k"] == "BakedHouse":
+                first, count = obj["i"]
+                if first != len(names) or count not in (1, 2):
+                    raise ValueError(f"Неверная ссылка в месте {site}.")
+                names.extend((site, part) for part in range(count))
+
+    data = (directory / GEOMETRY_FILE).read_bytes()
+    magic, version, reserved, count = HEADER.unpack_from(data)
+    if (magic, version, reserved, count) != (b"FVOX", 1, 0, len(names)):
+        raise ValueError("Неверный заголовок слоя геометрии.")
+    offset = HEADER.size
+    for site, part in names:
+        nx, ny, nz, material, flags, size, mx, my, mz, px, py, pz, yaw, filled, palette, reserved, packed = (
+            PART.unpack_from(data, offset)
+        )
+        offset += PART.size
+        cells = nx * ny * nz
+        if not (0 < cells <= 1024**2 and 0 < filled <= cells and palette <= filled and
+                material == 1 and flags <= 15 and not reserved and
+                all(map(math.isfinite, (mx, my, mz, px, py, pz))) and 0 < size <= 2 and
+                abs(yaw) <= 720 and 0 < packed <= len(data) - offset):
+            raise ValueError(f"Неверный заголовок модели в месте {site}.")
+        mask_size = (cells + 7) // 8
+        width = (1 if palette <= 256 else 2) if palette else 4
+        expected = mask_size + palette * 4 + filled * width
+        decoder = zlib.decompressobj(wbits=-15)
+        raw = decoder.decompress(data[offset:offset + packed], expected + 1)
+        offset += packed
+        if len(raw) != expected or not decoder.eof or decoder.unused_data:
+            raise ValueError(f"Неверный поток Deflate в месте {site}.")
+        mask = raw[:mask_size]
+        if sum(b.bit_count() for b in mask) != filled or (cells % 8 and mask[-1] >> (cells % 8)):
+            raise ValueError(f"Неверная маска заполненности в месте {site}.")
+        colors = raw[mask_size + 4 * palette:]
+        rgba = raw[mask_size:mask_size + 4 * palette]
+        if palette:
+            indices = (index[0] for index in struct.iter_unpack("<B" if width == 1 else "<H", colors))
+            decoded = bytearray()
+            for index in indices:
+                if index >= palette:
+                    raise ValueError(f"Цвет за пределами палитры в месте {site}.")
+                decoded.extend(rgba[index * 4:index * 4 + 4])
+            colors = decoded
+        yield {
+            "site": site, "part": part, "shape": (nx, ny, nz), "voxel_m": size,
+            "local_min": (mx, my, mz), "position": (px, py, pz), "yaw": yaw,
+            "shadows": bool(flags & 1), "depth_bias": (flags >> 1) / 4,
+            "palette": palette, "packed": packed, "filled": filled,
+        }, mask, colors
+    if offset != len(data):
+        raise ValueError("Лишние байты в слое геометрии.")
+
+
+def projections(output, model, mask, colors, scale):
+    from PIL import Image
+
+    nx, ny, nz = model["shape"]
+    front, side, top = (Image.new("RGB", dims, "#262635")
+                        for dims in ((nx, ny), (nz, ny), (nx, nz)))
+    glow = [Image.new("L", image.size) for image in (front, side, top)]
+    front_depth = [nz] * (nx * ny)
+    color_at = 0
+    # Обход: X быстрее Z, Z быстрее Y. Справа ближе +X, сверху ближе +Y.
+    for i in range(nx * ny * nz):
+        if not mask[i >> 3] & (1 << (i & 7)):
+            continue
+        x, y, z = i % nx, i // (nx * nz), i // nx % nz
+        r, g, b, a = colors[color_at:color_at + 4]
+        color_at += 4
+        row = ny - 1 - y
+        if z < front_depth[x + nx * y]:
+            front_depth[x + nx * y] = z
+            front.putpixel((x, row), (r, g, b))
+            glow[0].putpixel((x, row), 255 - a)
+        for image, light, pixel in ((side, glow[1], (z, row)), (top, glow[2], (x, z))):
+            image.putpixel(pixel, (r, g, b))
+            light.putpixel(pixel, 255 - a)
+    output.mkdir(parents=True, exist_ok=True)
+    prefix = f"{model['site']:04d}-{model['part']}"
+    for name, image, light in zip(("front", "right", "top"), (front, side, top), glow):
+        for suffix, view in (("", image), ("-glow", light)):
+            view.resize((view.width * scale, view.height * scale), Image.Resampling.NEAREST).save(
+                output / f"{prefix}-{name}{suffix}.png"
+            )
+    (output / f"{prefix}.json").write_text(json.dumps(model, indent=2) + "\n", encoding="utf-8")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("world", type=Path, help="Папка карты с active.txt")
+    parser.add_argument("--site", type=int, help="Номер места для проекций")
+    parser.add_argument("--output", type=Path, default=Path("house-projections"))
+    parser.add_argument("--scale", type=int, choices=range(1, 13), default=6)
+    args = parser.parse_args()
+    try:
+        directory = resolve_world(args.world)
+        sites = set()
+        parts = filled = glowing = indexed = raw_dense = 0
+        for model, mask, colors in models(directory):
+            sites.add(model["site"])
+            parts += 1
+            filled += model["filled"]
+            glowing += sum(a < 255 for a in colors[3::4])
+            indexed += bool(model["palette"])
+            raw_dense += 5 * math.prod(model["shape"])
+            if args.site == model["site"]:
+                projections(args.output, model, mask, colors, args.scale)
+        if args.site is not None and args.site not in sites:
+            parser.error(f"Место {args.site} не содержит запечённых домов.")
+        size = (directory / GEOMETRY_FILE).stat().st_size
+        print(f"Домов (мест): {len(sites)}. Моделей: {parts}, с палитрой: {indexed}. "
+              f"Занятых клеток: {filled}, светящихся: {glowing}. Слой: {size} Б. "
+              f"Плотные массивы Vox: {raw_dense} Б без заголовков.")
+    except (OSError, ValueError, struct.error, zlib.error) as error:
+        parser.exit(1, f"Ошибка формата: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

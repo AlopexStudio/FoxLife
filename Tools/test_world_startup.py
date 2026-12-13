@@ -11,9 +11,11 @@ REJECT = (
     "wrong-grid-size", "legacy-format", "bad-dimensions", "missing-layer", "bad-reference",
     "missing-town-items", "corrupt-town-items", "truncated-town-items", "bad-manifest-hash",
     "missing-pointer", "bad-pointer", "missing-generation",
+    "missing-geometry", "truncated-geometry", "corrupt-geometry", "corrupt-geometry-stream",
+    "bad-geometry-reference", "house-recipe",
 )
 PUBLICATION = (
-    "first", "success", "interrupt-height", "interrupt-ground", "interrupt-world",
+    "first", "success", "interrupt-height", "interrupt-ground", "interrupt-world", "interrupt-geometry",
     "after-validation", "switch-blocked", "corrupt-candidate", "retry", "abrupt-exit",
 )
 

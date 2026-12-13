@@ -15,6 +15,7 @@ LAYER_FILES = {
     "town": "town.foxtown",
     "town_items": "town_items.json",
 }
+GEOMETRY_FILE = "geometry.bin"
 
 
 def resolve_world(root):
@@ -32,9 +33,11 @@ def resolve_world(root):
         if hashlib.sha256(data).hexdigest() != generation:
             raise ValueError(f"{manifest}: SHA-256 не совпадает с указателем")
         document = json.loads(data)
-        if document.get("version") != 4:
+        version = document.get("version")
+        if version not in (4, 5):
             raise ValueError(f"{manifest}: несовместимая версия карты")
-        for key, name in LAYER_FILES.items():
+        layers = {**LAYER_FILES, "geometry": GEOMETRY_FILE} if version == 5 else LAYER_FILES
+        for key, name in layers.items():
             path = directory / name
             digest = hashlib.sha256()
             with path.open("rb") as stream:

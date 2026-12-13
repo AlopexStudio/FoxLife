@@ -517,10 +517,13 @@ namespace FoxLife
         Material LayerMat(float layer)
         {
             layerMats ??= new Material[8];
-            int k = Mathf.Clamp(Mathf.RoundToInt(layer * 4f), 0, 7);
+            int k = DepthSlot(layer);
             if (layerMats[k] == null) { layerMats[k] = new Material(baseMat); layerMats[k].SetFloat("_DepthBias", k / 4f); layerMats[k].name = "постройки, слой " + k; }
             return layerMats[k];
         }
+
+        static int DepthSlot(float layer) => Mathf.Clamp(Mathf.RoundToInt(layer * 4f), 0, 7);
+        internal static int DepthSlot(string kind, int index) => DepthSlot(DepthLayer(kind, index));
 
         public void Init(Material m)
         {
@@ -528,6 +531,8 @@ namespace FoxLife
             root = new GameObject("постройки острова").transform;
             root.SetParent(transform, false);
             BuiltCount = 0;
+            restoredParts = 0;
+            decodeTicks = meshTicks = decodeAllocated = 0;
             Ensure();
             StartCoroutine(BuildAll());
         }
@@ -557,6 +562,12 @@ namespace FoxLife
                 mat = baseMat;
                 BuiltCount++;
                 if (watch.ElapsedMilliseconds > 5) { yield return null; watch.Restart(); } // не больше ~5 мс построек за кадр
+            }
+            if (restoredParts > 0)
+            {
+                double ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                Debug.Log($"FoxLife: ВОКСЕЛИ восстановлено {restoredParts} частей, распаковка {decodeTicks * ms:0.0} мс, " +
+                    $"сборка мешей {meshTicks * ms:0.0} мс, выделено при распаковке {decodeAllocated} Б.");
             }
         }
 

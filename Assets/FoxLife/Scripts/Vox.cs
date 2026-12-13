@@ -19,14 +19,24 @@ namespace FoxLife
         int seed;
 
         public Vox(Vector3 min, Vector3 max, float s = 0.25f, int seed = 0)
+            : this(min, s, Mathf.Max(1, Mathf.CeilToInt((max.x - min.x) / s)),
+                Mathf.Max(1, Mathf.CeilToInt((max.y - min.y) / s)),
+                Mathf.Max(1, Mathf.CeilToInt((max.z - min.z) / s)))
         {
-            this.s = s; this.min = min; this.seed = seed;
-            nx = Mathf.Max(1, Mathf.CeilToInt((max.x - min.x) / s));
-            ny = Mathf.Max(1, Mathf.CeilToInt((max.y - min.y) / s));
-            nz = Mathf.Max(1, Mathf.CeilToInt((max.z - min.z) / s));
+            this.seed = seed;
+        }
+
+        internal Vox(Vector3 min, float s, int nx, int ny, int nz)
+        {
+            this.s = s; this.min = min;
+            this.nx = nx; this.ny = ny; this.nz = nz;
             col = new Color32[nx * ny * nz];
             on = new bool[nx * ny * nz];
         }
+
+        internal (int x, int y, int z) BakedSize => (nx, ny, nz);
+        internal bool BakedCell(int i, out Color32 color) { color = col[i]; return on[i]; }
+        internal void SetBakedCell(int i, Color32 color) { on[i] = true; col[i] = color; }
 
         int Idx(int x, int y, int z) => (y * nz + z) * nx + x;
         /// <summary>Рамка сетки (локальные метры).</summary>
