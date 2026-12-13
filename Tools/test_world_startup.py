@@ -40,8 +40,10 @@ def run(build, fixtures, output, batch):
         report = output / name
         player_log = output / f"{name}.log"
         args = [str(copy / "FoxLife.exe"), "-logFile", str(player_log), "-foxmap", str(report)]
-        if reject or batch:
+        if reject:
             args += ["-batchmode", "-nographics"]
+        elif batch:
+            args += ["-batchmode"]
         result = subprocess.run(args, cwd=copy, timeout=300, check=False)
         log = (report / "run.log").read_text(encoding="utf-8-sig")
         if reject:
@@ -93,6 +95,6 @@ if __name__ == "__main__":
     parser.add_argument("build", type=Path)
     parser.add_argument("fixtures", type=Path)
     parser.add_argument("output", type=Path, help="Новая папка для копии сборки и отчётов")
-    parser.add_argument("--batch", action="store_true", help="Строить диагностические карты без окна и GPU")
+    parser.add_argument("--batch", action="store_true", help="Запускать без окна с графическим устройством")
     args = parser.parse_args()
     run(args.build.resolve(), args.fixtures.resolve(), args.output.resolve(), args.batch)

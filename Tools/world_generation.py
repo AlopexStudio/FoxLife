@@ -36,9 +36,11 @@ def resolve_world(root):
             raise ValueError(f"{manifest}: несовместимая версия карты")
         for key, name in LAYER_FILES.items():
             path = directory / name
+            digest = hashlib.sha256()
             with path.open("rb") as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
-            if digest != document["sha256"].get(key):
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+            if digest.hexdigest() != document["sha256"].get(key):
                 raise ValueError(f"{path}: SHA-256 не совпадает с манифестом")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise SystemExit(f"Карта недоступна. {error}") from None
