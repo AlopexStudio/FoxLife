@@ -9,3 +9,8 @@
 *.prefab -text merge=unityyamlmerge
 *.mat -text merge=unityyamlmerge
 Build/** -text -diff
+
+# Указатель и файлы поколения проверяются побайтно на любой машине.
+/Assets/StreamingAssets/World/active.txt -text
+/Assets/StreamingAssets/World/generations/** -text
+/Assets/StreamingAssets/World/generations/**/*.meta text=auto

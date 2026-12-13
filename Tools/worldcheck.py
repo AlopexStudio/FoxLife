@@ -16,8 +16,10 @@ import numpy as np
 from scipy import ndimage
 from PIL import Image, ImageDraw, ImageFont
 
+from world_generation import resolve_world
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MAP = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "Assets", "StreamingAssets", "World")
+MAP = resolve_world(sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "Assets", "StreamingAssets", "World"))
 OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "WorldMap", "check")
 os.makedirs(OUT, exist_ok=True)
 

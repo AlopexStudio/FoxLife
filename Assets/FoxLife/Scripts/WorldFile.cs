@@ -25,7 +25,7 @@ namespace FoxLife
     /// </summary>
     public static partial class WorldFile
     {
-        public const int Version = 3;
+        public const int Version = 4;
         public const int Region = 256;                  // столбиков в куске земли (64 м)
         public const int CX = Island.W * 4, CZ = Island.H * 4; // столбиков 25 см
         public const int RX = (CX + Region - 1) / Region, RZ = (CZ + Region - 1) / Region;
@@ -131,7 +131,6 @@ namespace FoxLife
         // ================= загрузка =================
 
         public static string Dir => Path.Combine(Application.streamingAssetsPath, "World");
-        public static string TownPath => Path.Combine(Dir, "town.foxtown");
 
         public static bool BakeMode => BakeOutput != null;
         public static string BakeOutput { get; } = FindBakeOutput(Environment.GetCommandLineArgs());
@@ -165,7 +164,8 @@ namespace FoxLife
         {
             if (BakeMode || data != null) return;
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            var map = ReadMap(Dir);
+            string generation = ActiveGeneration(Dir);
+            var map = ReadGeneration(Dir, generation);
             hgrid = map.heights;
             zgrid = map.zones;
             groundPacked = map.ground;
@@ -173,7 +173,7 @@ namespace FoxLife
             TownJson = map.townJson;
             data = map.manifest;
             LoadMs = sw.ElapsedMilliseconds;
-            Debug.Log($"FoxLife: карта мира проверена и загружена за {LoadMs:0} мс.");
+            Debug.Log($"FoxLife: поколение карты {generation} проверено и загружено за {LoadMs:0} мс.");
         }
 
         /// <summary>Высота земли (весь остров с долиной) — по сетке 1 м карты, между узлами плавно.</summary>

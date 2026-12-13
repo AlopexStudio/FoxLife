@@ -111,7 +111,7 @@ namespace FoxLife
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
         {
-            if (Lab.StyleLab.Active) return;
+            if (WorldFile.RunRestoreCommand() || Lab.StyleLab.Active) return;
             if (I == null && FindAnyObjectByType<Game>() == null)
                 new GameObject("FoxLife").AddComponent<Game>();
         }

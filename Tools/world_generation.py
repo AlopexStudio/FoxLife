@@ -1,0 +1,45 @@
+"""Открытие опубликованного поколения для инструментов картографии."""
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+
+LAYER_FILES = {
+    "height": "height.bin",
+    "zone": "zone.bin",
+    "ground": "ground.bin",
+    "plants": "plants.bin",
+    "build": "build.bin",
+    "town": "town.foxtown",
+    "town_items": "town_items.json",
+}
+
+
+def resolve_world(root):
+    root = Path(root)
+    pointer = root / "active.txt"
+    try:
+        with pointer.open("rb") as stream:
+            raw = stream.read(66)
+        if re.fullmatch(rb"[0-9a-f]{64}\n", raw) is None:
+            raise ValueError(f"{pointer}: неверный указатель поколения")
+        generation = raw[:-1].decode("ascii")
+        directory = root / "generations" / generation
+        manifest = directory / "world.json"
+        data = manifest.read_bytes()
+        if hashlib.sha256(data).hexdigest() != generation:
+            raise ValueError(f"{manifest}: SHA-256 не совпадает с указателем")
+        document = json.loads(data)
+        if document.get("version") != 4:
+            raise ValueError(f"{manifest}: несовместимая версия карты")
+        for key, name in LAYER_FILES.items():
+            path = directory / name
+            with path.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            if digest != document["sha256"].get(key):
+                raise ValueError(f"{path}: SHA-256 не совпадает с манифестом")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        raise SystemExit(f"Карта недоступна. {error}") from None
+    return directory

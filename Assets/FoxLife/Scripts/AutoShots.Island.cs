@@ -20,23 +20,16 @@ namespace FoxLife
             try
             {
                 var t = g.house.terrain;
-                var map = WorldFile.Bake(dir, t, t.GetComponent<Landmarks>(), s => log.WriteLine(s));
-                // город по умолчанию — в карту: дома долины со всеми этажами и каждой вещью, семьи (игра начинается с него)
-                System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "town.foxtown"), SaveSystem.ToJson(g, false));
-                // следы вещей (клетки 1 м, этаж) — для плана домов на карте (Tools/townmap.py): сама вещь — в town.foxtown
-                var sb = new System.Text.StringBuilder("[");
-                for (int fi = 0; fi < g.furniture.Count; fi++)
+                string generation = WorldFile.Publish(dir, writer =>
                 {
-                    var f = g.furniture[fi]; if (f == null || f.def == null) continue;
-                    var sz = Furniture.Size(f.def, f.rot);
-                    if (sb.Length > 1) sb.Append(',');
-                    sb.Append($"{{\"id\":\"{f.def.id}\",\"name\":\"{f.def.name}\",\"x\":{f.anchor.x},\"z\":{f.anchor.y},\"w\":{sz.x},\"d\":{sz.y},\"level\":{f.level},\"rot\":{f.rot}}}");
-                }
-                System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "town_items.json"), sb.Append(']').ToString());
-                map.sha256 = WorldFile.ComputeChecksums(dir);
-                System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "world.json"), JsonUtility.ToJson(map));
-                WorldFile.Validate(dir);
-                log.WriteLine("КАРТА МИРА город: town.foxtown. Комплект проверен.");
+                    var map = WorldFile.Bake(writer, t, t.GetComponent<Landmarks>(), s => log.WriteLine(s));
+                    string town = SaveSystem.ToJson(g, false);
+                    writer.Write("town.foxtown", town);
+                    writer.Write("town_items.json", WorldFile.CreateTownItems(town));
+                    map.sha256 = WorldFile.ComputeChecksums(writer.DirectoryPath);
+                    writer.Write("world.json", JsonUtility.ToJson(map));
+                });
+                log.WriteLine($"КАРТА МИРА проверено и опубликовано поколение {generation}.");
             }
             catch (System.Exception e)
             {

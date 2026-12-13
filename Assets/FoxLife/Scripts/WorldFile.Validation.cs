@@ -16,7 +16,7 @@ namespace FoxLife
         [Serializable]
         public class Checksums
         {
-            public string height, zone, ground, plants, build, town;
+            public string height, zone, ground, plants, build, town, town_items;
         }
 
         sealed class Map
@@ -31,13 +31,16 @@ namespace FoxLife
 
         public static void Validate(string dir) => ReadMap(dir);
 
+        static string ManifestHash(string dir) => Sha256(File.ReadAllBytes(Path.Combine(dir, "world.json")));
+
         public static Checksums ComputeChecksums(string dir)
         {
             string Hash(string file) => Sha256(File.ReadAllBytes(Path.Combine(dir, file)));
             return new Checksums
             {
                 height = Hash("height.bin"), zone = Hash("zone.bin"), ground = Hash("ground.bin"),
-                plants = Hash("plants.bin"), build = Hash("build.bin"), town = Hash("town.foxtown")
+                plants = Hash("plants.bin"), build = Hash("build.bin"), town = Hash("town.foxtown"),
+                town_items = Hash("town_items.json")
             };
         }
 
@@ -47,13 +50,13 @@ namespace FoxLife
                 return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
         }
 
-        static Map ReadMap(string dir)
+        static Map ReadMap(string dir, string manifestHash = null)
         {
             string file = "world.json";
             try
             {
                 var d = new WorldJson();
-                string manifest = DecodeText(Read("world.json"));
+                string manifest = DecodeText(Read("world.json", manifestHash));
                 JsonUtility.FromJsonOverwrite(manifest, d);
                 ValidateManifest(d);
                 var layers = new List<string>();
@@ -90,7 +93,8 @@ namespace FoxLife
                 }
 
                 m.townJson = DecodeText(Read("town.foxtown", h.town));
-                ValidateTown(m.townJson, d);
+                var town = ValidateTown(m.townJson, d);
+                ValidateTownItems(DecodeText(Read("town_items.json", h.town_items)), town);
                 return m;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException ||
@@ -111,7 +115,7 @@ namespace FoxLife
                 // Защита от случайной подмены контрольной суммы и расхода памяти на некорректный комплект.
                 Require(new FileInfo(path).Length <= 128L * 1024 * 1024, "Файл карты слишком велик.");
                 byte[] bytes = File.ReadAllBytes(path);
-                if (name != "world.json")
+                if (name != "world.json" || manifestHash != null)
                     Require(Sha256(bytes) == checksum, "Контрольная сумма не совпадает с манифестом.");
                 return bytes;
             }
@@ -456,7 +460,7 @@ namespace FoxLife
                     "Неверные размеры прямоугольника занятых клеток.");
         }
 
-        static void ValidateTown(string json, WorldJson d)
+        static SaveGame ValidateTown(string json, WorldJson d)
         {
             int saveVersion = new SaveGame().version;
             var town = new SaveGame
@@ -490,6 +494,54 @@ namespace FoxLife
                     "В городе есть вещь неизвестного вида или на недопустимом этаже.");
             foreach (var fox in town.foxes)
                 Require(fox != null && (fox.home == -1 || Index(fox.home, town.lots.Count)), "Лисичка ссылается на отсутствующий участок.");
+            return town;
+        }
+
+        [Serializable]
+        sealed class TownItem
+        {
+            public string id, name;
+            public int x, z, w, d, level, rot;
+
+            public TownItem(SaveFurniture item)
+            {
+                var def = Catalog.Get(item.id);
+                var size = Furniture.Size(def, item.rot);
+                id = item.id; name = def.name;
+                x = item.x; z = item.z; w = size.x; d = size.y; level = item.level; rot = item.rot;
+            }
+        }
+
+        [Serializable]
+        sealed class TownItems
+        {
+            public List<TownItem> items;
+        }
+
+        // Производный слой планов домов. Источник размещения вещей — town.foxtown.
+        internal static string CreateTownItems(string townJson)
+        {
+            var town = JsonUtility.FromJson<SaveGame>(townJson);
+            var items = new TownItems { items = town.furniture.ConvertAll(item => new TownItem(item)) };
+            string json = JsonUtility.ToJson(items);
+            int arrayStart = json.IndexOf('[');
+            return json.Substring(arrayStart, json.Length - arrayStart - 1);
+        }
+
+        static void ValidateTownItems(string json, SaveGame town)
+        {
+            string wrapped = "{\"items\":" + json + "}";
+            RequireJsonLayers(wrapped, new[] { "items" });
+            var items = JsonUtility.FromJson<TownItems>(wrapped).items;
+            Require(items?.Count == town.furniture.Count, "Число следов вещей не совпадает с городом.");
+            for (int i = 0; i < items.Count; i++)
+            {
+                var a = items[i];
+                var b = new TownItem(town.furniture[i]);
+                Require(a != null && a.id == b.id && a.name == b.name && a.x == b.x && a.z == b.z &&
+                        a.w == b.w && a.d == b.d && a.level == b.level && a.rot == b.rot,
+                    $"След вещи №{i} расходится с town.foxtown.");
+            }
         }
 
         static bool Index(int i, int count) => i >= 0 && i < count;

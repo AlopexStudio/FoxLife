@@ -1,5 +1,7 @@
 ﻿using System.IO;
 using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -203,5 +205,38 @@ public static class FoxLifeSetup
             options = BuildOptions.None,
         });
         Debug.Log("FoxLife: build result " + report.summary.result + ", errors: " + report.summary.totalErrors);
+    }
+}
+
+// Unity копирует StreamingAssets сама. Прерываем сборку при повреждённой или неполной упаковке карты.
+sealed class FoxLifeWorldBuildCheck : IPreprocessBuildWithReport, IPostprocessBuildWithReport
+{
+    static string generation;
+    public int callbackOrder => 0;
+
+    public void OnPreprocessBuild(BuildReport report)
+    {
+        if (report.summary.platform != BuildTarget.StandaloneWindows64) return;
+        try
+        {
+            generation = FoxLife.WorldFile.ActiveGeneration(FoxLife.WorldFile.Dir);
+            FoxLife.WorldFile.ValidateActive(FoxLife.WorldFile.Dir);
+        }
+        catch (System.Exception e) { throw new BuildFailedException(e); }
+    }
+
+    public void OnPostprocessBuild(BuildReport report)
+    {
+        if (report.summary.platform != BuildTarget.StandaloneWindows64) return;
+        try
+        {
+            string exe = report.summary.outputPath;
+            string root = Path.Combine(Path.GetDirectoryName(exe),
+                Path.GetFileNameWithoutExtension(exe) + "_Data", "StreamingAssets", "World");
+            FoxLife.WorldFile.ValidateActive(root);
+            if (FoxLife.WorldFile.ActiveGeneration(root) != generation)
+                throw new BuildFailedException("Активное поколение карты изменилось во время сборки.");
+        }
+        catch (System.Exception e) { throw new BuildFailedException(e); }
     }
 }

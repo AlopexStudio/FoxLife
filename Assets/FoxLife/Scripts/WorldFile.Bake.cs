@@ -10,12 +10,11 @@ namespace FoxLife
         /// <summary>
         /// Черновик карты из генераторов (<c>FoxLife.exe -worldbake папка</c>, несколько минут): план построек с записями
         /// сборок, пути, рельсы, реки, участки, высоты (1 м), зоны (2 м) и вид поверхности каждого столбика (25 см).
-        /// Папку потом копируют в <c>Assets/StreamingAssets/World</c> — дальше игра живёт по карте.
+        /// Слои записываются только во временное поколение, открытое издателем карты.
         /// </summary>
-        public static WorldJson Bake(string dir, VoxelTerrain t, Landmarks l, Action<string> log)
+        internal static WorldJson Bake(GenerationWriter writer, VoxelTerrain t, Landmarks l, Action<string> log)
         {
             if (!BakeMode) throw new InvalidOperationException("Для запекания карты нужен режим -worldbake.");
-            Directory.CreateDirectory(dir);
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var d = WorldJson.ForBake();
             d.baked = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
@@ -62,12 +61,12 @@ namespace FoxLife
                     hg[i + k * HW] = (short)Mathf.Clamp(Mathf.RoundToInt(Town.Height(Island.X0 + i, Island.Z0 + k) * 100f), short.MinValue, short.MaxValue);
             var hb = new byte[hg.Length * 2];
             Buffer.BlockCopy(hg, 0, hb, 0, hb.Length);
-            File.WriteAllBytes(Path.Combine(dir, "height.bin"), Deflate(hb));
+            writer.Write("height.bin", Deflate(hb));
             var zg = new byte[ZW * ZH];
             for (int k = 0; k < ZH; k++)
                 for (int i = 0; i < ZW; i++)
                     zg[i + k * ZW] = (byte)Island.ZoneAt(Island.X0 + i * 2f, Island.Z0 + k * 2f);
-            File.WriteAllBytes(Path.Combine(dir, "zone.bin"), Deflate(zg));
+            writer.Write("zone.bin", Deflate(zg));
             log($"КАРТА МИРА высоты и зоны — {sw.ElapsedMilliseconds} мс");
 
             // земля по столбикам 25 см: верх и вид поверхности с оттенком — весь остров вместе с долиной
@@ -111,7 +110,7 @@ namespace FoxLife
                 fLo[j] = (short)Mathf.Min(fLo[j], lo); fHi[j] = (short)Mathf.Max(fHi[j], up);
             };
             try { l.BakeFootprints(d, i => cur = i); }
-            catch (Exception e) { log("КАРТА МИРА след построек: ошибка " + e); }
+            catch { Vox.Foot = null; throw; }
             // украшения долины (часовая башня, мельница, мосты, фонари…): место, габарит и след частей
             var house = Game.I != null ? Game.I.house : null;
             var extraPlants = new List<IslandFoliage.Plant>(); // кусты, изгороди и валуны долины — растения и камни, как на всём острове
@@ -160,7 +159,7 @@ namespace FoxLife
             Buffer.BlockCopy(fSite, 0, fb, 0, fw * fh * 2);
             Buffer.BlockCopy(fLo, 0, fb, fw * fh * 2, fw * fh * 2);
             Buffer.BlockCopy(fHi, 0, fb, fw * fh * 4, fw * fh * 2);
-            File.WriteAllBytes(Path.Combine(dir, "build.bin"), Deflate(fb));
+            writer.Write("build.bin", Deflate(fb));
             log($"КАРТА МИРА след построек: {cells} клеток 0,5 м, украшений долины {d.valleyProps.Count} — {sw.ElapsedMilliseconds} мс");
             // растения острова плитками 64 м: стоят ровно на верху своего столбика; на путях, в воде и в постройках — нет
             sw.Restart();
@@ -235,18 +234,19 @@ namespace FoxLife
                         }
                     parts.Add(EncodeRegion(rx, rz, top, surfB, hg));
                 }
-            using (var w = new BinaryWriter(File.Create(Path.Combine(dir, "ground.bin"))))
+            writer.Write("ground.bin", stream =>
             {
+                using var w = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
                 w.Write(parts.Count);
                 int off = 0;
                 w.Write(off);
                 foreach (var p in parts) { off += p.Length; w.Write(off); }
                 foreach (var p in parts) { w.Write(p); bytes += p.Length; }
-            }
+            });
             log($"КАРТА МИРА земля: {RX * RZ} кусков, {bytes / 1024} КБ — {groundMs + sw.ElapsedMilliseconds} мс; подстилка под кронами: убрано {litterOff}, добавлено {litterOn} столбиков");
             sw.Restart();
             var pb = WritePlants(tiles);
-            File.WriteAllBytes(Path.Combine(dir, "plants.bin"), pb);
+            writer.Write("plants.bin", pb);
             log($"КАРТА МИРА растения: {plants} (убрано с путей, воды и построек {dropped}), {pb.Length / 1024} КБ — {sw.ElapsedMilliseconds} мс");
             d.plants = plants;
 
