@@ -65,8 +65,8 @@ public static class FoxLifeLogicTests
             if (fixturesArg + 1 < args.Length)
             {
                 string maps = Path.Combine(args[fixturesArg + 1], "maps");
-                Test("map.complete", () => WorldFile.Validate(Path.Combine(maps, "complete")));
-                Test("map.empty-layers", () => WorldFile.Validate(Path.Combine(maps, "empty-layers")));
+                Test("map.complete", () => WorldFile.ValidateActive(Path.Combine(maps, "complete")));
+                Test("map.empty-layers", () => WorldFile.ValidateActive(Path.Combine(maps, "empty-layers")));
                 Reject("missing-manifest", "world.json", "отсутствует");
                 Reject("missing-binary", "zone.bin", "отсутствует");
                 Reject("truncated-height", "height.bin", "Контрольная сумма");
@@ -76,10 +76,18 @@ public static class FoxLifeLogicTests
                 Reject("bad-dimensions", "world.json", "границы острова");
                 Reject("missing-layer", "world.json", "valleyStreets");
                 Reject("bad-reference", "world.json", "линию трамвая");
+                Reject("missing-town-items", "town_items.json", "отсутствует");
+                Reject("corrupt-town-items", "town_items.json", "расходится");
+                Reject("truncated-town-items", "town_items.json", "Контрольная сумма");
+                Reject("bad-manifest-hash", "world.json", "Контрольная сумма");
+                Reject("missing-pointer", WorldFile.ActiveFile, "отсутствует");
+                Reject("bad-pointer", WorldFile.ActiveFile, "указателя");
+                Reject("missing-generation", "world.json", "отсутствует");
+                FoxLifePublicationTests.Register(args[fixturesArg + 1], Test);
 
                 void Reject(string name, string file, string detail = null) => Test("map." + name, () =>
                 {
-                    try { WorldFile.Validate(Path.Combine(maps, name)); }
+                    try { WorldFile.ValidateActive(Path.Combine(maps, name)); }
                     catch (InvalidDataException e)
                     {
                         Require(e.Message.StartsWith(file, StringComparison.Ordinal) &&

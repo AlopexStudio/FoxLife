@@ -21,7 +21,7 @@ namespace FoxLife
             if (WorldFile.BakeMode)
             {
                 var bake = new GameObject("AutoShots").AddComponent<AutoShots>();
-                bake.dir = WorldFile.BakeOutput;
+                bake.dir = Path.Combine(WorldFile.BakeOutput, ".bake-" + System.Guid.NewGuid().ToString("N"));
                 bake.worldBake = true;
                 return;
             }

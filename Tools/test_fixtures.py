@@ -1,4 +1,4 @@
-﻿"""Создать воспроизводимые файлы проверки на основе карты аудита №001."""
+"""Создать воспроизводимые файлы проверки на основе карты аудита №001."""
 
 import argparse
 import hashlib
@@ -6,6 +6,9 @@ import json
 import subprocess
 import zlib
 from pathlib import Path
+
+
+from world_generation import LAYER_FILES
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,9 +53,8 @@ def write_saves(root, town):
 def write_maps(root, files):
     def manifest(members, document):
         document["sha256"] = {
-            ("town" if name == "town.foxtown" else Path(name).stem):
-                hashlib.sha256(members[name]).hexdigest()
-            for name in WORLD_FILES if name.endswith(".bin") or name == "town.foxtown"
+            key: hashlib.sha256(members[name]).hexdigest()
+            for key, name in LAYER_FILES.items()
         }
         members["world.json"] = as_json(document)
         return members
@@ -70,7 +72,7 @@ def write_maps(root, files):
         return compressor.compress(data) + compressor.flush()
 
     document = json.loads(files["world.json"].decode("utf-8-sig"))
-    document["version"] = 3
+    document["version"] = 4
     complete = manifest(files.copy(), document)
     no_trees = json.loads(files["town.foxtown"].decode("utf-8-sig"))
     no_trees.update(trees=[], flowers=[])
@@ -78,7 +80,7 @@ def write_maps(root, files):
                      {**document, "valleyStreets": [], "valleyTrees": [],
                       "valleyFlowers": [], "valleyDecor": []})
     cases = {
-        "complete": ("Полный комплект аудита с манифестом формата 3", complete),
+        "complete": ("Полный комплект аудита с манифестом формата 4", complete),
         "missing-manifest": ("Отсутствует world.json", {k: v for k, v in complete.items() if k != "world.json"}),
         "missing-binary": ("Отсутствует zone.bin", {k: v for k, v in complete.items() if k != "zone.bin"}),
         "truncated-height": ("Первые 32 байта height.bin",
@@ -94,14 +96,37 @@ def write_maps(root, files):
                           manifest(complete.copy(), {k: v for k, v in document.items() if k != "valleyStreets"})),
         "bad-reference": ("Рельсы ссылаются на несуществующую линию",
                           change_manifest(trams=[])),
+        "missing-town-items": ("Отсутствует производный слой вещей",
+                               {k: v for k, v in complete.items() if k != "town_items.json"}),
+        "corrupt-town-items": ("Неверная ширина вещи при корректном SHA-256",
+                               change_file("town_items.json", wrong_item_size, update_checksum=True)),
+        "truncated-town-items": ("Нарушена контрольная сумма производного слоя",
+                                  change_file("town_items.json", lambda b: b[:32], update_checksum=False)),
+        "bad-manifest-hash": ("Манифест изменён после публикации", complete),
+        "missing-pointer": ("Отсутствует указатель", complete),
+        "bad-pointer": ("Указатель содержит недопустимое имя каталога", complete),
+        "missing-generation": ("Указатель ведёт в отсутствующий каталог", complete),
         "empty-layers": ("Улицы, деревья, цветы и лесные украшения долины намеренно пусты", empty),
     }
     for case, (_, members) in cases.items():
         folder = root / case
-        folder.mkdir(parents=True)
+        generation = hashlib.sha256(members.get("world.json", complete["world.json"])).hexdigest()
+        directory = folder / "generations" / generation
+        directory.mkdir(parents=True)
         for name, data in members.items():
-            (folder / name).write_bytes(data)
+            if case == "bad-manifest-hash" and name == "world.json":
+                data += b" "
+            (directory / name).write_bytes(data)
+        if case != "missing-pointer":
+            pointer = {"bad-pointer": "../other", "missing-generation": "0" * 64}.get(case, generation)
+            (folder / "active.txt").write_bytes((pointer + "\n").encode("ascii"))
     return {f"maps/{case}": desc for case, (desc, _) in cases.items()}
+
+
+def wrong_item_size(data):
+    items = json.loads(data)
+    items[0]["w"] += 1
+    return as_json(items)
 
 
 def corrupt_ground(data):

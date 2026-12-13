@@ -219,8 +219,7 @@ sealed class FoxLifeWorldBuildCheck : IPreprocessBuildWithReport, IPostprocessBu
         if (report.summary.platform != BuildTarget.StandaloneWindows64) return;
         try
         {
-            generation = FoxLife.WorldFile.ActiveGeneration(FoxLife.WorldFile.Dir);
-            FoxLife.WorldFile.ValidateActive(FoxLife.WorldFile.Dir);
+            generation = FoxLife.WorldFile.ValidateActive(FoxLife.WorldFile.Dir);
         }
         catch (System.Exception e) { throw new BuildFailedException(e); }
     }
@@ -233,8 +232,7 @@ sealed class FoxLifeWorldBuildCheck : IPreprocessBuildWithReport, IPostprocessBu
             string exe = report.summary.outputPath;
             string root = Path.Combine(Path.GetDirectoryName(exe),
                 Path.GetFileNameWithoutExtension(exe) + "_Data", "StreamingAssets", "World");
-            FoxLife.WorldFile.ValidateActive(root);
-            if (FoxLife.WorldFile.ActiveGeneration(root) != generation)
+            if (FoxLife.WorldFile.ValidateActive(root) != generation)
                 throw new BuildFailedException("Активное поколение карты изменилось во время сборки.");
         }
         catch (System.Exception e) { throw new BuildFailedException(e); }

@@ -20,7 +20,7 @@ namespace FoxLife
             try
             {
                 var t = g.house.terrain;
-                string generation = WorldFile.Publish(dir, writer =>
+                string generation = WorldFile.Publish(WorldFile.BakeOutput, writer =>
                 {
                     var map = WorldFile.Bake(writer, t, t.GetComponent<Landmarks>(), s => log.WriteLine(s));
                     string town = SaveSystem.ToJson(g, false);

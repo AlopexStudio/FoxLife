@@ -49,7 +49,14 @@ namespace FoxLife
             return ReadMap(Path.Combine(root, Generations, id), id);
         }
 
-        public static void ValidateActive(string root) => ReadGeneration(root, ActiveGeneration(root));
+        public static string ValidateActive(string root)
+        {
+            string id = ActiveGeneration(root);
+            ReadGeneration(root, id);
+            return id;
+        }
+
+        public static void ValidateGeneration(string root, string id) => ReadGeneration(root, id);
 
         // Каждый файл целиком записывается и сбрасывается на диск до проверки и переключения.
         public sealed class GenerationWriter

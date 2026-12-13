@@ -29,8 +29,6 @@ namespace FoxLife
             public string townJson;
         }
 
-        public static void Validate(string dir) => ReadMap(dir);
-
         static string ManifestHash(string dir) => Sha256(File.ReadAllBytes(Path.Combine(dir, "world.json")));
 
         public static Checksums ComputeChecksums(string dir)
@@ -50,7 +48,7 @@ namespace FoxLife
                 return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
         }
 
-        static Map ReadMap(string dir, string manifestHash = null)
+        static Map ReadMap(string dir, string manifestHash)
         {
             string file = "world.json";
             try
@@ -108,15 +106,14 @@ namespace FoxLife
                 throw new InvalidDataException($"{file} — {reason}", e);
             }
 
-            byte[] Read(string name, string checksum = null)
+            byte[] Read(string name, string checksum)
             {
                 file = name;
                 string path = Path.Combine(dir, name);
                 // Защита от случайной подмены контрольной суммы и расхода памяти на некорректный комплект.
                 Require(new FileInfo(path).Length <= 128L * 1024 * 1024, "Файл карты слишком велик.");
                 byte[] bytes = File.ReadAllBytes(path);
-                if (name != "world.json" || manifestHash != null)
-                    Require(Sha256(bytes) == checksum, "Контрольная сумма не совпадает с манифестом.");
+                Require(Sha256(bytes) == checksum, "Контрольная сумма файла не совпадает.");
                 return bytes;
             }
         }

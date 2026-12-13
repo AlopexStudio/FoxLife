@@ -44,7 +44,7 @@ Thumbs.db
 # Незавершённые транзакции карты и журнал запекания в папке карты.
 /Assets/StreamingAssets/World/.stage-*
 /Assets/StreamingAssets/World/.active-*
-/Assets/StreamingAssets/World/run.log
+/Assets/StreamingAssets/World/.bake-*
 /[Bb]uild/FoxLife/FoxLife_Data/StreamingAssets/World/.stage-*
 /[Bb]uild/FoxLife/FoxLife_Data/StreamingAssets/World/.active-*
-/[Bb]uild/FoxLife/FoxLife_Data/StreamingAssets/World/run.log
+/[Bb]uild/FoxLife/FoxLife_Data/StreamingAssets/World/.bake-*
