@@ -1073,9 +1073,13 @@ namespace FoxLife
             if (saveInputs)
                 fixtureData = CheckSavedRecords(nameFoxId, speakerId);
             else Skip("save.fixture-data", "Не выполнены предпосылки проверки имени и желания.");
-            g.ResetWorld(true);
+            g.ReturnToTitle(null);
+            while (g.loading) yield return null;
+            var mappedTown = JsonUtility.FromJson<SaveGame>(WorldFile.TownJson);
+            Expect("map.title-replay", g.TitleSceneActive && g.ui.screen == GameUI.MenuScreen.Title &&
+                g.furniture.Count == mappedTown.furniture.Count && !Town.Edited && Island.MapBuildMs == 0f,
+                $"В меню восстановлен город карты: вещей {g.furniture.Count} из {mappedTown.furniture.Count}, рельеф из генератора {Island.MapBuildMs:0} мс.");
             g.SetupTitleScene(0);
-            g.ui.screen = GameUI.MenuScreen.Title;
             yield return Shot("0_title_saved");
             g.ContinueGame();
             yield return new WaitForSeconds(0.2f);

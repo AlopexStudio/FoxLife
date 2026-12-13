@@ -163,7 +163,6 @@ namespace FoxLife
             return ok;
         }
 
-        public void ResetWorld(bool defaults) { var e = ResetWorldAsync(defaults); while (e.MoveNext()) { if (e.Current is IEnumerator inner) while (inner.MoveNext()) { } } }
 
         void ClearWorld()
         {

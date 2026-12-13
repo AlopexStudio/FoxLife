@@ -40,14 +40,12 @@ namespace FoxLife
             started = false;
             mode = Mode.Live;
             ui.screen = GameUI.MenuScreen.Title;
-            Town.ResetLots();
-            townName = "Лисья Долина";
-            removedProps.Clear();
             loading = true;
             loadingText = "Возвращаемся домой…";
             loadingProgress = 0.02f;
             yield return null; yield return null;
-            yield return ResetWorldAsync(true);
+            yield return LoadTitleWorld();
+            if (MapError != null) yield break;
             SaveSystem.UseLatestSave();
             SetupTitleScene();
             loading = false;

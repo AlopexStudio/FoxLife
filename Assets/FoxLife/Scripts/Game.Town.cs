@@ -55,24 +55,27 @@ namespace FoxLife
             loadingText = "Рисуем долину, горы и лес…";
             yield return null; yield return null;
             SaveSystem.UseLatestSave();
-            if (WorldFile.BakeMode)
-            {
-                Town.ResetLots();
-                yield return ResetWorldAsync(true);
-            }
-            else
-            {
-                yield return LoadMappedTown();
-                if (MapError != null) yield break;
-            }
+            yield return LoadTitleWorld();
+            if (MapError != null) yield break;
             Log("Добро пожаловать в Лисью Долину!");
             SetupTitleScene();
             loading = false;
         }
 
+        IEnumerator LoadTitleWorld()
+        {
+            if (WorldFile.BakeMode)
+            {
+                Town.ResetLots();
+                yield return ResetWorldAsync(true);
+            }
+            else yield return LoadMappedTown();
+        }
+
         /// <summary>Пересоздать мир по частям (между частями крутится экран загрузки).</summary>
         public IEnumerator ResetWorldAsync(bool defaults, bool defaultLayout = true)
         {
+            if (defaults) WorldFile.RequireBake();
             ClearWorld();
             House.PlayerLotId = 0;
             loadingProgress = 0.05f;

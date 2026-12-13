@@ -33,7 +33,7 @@ namespace FoxLife
             "report.self-test", "visual.title-frame", "names.ryzhik", "names.default-forms", "weather.storm",
             "social.menu-labels", "social.action-cases", "social.action-forms", "career.case",
             "cas.rename-resets-forms", "cas.undo", "build.sale-undo", "style.undo",
-            "save.preconditions", "save.write", "save.fixture-data", "save.reload", "save.lot-name",
+            "save.preconditions", "save.write", "save.fixture-data", "map.title-replay", "save.reload", "save.lot-name",
             "save.camera", "save.manual-name", "save.legacy-want", "camera.legacy-fallback",
             "move.empty-lot-grant", "move.success", "move.empty-house-grant",
             "room.move-plan", "room.move-contents", "room.stretch-plan", "room.stretch-area",
