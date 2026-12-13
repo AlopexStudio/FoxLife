@@ -40,7 +40,8 @@ namespace FoxLife
             "room.stretch-undo", "room.stretch-redo", "build.centered-openings", "build.interior-arch",
             "build.footpath", "build.quick-entry", "build.eyedropper",
             "rug.mount", "rug.support", "rug.preference", "rug.walls-down", "rug.walls-up",
-            "walls.up", "walls.auto", "walls.down", "save.second-slot", "save.valley-reload"
+            "walls.up", "walls.auto", "walls.down", "save.second-slot", "save.valley-reload",
+            "baked.bridge-walkability", "baked.lighthouse-components", "baked.crystal-light"
         };
 
         RunReport report;
