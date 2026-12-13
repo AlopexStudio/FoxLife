@@ -256,13 +256,13 @@ namespace FoxLife
             {
                 if (streets == null)
                 {
-                    streets = StreetHints;
-                    if (WorldFile.Loaded && WorldFile.Data.valleyStreets != null && WorldFile.Data.valleyStreets.Count > 0)
+                    if (WorldFile.Loaded)
                     {
                         var l = new List<Line>();
                         foreach (var r in WorldFile.Data.valleyStreets) l.Add(new Line(r.half, r.dirt, WorldFile.V2s(r.p)));
                         streets = l.ToArray();
                     }
+                    else streets = StreetHints;
                 }
                 return streets;
             }
@@ -336,11 +336,10 @@ namespace FoxLife
         /// </summary>
         static Line MakeCreek()
         {
-            if (WorldFile.Loaded && WorldFile.Data.creek != null && WorldFile.Data.creek.p != null && WorldFile.Data.creek.p.Length >= 8)
+            if (WorldFile.Loaded)
             {
-                var fp = WorldFile.Data.creek.p; var pts = new Vector2[fp.Length / 2];
-                for (int i = 0; i < pts.Length; i++) pts[i] = new Vector2(fp[i * 2], fp[i * 2 + 1]);
-                return new Line(1.25f, false, pts);
+                var creek = WorldFile.Data.creek;
+                return new Line(creek.half, false, WorldFile.V2s(creek.p));
             }
             var ax = new Island.Axis(CreekAxis, 1.5f);
             bool Free(Vector2 q)
@@ -362,9 +361,9 @@ namespace FoxLife
                 }, null, Free);
             return new Line(1.25f, false, mp);
         }
-        public static readonly Vector2 PondCenter = new Vector2(-30f, -30f);
+        public static Vector2 PondCenter => WorldFile.Loaded ? new Vector2(WorldFile.Data.creek.pondX, WorldFile.Data.creek.pondZ) : new Vector2(-30f, -30f);
         public static float PondDist(float x, float z) => new Vector2(x - PondCenter.x, (z - PondCenter.y) * 1.2f).magnitude;
-        public const float PondR = 4f;
+        public static float PondR => WorldFile.Loaded ? WorldFile.Data.creek.pondR : 4f;
 
         public static readonly Vector2 SquareCenter = new Vector2(10f, -16f);
         public const float PlazaR = 6.5f;
@@ -449,7 +448,7 @@ namespace FoxLife
         /// </summary>
         public static float CreekLevel(float t)
         {
-            if (creekLevel == null && WorldFile.Loaded && WorldFile.Data.creek != null && WorldFile.Data.creek.level != null && WorldFile.Data.creek.level.Length > 1)
+            if (creekLevel == null && WorldFile.Loaded)
                 creekLevel = WorldFile.Data.creek.level; // уровень воды ручья — из карты мира
             if (creekLevel == null)
             {
@@ -742,7 +741,7 @@ namespace FoxLife
 
         public static System.Collections.IEnumerator PlantTownTreesAsync(House h)
         {
-            if (WorldFile.Loaded && WorldFile.Data.valleyTrees.Count > 0)
+            if (WorldFile.Loaded)
             {
                 // деревья долины — из карты мира; на участках, переделанных в редакторе города, — только вне участков
                 int n = 0;
@@ -761,6 +760,7 @@ namespace FoxLife
         /// <summary>Генератор деревьев долины — только для запекания карты и запуска без карты.</summary>
         public static System.Collections.IEnumerator GenTownTrees(System.Action<Vector3, float, bool> put)
         {
+            WorldFile.RequireBake();
             var rnd = new System.Random(77);
             float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
             // двор игрока
@@ -802,14 +802,17 @@ namespace FoxLife
 
             // украшения долины (башня, мельница, мосты, фонари, изгороди, палатки…) — записями из карты мира;
             // без карты (или при запекании) — генератором, тем же путём
-            List<WorldFile.VPropRec> recs = null;
-            if (WorldFile.Loaded && !WorldFile.BakeMode)
+            if (WorldFile.Loaded)
             {
-                recs = WorldFile.Data.valleyProps.FindAll(r => !string.IsNullOrEmpty(r.k));
-                if (recs.Count == 0) recs = null;
+                foreach (var r in WorldFile.Data.valleyProps)
+                    if (r.k.Length != 0) PlayProp(h, r); // пустой вид обозначает запись только о следе постройки
             }
-            if (recs == null) { recs = new List<WorldFile.VPropRec>(); GenValleyProps(h.terrain, recs.Add); }
-            foreach (var r in recs) PlayProp(h, r);
+            else
+            {
+                var recipes = new List<WorldFile.VPropRec>();
+                GenValleyProps(h.terrain, recipes.Add);
+                foreach (var r in recipes) PlayProp(h, r);
+            }
             // лес: грибы, поваленные брёвна, валуны, кусты — из карты мира (без карты — генератором)
             void Decor(int k, float x, float z, float arg, int seed)
             {
@@ -821,7 +824,7 @@ namespace FoxLife
                     default: Props.Bush(root, Low(x, z, 0.6f), seed); break;
                 }
             }
-            if (WorldFile.Loaded && WorldFile.Data.valleyDecor.Count > 0)
+            if (WorldFile.Loaded)
             {
                 foreach (var dr in WorldFile.Data.valleyDecor)
                     if (!LiveAt(dr.x, dr.z) || FlatDist(dr.x, dr.z) >= 1.5f) Decor(dr.k, dr.x, dr.z, dr.a, dr.seed);
@@ -832,6 +835,7 @@ namespace FoxLife
         /// <summary>Генератор лесных украшений долины (вид 0 грибы, 1 бревно, 2 валун, 3 куст) — только для запекания карты.</summary>
         public static void GenValleyDecor(System.Action<int, float, float, float, int> put)
         {
+            WorldFile.RequireBake();
             // украшения не налезают друг на друга (валун в кусте, два бревна крест-накрест)
             var placed = new List<Vector2>();
             var put0 = put;

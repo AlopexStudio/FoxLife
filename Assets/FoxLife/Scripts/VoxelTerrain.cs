@@ -1526,7 +1526,7 @@ namespace FoxLife
 
         void Flowers()
         {
-            if (WorldFile.Loaded && WorldFile.Data.valleyFlowers.Count > 0)
+            if (WorldFile.Loaded)
             {
                 // цветы долины — из карты мира (на участках, переделанных в редакторе города, — только вне участков)
                 foreach (var f in WorldFile.Data.valleyFlowers)
@@ -1539,6 +1539,7 @@ namespace FoxLife
         /// <summary>Генератор цветов долины — только для запекания карты и запуска без карты.</summary>
         public static void GenValleyFlowers(System.Action<float, float, int> put)
         {
+            WorldFile.RequireBake();
             int placed = 0;
             for (int i = 0; i < 3000 && placed < 450; i++)
             {

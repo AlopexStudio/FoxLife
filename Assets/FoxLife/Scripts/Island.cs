@@ -56,15 +56,10 @@ namespace FoxLife
         static void EnsureRiver()
         {
             if (riverPts != null) return;
-            Vector2[] pts = null;
-            if (WorldFile.Loaded && WorldFile.Data.rivers != null)
-                foreach (var r in WorldFile.Data.rivers)
-                    if (r.name == LowerRiverName && r.p != null && r.p.Length >= 8)
-                    {
-                        pts = new Vector2[r.p.Length / 2];
-                        for (int i = 0; i < pts.Length; i++) pts[i] = new Vector2(r.p[i * 2], r.p[i * 2 + 1]);
-                    }
-            if (pts == null)
+            Vector2[] pts;
+            if (WorldFile.Loaded)
+                pts = WorldFile.V2s(WorldFile.Data.rivers.Find(r => r.name == LowerRiverName).p);
+            else
             {
                 // равнина у озера — широкие петли, сквозь столицу — спокойные изгибы (набережные), к гавани — шире
                 var ax = new Axis(RiverAxisPts);

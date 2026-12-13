@@ -113,6 +113,14 @@ namespace FoxLife
             GUI.Label(new Rect(0, vh / 2 - 120, vw, 60), "Лисья Жизнь", big);
             var sub = new GUIStyle(sBold) { fontSize = 18, alignment = TextAnchor.MiddleCenter };
             sub.normal.textColor = SimsInk;
+            if (G.MapError != null)
+            {
+                GUI.Label(new Rect(0, vh / 2 - 40, vw, 32), "Не удалось загрузить карту мира", sub);
+                var detail = new GUIStyle(sub) { wordWrap = true, fontSize = 16 };
+                GUI.Label(new Rect(vw * 0.12f, vh / 2, vw * 0.76f, 64), G.MapError, detail);
+                if (GUI.Button(new Rect(vw / 2 - 100, vh / 2 + 76, 200, 36), "Выйти из игры")) Application.Quit(1);
+                return;
+            }
             GUI.Label(new Rect(0, vh / 2 - 40, vw, 30), G.loadingText, sub);
             // полоска и бегущие лапки — видно, что игра не зависла
             var bar = new Rect(vw / 2 - 220, vh / 2 + 10, 440, 14);

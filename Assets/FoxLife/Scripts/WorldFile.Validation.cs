@@ -1,0 +1,518 @@
+﻿using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Runtime.Serialization.Json;
+using System.Text;
+using System.Xml;
+using UnityEngine;
+
+namespace FoxLife
+{
+    public static partial class WorldFile
+    {
+        [Serializable]
+        public class Checksums
+        {
+            public string height, zone, ground, plants, build, town;
+        }
+
+        sealed class Map
+        {
+            public WorldJson manifest;
+            public short[] heights;
+            public byte[] zones;
+            public byte[][] ground;
+            public IslandFoliage.Plant[][] plants;
+            public string townJson;
+        }
+
+        public static void Validate(string dir) => ReadMap(dir);
+
+        public static Checksums ComputeChecksums(string dir)
+        {
+            string Hash(string file) => Sha256(File.ReadAllBytes(Path.Combine(dir, file)));
+            return new Checksums
+            {
+                height = Hash("height.bin"), zone = Hash("zone.bin"), ground = Hash("ground.bin"),
+                plants = Hash("plants.bin"), build = Hash("build.bin"), town = Hash("town.foxtown")
+            };
+        }
+
+        static string Sha256(byte[] bytes)
+        {
+            using (var sha = SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+        }
+
+        static Map ReadMap(string dir)
+        {
+            string file = "world.json";
+            try
+            {
+                var d = new WorldJson();
+                string manifest = DecodeText(Read("world.json"));
+                JsonUtility.FromJsonOverwrite(manifest, d);
+                ValidateManifest(d);
+                var layers = new List<string>();
+                foreach (var field in typeof(WorldJson).GetFields())
+                    if (typeof(IList).IsAssignableFrom(field.FieldType)) layers.Add(field.Name);
+                RequireJsonLayers(manifest, layers);
+                var h = d.sha256;
+                var m = new Map { manifest = d, heights = new short[HW * HH] };
+
+                var heights = InflateExact(Read("height.bin", h.height), m.heights.Length * sizeof(short));
+                Buffer.BlockCopy(heights, 0, m.heights, 0, heights.Length);
+                m.zones = InflateExact(Read("zone.bin", h.zone), ZW * ZH);
+                foreach (byte zone in m.zones)
+                    Require(zone <= (byte)Zone.Birchwood, "Неизвестный номер зоны.");
+                m.ground = ReadGround(Read("ground.bin", h.ground));
+                int plantBytes = checked(4 + IslandFoliage.TilesX * IslandFoliage.TilesZ * 4 + d.plants * 10);
+                m.plants = ReadPlants(InflateExact(Read("plants.bin", h.plants), plantBytes), d.plants);
+
+                const int cells = Island.W * Island.H * 4;
+                var footprint = InflateExact(Read("build.bin", h.build), cells * 6);
+                int sites = d.sites.Count + d.valleyProps.Count;
+                for (int i = 0; i < cells * 2; i += 2)
+                {
+                    int code = footprint[i] | (footprint[i + 1] << 8);
+                    if (code != 0)
+                    {
+                        // Старший бит отмечает пересечение, младшие хранят номер места с единицы.
+                        int site = code & 0x7FFF;
+                        Require(site > 0 && site <= sites, "След постройки ссылается на отсутствующее место.");
+                        short low = BitConverter.ToInt16(footprint, i + cells * 2);
+                        short high = BitConverter.ToInt16(footprint, i + cells * 4);
+                        Require(high >= low, "В следе постройки верхняя отметка ниже нижней.");
+                    }
+                }
+
+                m.townJson = DecodeText(Read("town.foxtown", h.town));
+                ValidateTown(m.townJson, d);
+                return m;
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException ||
+                                      e is DecoderFallbackException || e is OverflowException || e is InvalidDataException)
+            {
+                string reason = e is FileNotFoundException || e is DirectoryNotFoundException ? "Обязательный файл отсутствует."
+                    : e is UnauthorizedAccessException ? "Нет доступа к файлу."
+                    : e is InvalidDataException ? e.Message
+                    : e is ArgumentException || e is DecoderFallbackException ? "Неверный формат данных."
+                    : e is OverflowException ? "Недопустимый размер данных." : "Ошибка чтения файла.";
+                throw new InvalidDataException($"{file} — {reason}", e);
+            }
+
+            byte[] Read(string name, string checksum = null)
+            {
+                file = name;
+                string path = Path.Combine(dir, name);
+                // Защита от случайной подмены контрольной суммы и расхода памяти на некорректный комплект.
+                Require(new FileInfo(path).Length <= 128L * 1024 * 1024, "Файл карты слишком велик.");
+                byte[] bytes = File.ReadAllBytes(path);
+                if (name != "world.json")
+                    Require(Sha256(bytes) == checksum, "Контрольная сумма не совпадает с манифестом.");
+                return bytes;
+            }
+        }
+
+        static string DecodeText(byte[] bytes)
+        {
+            int bom = bytes.Length >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191 ? 3 : 0;
+            return new UTF8Encoding(false, true).GetString(bytes, bom, bytes.Length - bom);
+        }
+
+        // JsonUtility превращает отсутствующий список в пустой. Проверяем тип и наличие полей по самому JSON.
+        static void RequireJsonLayers(string json, IEnumerable<string> layerNames)
+        {
+            var required = new HashSet<string>(layerNames, StringComparer.Ordinal);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var quotas = new XmlDictionaryReaderQuotas { MaxDepth = 64, MaxStringContentLength = int.MaxValue };
+            try
+            {
+                using (var reader = JsonReaderWriterFactory.CreateJsonReader(Encoding.UTF8.GetBytes(json), quotas))
+                {
+                    Require(reader.MoveToContent() == XmlNodeType.Element && reader.GetAttribute("type") == "object",
+                        "Ожидается объект JSON.");
+                    reader.Read();
+                    while (reader.MoveToContent() == XmlNodeType.Element && reader.Depth == 1)
+                    {
+                        string name = reader.LocalName;
+                        Require(seen.Add(name), $"Повторяется поле «{name}».");
+                        if (required.Remove(name))
+                            Require(reader.GetAttribute("type") == "array", $"Поле «{name}» должно быть массивом.");
+                        reader.Skip();
+                    }
+                    Require(reader.NodeType == XmlNodeType.EndElement && reader.Depth == 0 &&
+                            reader.Read() == false, "Неверная граница объекта JSON.");
+                }
+            }
+            catch (XmlException e)
+            {
+                throw new InvalidDataException("Неверный формат JSON.", e);
+            }
+            foreach (string name in required)
+                throw new InvalidDataException($"Отсутствует слой «{name}».");
+        }
+
+        static byte[] InflateExact(byte[] packed, int size)
+        {
+            var raw = new byte[size];
+            int pos = 0, extra;
+            try
+            {
+                using (var input = new MemoryStream(packed, false))
+                using (var reader = new DeflateStream(input, CompressionMode.Decompress))
+                {
+                    while (pos < size)
+                    {
+                        int read = reader.Read(raw, pos, size - pos);
+                        if (read == 0) break;
+                        pos += read;
+                    }
+                    extra = reader.ReadByte();
+                }
+            }
+            catch (InvalidDataException e)
+            {
+                throw new InvalidDataException("Повреждён поток сжатых данных.", e);
+            }
+            Require(pos == size, "Распакованный слой короче ожидаемого или повреждён.");
+            Require(extra == -1, "Распакованный слой длиннее ожидаемого.");
+            return raw;
+        }
+
+        static byte[][] ReadGround(byte[] bytes)
+        {
+            const int count = RX * RZ;
+            const int header = 4 + (count + 1) * 4;
+            Require(bytes.Length >= header && BitConverter.ToInt32(bytes, 0) == count,
+                "Неверное количество кусков земли.");
+            Require(BitConverter.ToInt32(bytes, 4) == 0 && BitConverter.ToInt32(bytes, header - 4) == bytes.Length - header,
+                "Неверные границы таблицы кусков земли.");
+            var regions = new byte[count][];
+            for (int i = 0; i < count; i++)
+            {
+                int start = BitConverter.ToInt32(bytes, 4 + i * 4);
+                int end = BitConverter.ToInt32(bytes, 8 + i * 4);
+                Require(start >= 0 && end > start && end <= bytes.Length - header, $"Повреждён или пропущен кусок земли №{i}.");
+                var packed = new byte[end - start];
+                Buffer.BlockCopy(bytes, header + start, packed, 0, packed.Length);
+                InflateExact(packed, Region * Region * 3);
+                regions[i] = packed;
+            }
+            return regions;
+        }
+
+        static IslandFoliage.Plant[][] ReadPlants(byte[] raw, int count)
+        {
+            using (var r = new BinaryReader(new MemoryStream(raw, false)))
+            {
+                var tiles = new IslandFoliage.Plant[IslandFoliage.TilesX * IslandFoliage.TilesZ][];
+                Require(r.ReadInt32() == tiles.Length, "Неверное число плиток растений.");
+                int left = count;
+                for (int t = 0; t < tiles.Length; t++)
+                {
+                    Require(r.BaseStream.Length - r.BaseStream.Position >= (tiles.Length - t) * 4L,
+                        "Пропущены плитки растений.");
+                    int n = r.ReadInt32();
+                    Require(n >= 0 && n <= left, $"Неверное число растений в плитке №{t}.");
+                    left -= n;
+                    float x0 = Island.X0 + t % IslandFoliage.TilesX * 64f;
+                    float z0 = Island.Z0 + t / IslandFoliage.TilesX * 64f;
+                    var plants = new IslandFoliage.Plant[n];
+                    for (int i = 0; i < n; i++)
+                    {
+                        plants[i].x = x0 + r.ReadUInt16() * 0.001f;
+                        plants[i].z = z0 + r.ReadUInt16() * 0.001f;
+                        plants[i].y = r.ReadInt16() * 0.01f;
+                        plants[i].kind = r.ReadByte();
+                        plants[i].seed = r.ReadByte();
+                        plants[i].yaw = r.ReadByte() / 256f * 360f;
+                        plants[i].sc = r.ReadByte() * 0.01f;
+                        if (plants[i].kind > (byte)IslandFoliage.Kind.Willow || plants[i].sc <= 0)
+                            throw new InvalidDataException($"Неверный вид или размер растения в плитке №{t}.");
+                    }
+                    tiles[t] = plants;
+                }
+                Require(left == 0 && r.BaseStream.Position == r.BaseStream.Length, "Неверный размер слоя растений.");
+                return tiles;
+            }
+        }
+
+        static void ValidateManifest(WorldJson d)
+        {
+            Require(d.version == Version, $"Несовместимая версия карты ({d.version}, нужна {Version}).");
+            Require(d.x0 == Island.X0 && d.z0 == Island.Z0 && d.w == Island.W && d.h == Island.H,
+                "Неверные границы острова.");
+            Require(d.sha256 != null, "Отсутствуют контрольные суммы комплекта.");
+            Require(d.plants >= 0 && d.plants <= Island.W * Island.H * 4, "Недопустимое число растений.");
+            foreach (var field in typeof(WorldJson).GetFields())
+            {
+                if (!typeof(IList).IsAssignableFrom(field.FieldType)) continue;
+                var layer = field.GetValue(d) as IList;
+                Require(layer != null, $"Отсутствует слой «{field.Name}».");
+                foreach (var record in layer) Require(record != null, $"Пустая запись в слое «{field.Name}».");
+            }
+
+            Require(d.creek != null, "Отсутствует запись ручья долины.");
+            Points(d.creek.p, 2, 4, "creek");
+            Require(d.creek.half > 0 && d.creek.pondR > 0, "Неверные размеры ручья или пруда.");
+            var creek = new Town.Line(d.creek.half, false, V2s(d.creek.p));
+            Floats(d.creek.level, Mathf.CeilToInt(creek.Length) + 2, "creek.level");
+
+            int lowerRivers = 0;
+            foreach (var river in d.rivers)
+            {
+                bool lower = river.name == Island.LowerRiverName;
+                Points(river.p, 2, lower ? 4 : 2, "rivers");
+                if (lower) lowerRivers++;
+            }
+            Require(lowerRivers == 1, "Нужна одна запись нижнего течения Мистмира.");
+            foreach (var way in d.waterways) Floats(way.surf, Points(way.p, 2, 2, "waterways"), "waterways.surf");
+            foreach (var plaza in d.plazas) Points(plaza.p, 2, 3, "plazas");
+            foreach (var road in d.roads)
+            {
+                int n = Points(road.p, 2, 2, "roads");
+                Floats(road.y, n, "roads.y");
+                Floats(road.w, n, "roads.w");
+                Floats(road.t, n, "roads.t");
+            }
+            foreach (var lane in d.lanes)
+            {
+                int n = Points(lane.p, 2, 2, "lanes");
+                Floats(lane.y, n, "lanes.y", optional: true);
+                Floats(lane.w, n, "lanes.w", optional: true);
+                Floats(lane.t, 1, "lanes.t");
+                if (lane.stairs != null)
+                    foreach (int i in lane.stairs) Require(Index(i, n), "Неверный номер ступени в тропе.");
+            }
+            foreach (var street in d.streets)
+                Floats(street.w, Points(street.p, 2, 2, "streets"), "streets.w", optional: true);
+            foreach (var street in d.valleyStreets)
+                Points(street.p, 2, 2, "valleyStreets");
+
+            foreach (var tram in d.trams)
+            {
+                int n = Points(tram.pts, 3, 2, "trams.pts");
+                Floats(tram.acc, n, "trams.acc");
+                Require(tram.mode?.Length == n && tram.inValley?.Length == n && tram.stations != null,
+                    "Несогласованные массивы линии трамвая.");
+                for (int i = 0; i < n; i++)
+                    Require(tram.mode[i] >= 0 && tram.mode[i] <= 2 && (i == 0 || tram.acc[i] >= tram.acc[i - 1]),
+                        "Неверный профиль линии трамвая.");
+                if (tram.loopA?.Length > 0) Points(tram.loopA, 3, 2, "trams.loopA");
+                if (tram.loopB?.Length > 0) Points(tram.loopB, 3, 2, "trams.loopB");
+                foreach (var station in tram.stations)
+                    Require(station != null && station.s >= 0 && station.s <= tram.acc[n - 1], "Остановка за пределами линии трамвая.");
+            }
+
+            for (int i = 0; i < d.sites.Count; i++)
+            {
+                var site = d.sites[i];
+                Require(!string.IsNullOrEmpty(site.kind) && site.objs != null && (site.home == -1 || Index(site.home, d.homes.Count)),
+                    $"Неверная запись места №{i}.");
+                foreach (var obj in site.objs) ValidateObject(d, obj, i);
+            }
+            foreach (var home in d.homes)
+                Require(Index(home.site, d.sites.Count) && Enum.IsDefined(typeof(Landmarks.HouseKind), home.kind),
+                    "Дом ссылается на отсутствующее место или имеет неизвестный вид.");
+            foreach (var lot in d.lots)
+                Require((lot.home == -1 || Index(lot.home, d.homes.Count)) && (lot.site == -1 || Index(lot.site, d.sites.Count)),
+                    "Участок ссылается на отсутствующий дом или место.");
+            foreach (var node in d.nodes)
+                Require(Enum.IsDefined(typeof(WorldGraph.NodeKind), node.kind), "Неизвестный вид узла графа.");
+            foreach (var overlap in d.overlaps)
+                Require(Index(overlap.a, d.sites.Count + d.valleyProps.Count) && Index(overlap.b, d.sites.Count + d.valleyProps.Count),
+                    "Пересечение ссылается на отсутствующее место.");
+            foreach (var prop in d.valleyProps) ValidateProp(d, prop);
+            foreach (var decor in d.valleyDecor) Require(Index(decor.k, 4), "Неизвестный вид лесного украшения долины.");
+        }
+
+
+        // Число числовых аргументов сборок из Landmarks.Play; массив точек хранится после своей длины.
+        static readonly Dictionary<string, (int floats, int ints)> objectShapes =
+            new Dictionary<string, (int, int)>
+            {
+                ["House"] = (3, 3),
+                ["ClockTower"] = (3, 0),
+                ["DomeHall"] = (3, 0),
+                ["Fountain"] = (2, 0),
+                ["Bridge"] = (5, 1),
+                ["Pier"] = (6, 1),
+                ["Boardwalk"] = (6, 0),
+                ["Lighthouse"] = (2, 0),
+                ["Barn"] = (3, 0),
+                ["HayBales"] = (2, 1),
+                ["Windmill"] = (3, 0),
+                ["GiantBlossom"] = (2, 1),
+                ["Gazebo"] = (6, 0),
+                ["HotSpring"] = (2, 1),
+                ["Observatory"] = (2, 0),
+                ["Ruins"] = (2, 1),
+                ["TreeHouse"] = (2, 1),
+                ["RopeBridge"] = (6, 0),
+                ["GorgeBridge"] = (4, 1),
+                ["Funicular"] = (4, 1),
+                ["MushroomHouse"] = (3, 1),
+                ["Burrow"] = (3, 1),
+                ["CaveArch"] = (7, 2),
+                ["Crystals"] = (3, 1),
+                ["SkyIslet"] = (4, 2),
+                ["Balloon"] = (3, 1),
+                ["Ship"] = (4, 2),
+                ["Garden"] = (3, 1),
+                ["Beehives"] = (2, 1),
+                ["WoodPile"] = (3, 1),
+                ["StoneCircle"] = (2, 1),
+                ["Campsite"] = (2, 1),
+                ["Chapel"] = (3, 0),
+                ["WizardTower"] = (2, 0),
+                ["Signpost"] = (3, 1),
+                ["Rails"] = (0, 3),
+                ["RailLoop"] = (0, 2),
+                ["ValleyStop"] = (6, 2),
+                ["Stairs"] = (0, 1),
+                ["TramStop"] = (6, 2),
+                ["TramCarOn"] = (1, 2),
+                ["Spring"] = (5, 1),
+                ["BalloonTower"] = (2, 1),
+                ["PMarketStall"] = (4, 1),
+                ["PStreetLamp"] = (4, 0),
+                ["PParasol"] = (3, 1),
+                ["PWell"] = (4, 0),
+                ["PFoxStatue"] = (4, 1),
+                ["ShipBob"] = (7, 2),
+                ["ShipDrift"] = (4, 2),
+                ["BalloonShuttleOn"] = (1, 2),
+            };
+
+        static void ValidateObject(WorldJson d, ObjRec obj, int site)
+        {
+            Require(obj != null && obj.k != null && objectShapes.ContainsKey(obj.k),
+                $"Неизвестный вид постройки в месте №{site}.");
+            var shape = objectShapes[obj.k];
+            Require(obj.i?.Length == shape.ints, $"Неверные параметры постройки «{obj.k}», место №{site}.");
+            int floats = shape.floats;
+            if (obj.k == "Stairs" || obj.k == "BalloonShuttleOn")
+            {
+                Require(obj.i[0] >= 2 && obj.i[0] <= (obj.f?.Length ?? 0) / 3, $"Неверное число точек «{obj.k}».");
+                floats += obj.i[0] * 3;
+            }
+            Floats(obj.f, floats, obj.k);
+            switch (obj.k)
+            {
+                case "House":
+                    Require(Enum.IsDefined(typeof(Landmarks.HouseKind), obj.i[1]), "Неизвестный вид дома.");
+                    break;
+                case "PParasol":
+                    Require(Index(obj.i[0], d.strings.Count), "Зонт ссылается на отсутствующую строку цвета.");
+                    break;
+                case "TramStop":
+                case "ValleyStop":
+                    Require(Index(obj.i[0], d.trams.Count) && Index(obj.i[1], d.trams[obj.i[0]].stations.Count),
+                        "Постройка ссылается на отсутствующую остановку.");
+                    break;
+                case "RailLoop":
+                case "TramCarOn":
+                case "Rails":
+                    Require(Index(obj.i[0], d.trams.Count), "Постройка ссылается на отсутствующую линию трамвая.");
+                    if (obj.k == "Rails")
+                        Require(obj.i[1] >= 0 && obj.i[1] < obj.i[2] && Index(obj.i[2], d.trams[obj.i[0]].acc.Length),
+                            "Отрезок рельсов за пределами линии трамвая.");
+                    if (obj.k == "RailLoop")
+                        Require((obj.i[1] == 0 ? d.trams[obj.i[0]].loopA?.Length : d.trams[obj.i[0]].loopB?.Length) >= 6 &&
+                                Index(obj.i[1], 2), "Отсутствует разворотное кольцо.");
+                    break;
+            }
+        }
+
+        static void ValidateProp(WorldJson d, VPropRec prop)
+        {
+            Require(prop.k != null && !string.IsNullOrEmpty(prop.name), "Неверная запись украшения долины.");
+            // Старые записи габаритов без рецепта используются проверкой карты и не создают объектов.
+            int n;
+            switch (prop.k)
+            {
+                case "": case "ClockTower": case "Well": case "StreetLamp": case "Parasol":
+                case "AncientTree": case "Windmill": case "FlowerArch": case "Mailbox": case "Dome": case "Tent":
+                    n = 0; break;
+                case "Pole": case "FoxStatue": case "LilyPads": case "Sign": case "Awning": case "Bush":
+                    n = 1; break;
+                case "Bridge": case "Hedge": case "Rock":
+                    n = 2; break;
+                case "Bunting":
+                    n = 3; break;
+                default: throw new InvalidDataException($"Неизвестное украшение долины «{prop.k}».");
+            }
+            Floats(prop.a, n, "valleyProps.a", optional: n == 0);
+            Require(prop.k.Length == 0 || prop.lot == -1 || Index(prop.lot, d.valleyLots.Count) && d.valleyLots[prop.lot].kind == prop.lk,
+                "Украшение долины ссылается на отсутствующий участок или неверный вид участка.");
+            if (prop.blk == null) return;
+            Require(prop.blk.Length % 4 == 0, "Неверная длина массива занятых клеток украшения.");
+            for (int i = 0; i < prop.blk.Length; i += 4)
+                Require(Index(prop.blk[i + 2], Island.W + 1) && Index(prop.blk[i + 3], Island.H + 1),
+                    "Неверные размеры прямоугольника занятых клеток.");
+        }
+
+        static void ValidateTown(string json, WorldJson d)
+        {
+            int saveVersion = new SaveGame().version;
+            var town = new SaveGame
+            {
+                version = 0, lots = null, edges = null, rooms = null, furniture = null,
+                trees = null, flowers = null, foxes = null, surfaces = null
+            };
+            JsonUtility.FromJsonOverwrite(json, town);
+            Require(town.version == saveVersion, $"Несовместимая версия города ({town.version}, нужна {saveVersion}).");
+            RequireJsonLayers(json, new[] { "lots", "edges", "rooms", "furniture", "trees", "flowers", "foxes", "surfaces" });
+            Require(town.lots?.Count == d.valleyLots.Count && town.lots.Count > 0 && Index(town.playerLot, town.lots.Count),
+                "Участки города не совпадают с картой.");
+            for (int i = 0; i < town.lots.Count; i++)
+            {
+                var a = town.lots[i];
+                var b = d.valleyLots[i];
+                Require(a != null && a.kind == b.kind && Enum.IsDefined(typeof(LotKind), a.kind) && a.removed == b.removed &&
+                        (a.removed || a.x == b.x && a.z == b.z && a.w == b.w && a.h == b.h &&
+                         a.w > 0 && a.h > 0 && a.x >= Island.X0 && a.z >= Island.Z0 &&
+                         (long)a.x + a.w <= Island.X0 + Island.W && (long)a.z + a.h <= Island.Z0 + Island.H),
+                    $"Неверная запись участка долины №{i}.");
+            }
+            Require(town.edges != null && town.rooms != null && town.furniture != null && town.trees != null &&
+                    town.flowers != null && town.foxes != null && town.surfaces != null, "Отсутствует слой города.");
+            foreach (var edge in town.edges)
+                Require(Index(edge.level, House.Levels) && Enum.IsDefined(typeof(EdgeKind), edge.kind), "Неверная стена или этаж города.");
+            foreach (var room in town.rooms)
+                Require(room != null && Index(room.level, House.Levels), "Неверная комната или этаж города.");
+            foreach (var item in town.furniture)
+                Require(item != null && !string.IsNullOrEmpty(item.id) && Catalog.Get(item.id) != null && Index(item.level, House.Levels),
+                    "В городе есть вещь неизвестного вида или на недопустимом этаже.");
+            foreach (var fox in town.foxes)
+                Require(fox != null && (fox.home == -1 || Index(fox.home, town.lots.Count)), "Лисичка ссылается на отсутствующий участок.");
+        }
+
+        static bool Index(int i, int count) => i >= 0 && i < count;
+
+        static int Points(float[] values, int stride, int minimum, string layer)
+        {
+            Require(values != null && values.Length % stride == 0 && values.Length / stride >= minimum,
+                $"Неверная длина массива координат «{layer}».");
+            Floats(values, values.Length, layer);
+            return values.Length / stride;
+        }
+
+        static void Floats(float[] values, int length, string layer, bool optional = false)
+        {
+            if (optional && (values == null || values.Length == 0)) return;
+            Require(values?.Length == length, $"Неверная длина массива «{layer}» ({values?.Length ?? 0}, нужна {length}).");
+            foreach (float v in values)
+                if (float.IsNaN(v) || float.IsInfinity(v)) throw new InvalidDataException($"Неверное число в массиве «{layer}».");
+        }
+
+        static void Require(bool valid, string message)
+        {
+            if (!valid) throw new InvalidDataException(message);
+        }
+    }
+}

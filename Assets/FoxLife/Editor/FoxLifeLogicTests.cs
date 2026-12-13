@@ -1,4 +1,5 @@
 ﻿using System;
+using System.IO;
 using FoxLife;
 using UnityEditor;
 using UnityEngine;
@@ -8,7 +9,7 @@ public static class FoxLifeLogicTests
 {
     public static void Run()
     {
-        int failures = 0;
+        int failures = 0, checks = 0;
         Test("names.suffix", () =>
         {
             Require(Names.DefaultForm("Лисичка 12", NameCase.Dative) == "Лисичке 12", "Число после имени сохраняется.");
@@ -47,11 +48,55 @@ public static class FoxLifeLogicTests
             Require(want.DisplayText == "Поговорить с Рыжиком", "Старое желание отображается без загруженного мира.");
         });
 
-        Debug.Log($"FoxLife: изолированные тесты завершены, провалено {failures} из 4.");
+        Test("map.mode", () =>
+        {
+            Require(WorldFile.FindBakeOutput(new[] { "FoxLife.exe" }) == null, "Обычная игра требует карту.");
+            Require(WorldFile.FindBakeOutput(new[] { "FoxLife.exe", "-nomap" }) == null, "Старый ключ не включает генерацию.");
+            Require(WorldFile.FindBakeOutput(new[] { "FoxLife.exe", "-worldbake", "-foxmap" }) == null, "Запеканию нужна папка.");
+            Require(WorldFile.FindBakeOutput(new[] { "FoxLife.exe", "-worldbake", "черновик карты" }) == "черновик карты",
+                "Запекание явно включает генерацию.");
+        });
+
+        var args = Environment.GetCommandLineArgs();
+        int fixturesArg = Array.IndexOf(args, "-foxfixtures");
+        if (fixturesArg >= 0)
+        {
+            Test("map.fixtures-path", () => Require(fixturesArg + 1 < args.Length, "Укажите папку фикстур."));
+            if (fixturesArg + 1 < args.Length)
+            {
+                string maps = Path.Combine(args[fixturesArg + 1], "maps");
+                Test("map.complete", () => WorldFile.Validate(Path.Combine(maps, "complete")));
+                Test("map.empty-layers", () => WorldFile.Validate(Path.Combine(maps, "empty-layers")));
+                Reject("missing-manifest", "world.json", "отсутствует");
+                Reject("missing-binary", "zone.bin", "отсутствует");
+                Reject("truncated-height", "height.bin", "Контрольная сумма");
+                Reject("corrupt-ground", "ground.bin");
+                Reject("wrong-grid-size", "zone.bin", "длиннее");
+                Reject("legacy-format", "world.json", "Несовместимая версия");
+                Reject("bad-dimensions", "world.json", "границы острова");
+                Reject("missing-layer", "world.json", "valleyStreets");
+                Reject("bad-reference", "world.json", "линию трамвая");
+
+                void Reject(string name, string file, string detail = null) => Test("map." + name, () =>
+                {
+                    try { WorldFile.Validate(Path.Combine(maps, name)); }
+                    catch (InvalidDataException e)
+                    {
+                        Require(e.Message.StartsWith(file, StringComparison.Ordinal) &&
+                                (detail == null || e.Message.Contains(detail)), e.Message);
+                        return;
+                    }
+                    throw new InvalidOperationException("Повреждённая карта ошибочно принята.");
+                });
+            }
+        }
+
+        Debug.Log($"FoxLife: изолированные тесты завершены, провалено {failures} из {checks}.");
         if (Application.isBatchMode) EditorApplication.Exit(failures == 0 ? 0 : 1);
 
         void Test(string id, Action check)
         {
+            checks++;
             try
             {
                 check();

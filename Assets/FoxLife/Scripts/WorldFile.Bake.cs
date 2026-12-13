@@ -12,11 +12,13 @@ namespace FoxLife
         /// сборок, пути, рельсы, реки, участки, высоты (1 м), зоны (2 м) и вид поверхности каждого столбика (25 см).
         /// Папку потом копируют в <c>Assets/StreamingAssets/World</c> — дальше игра живёт по карте.
         /// </summary>
-        public static void Bake(string dir, VoxelTerrain t, Landmarks l, Action<string> log)
+        public static WorldJson Bake(string dir, VoxelTerrain t, Landmarks l, Action<string> log)
         {
+            if (!BakeMode) throw new InvalidOperationException("Для запекания карты нужен режим -worldbake.");
             Directory.CreateDirectory(dir);
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            var d = new WorldJson { baked = DateTime.Now.ToString("yyyy-MM-dd HH:mm") };
+            var d = WorldJson.ForBake();
+            d.baked = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
             Landmarks.EnsurePlan();
             var trams = WorldGraph.Trams;
             Landmarks.BakeInto(d, l);
@@ -26,7 +28,7 @@ namespace FoxLife
                 d.waterways.Add(new WayRec { name = w.name, mouth = w.mouth, p = Flat(w.p), surf = w.surf, half0 = w.half0, half1 = w.half1, depth = w.depth, length = w.length, spring = w.spring });
             foreach (var tl in trams)
             {
-                var r = new TramRec { name = tl.name, r = tl.color.r, g = tl.color.g, b = tl.color.b, acc = tl.acc, mode = tl.mode, inValley = tl.inValley, pts = new float[tl.pts.Length * 3], loopA = Flat3(tl.loopA), loopB = Flat3(tl.loopB) };
+                var r = new TramRec { name = tl.name, r = tl.color.r, g = tl.color.g, b = tl.color.b, acc = tl.acc, mode = tl.mode, inValley = tl.inValley, pts = new float[tl.pts.Length * 3], stations = new List<StationRec>(), loopA = Flat3(tl.loopA), loopB = Flat3(tl.loopB) };
                 for (int i = 0; i < tl.pts.Length; i++) { r.pts[i * 3] = tl.pts[i].x; r.pts[i * 3 + 1] = tl.pts[i].y; r.pts[i * 3 + 2] = tl.pts[i].z; }
                 foreach (var s in tl.stations) r.stations.Add(new StationRec { name = s.name, s = s.s, x = s.pos.x, y = s.pos.y, z = s.pos.z, dx = s.dir.x, dz = s.dir.y });
                 d.trams.Add(r);
@@ -248,7 +250,7 @@ namespace FoxLife
             log($"КАРТА МИРА растения: {plants} (убрано с путей, воды и построек {dropped}), {pb.Length / 1024} КБ — {sw.ElapsedMilliseconds} мс");
             d.plants = plants;
 
-            File.WriteAllText(Path.Combine(dir, "world.json"), JsonUtility.ToJson(d));
+            return d;
         }
     }
 }

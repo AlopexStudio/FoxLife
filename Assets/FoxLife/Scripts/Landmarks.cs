@@ -95,8 +95,7 @@ namespace FoxLife
             if (WorldFile.Loaded)
             {
                 // план — из карты мира: места, постройки, дома, тропинки, улицы столицы
-                try { LoadMap(WorldFile.Data); }
-                catch (Exception e) { Debug.LogWarning("Landmarks map: " + e); }
+                LoadMap(WorldFile.Data);
             }
             else
             {
@@ -480,6 +479,7 @@ namespace FoxLife
 
         static void MakePlan()
         {
+            WorldFile.RequireBake();
             ports.Clear(); pendingLanes.Clear(); walkEnds.Clear();
             PlanCapital();
             PlanHarbor();
@@ -544,7 +544,16 @@ namespace FoxLife
             {
                 mat = LayerMat(DepthLayer(sites[i].kind, i));
                 try { sites[i].build(this); }
-                catch (Exception e) { Debug.LogWarning($"Landmarks build {i}: {e}"); }
+                catch (Exception e)
+                {
+                    if (WorldFile.Loaded)
+                    {
+                        if (Game.I == null) throw;
+                        Game.I.RejectMap($"Не удалось воспроизвести место карты №{i}.", e);
+                        yield break;
+                    }
+                    Debug.LogWarning($"Landmarks build {i}: {e}");
+                }
                 mat = baseMat;
                 BuiltCount++;
                 if (watch.ElapsedMilliseconds > 5) { yield return null; watch.Restart(); } // не больше ~5 мс построек за кадр

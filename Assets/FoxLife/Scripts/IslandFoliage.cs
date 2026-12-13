@@ -12,7 +12,7 @@ namespace FoxLife
     public class IslandFoliage : MonoBehaviour
     {
         public const float Tile = 64f;
-        enum Kind { Tree, Pine, Blossom, Elder, Shroom, Bush, Orchard, Birch, Flowers, Rock, Reed, Palm, Willow }
+        internal enum Kind { Tree, Pine, Blossom, Elder, Shroom, Bush, Orchard, Birch, Flowers, Rock, Reed, Palm, Willow }
 
         Material mat;
         readonly Dictionary<Kind, Mesh[]> protos = new Dictionary<Kind, Mesh[]>();
@@ -478,11 +478,12 @@ namespace FoxLife
         public struct Plant { public float x, y, z, yaw, sc; public byte kind, seed; }
 
         /// <summary>
-        /// Генератор растений плитки — только для запекания карты (<c>-worldbake</c>) и запуска без карты:
+        /// Генератор растений плитки — только для запекания карты (<c>-worldbake</c>):
         /// игра с картой берёт готовый список (<see cref="WorldFile.PlantsIn"/>).
         /// </summary>
         public static void GenTile(int tx, int tz, List<Plant> list)
         {
+            WorldFile.RequireBake();
             float x0 = Town.MinX + tx * Tile, z0 = Town.MinZ + tz * Tile;
             void Put(float x, float y, float z, Kind k, float seed, float yaw, float sc) =>
                 list.Add(new Plant { x = x, y = y, z = z, kind = (byte)k, seed = (byte)Mathf.Min(255, (int)(seed * 256f)), yaw = yaw, sc = sc });

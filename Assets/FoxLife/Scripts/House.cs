@@ -485,7 +485,7 @@ namespace FoxLife
 
         public void Build() { var e = BuildAsync(); while (e.MoveNext()) { } }
 
-        public System.Collections.IEnumerator BuildAsync()
+        public System.Collections.IEnumerator BuildAsync(bool defaultLayout = true)
         {
             Props.Lanterns.Clear();
             Props.LampLights.Clear();
@@ -525,7 +525,7 @@ namespace FoxLife
             while (pt.MoveNext()) yield return null;
             long tTrees = sw.ElapsedMilliseconds;
             BuildYard();
-            DefaultLayout();
+            if (defaultLayout) DefaultLayout();
             Debug.Log($"FoxLife: время постройки — земля {tTerrain} мс, деревья {tTrees - tTerrain} мс, дом {sw.ElapsedMilliseconds - tTrees} мс");
         }
 

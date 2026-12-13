@@ -237,7 +237,7 @@ namespace FoxLife
         {
             if (townFile == null)
             {
-                try { if (System.IO.File.Exists(WorldFile.TownPath)) townFile = JsonUtility.FromJson<SaveGame>(System.IO.File.ReadAllText(WorldFile.TownPath)); }
+                try { if (WorldFile.Loaded) townFile = JsonUtility.FromJson<SaveGame>(WorldFile.TownJson); }
                 catch (System.Exception e) { Debug.LogWarning("FoxLife: карта — город не прочитан: " + e.Message); }
                 if (townFile == null) return;
             }

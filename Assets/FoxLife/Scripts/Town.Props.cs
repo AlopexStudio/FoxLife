@@ -16,9 +16,10 @@ namespace FoxLife
     {
         static readonly Vector2 Campfire = new Vector2(-77.5f, -23.5f);
 
-        /// <summary>Генератор украшений долины — только для запекания карты (и запуска без карты).</summary>
+        /// <summary>Генератор украшений долины — только для запекания карты.</summary>
         public static void GenValleyProps(VoxelTerrain t, Action<WorldFile.VPropRec> put)
         {
+            WorldFile.RequireBake();
             float G(float x, float z) => t.GroundAt(x, z);
             Vector3 At(float x, float z) => new Vector3(x, G(x, z), z);
             Vector3 Low(float x, float z, float r)

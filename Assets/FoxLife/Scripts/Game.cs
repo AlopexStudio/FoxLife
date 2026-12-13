@@ -122,6 +122,13 @@ namespace FoxLife
             I = this;
             Application.targetFrameRate = 60;
             Application.runInBackground = true; // игра не встаёт на паузу, когда окно не в фокусе
+            ui = gameObject.AddComponent<GameUI>();
+            try { WorldFile.Load(); }
+            catch (System.Exception e)
+            {
+                RejectMap(e is System.IO.InvalidDataException ? e.Message : "Не удалось прочитать комплект карты.", e);
+                return;
+            }
             _ = Patterns.All;
 
             SetupCameraAndLight();
@@ -130,7 +137,6 @@ namespace FoxLife
             sound = gameObject.AddComponent<SoundSystem>();
             sound.Build();
 
-            ui = gameObject.AddComponent<GameUI>();
             StartCoroutine(BootWorld());
         }
 
@@ -1524,6 +1530,7 @@ namespace FoxLife
 
         void Update()
         {
+            if (MapError != null) return;
             float dt = Mathf.Min(Time.deltaTime, 0.1f);
             if (ears != null && camera3d != null && cam != null)
             {

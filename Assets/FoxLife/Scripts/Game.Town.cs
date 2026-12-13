@@ -15,6 +15,18 @@ namespace FoxLife
         public bool loading = true;
         public string loadingText = "Загрузка…";
         public float loadingProgress;
+        public string MapError { get; private set; }
+
+        internal void RejectMap(string message, System.Exception error = null)
+        {
+            if (MapError != null) return;
+            MapError = message;
+            loading = true;
+            started = false;
+            StopAllCoroutines();
+            if (house != null) ClearWorld();
+            Debug.LogError($"FoxLife: запуск остановлен. {message} {error}");
+        }
 
         /// <summary>Сделать тяжёлую работу, сначала показав экран загрузки.</summary>
         public void RunWithLoading(string text, System.Action work, System.Action after = null)
@@ -38,27 +50,35 @@ namespace FoxLife
 
         IEnumerator BootWorld()
         {
-            Town.ResetLots();
             loading = true;
             loadingProgress = 0.03f;
             loadingText = "Рисуем долину, горы и лес…";
             yield return null; yield return null;
             SaveSystem.UseLatestSave();
-            yield return ResetWorldAsync(true);
+            if (WorldFile.BakeMode)
+            {
+                Town.ResetLots();
+                yield return ResetWorldAsync(true);
+            }
+            else
+            {
+                yield return LoadMappedTown();
+                if (MapError != null) yield break;
+            }
             Log("Добро пожаловать в Лисью Долину!");
             SetupTitleScene();
             loading = false;
         }
 
         /// <summary>Пересоздать мир по частям (между частями крутится экран загрузки).</summary>
-        public IEnumerator ResetWorldAsync(bool defaults)
+        public IEnumerator ResetWorldAsync(bool defaults, bool defaultLayout = true)
         {
             ClearWorld();
             House.PlayerLotId = 0;
             loadingProgress = 0.05f;
             loadingText = "Рисуем долину, горы и лес…";
             house = new GameObject("House").AddComponent<House>();
-            var hb = house.BuildAsync();
+            var hb = house.BuildAsync(defaultLayout);
             while (hb.MoveNext()) yield return null;
             loadingProgress = 0.65f;
             loadingText = defaults ? "Заселяем городок…" : "Раскладываем вещи по местам…";
@@ -87,12 +107,56 @@ namespace FoxLife
 
         public void NewGame()
         {
-            // город по умолчанию — часть карты мира (World/town.foxtown): дома долины со всеми этажами, мебелью и семьями
-            // запечены вместе с островом; без карты (запекание, -nomap) — строим по-старому
-            if (WorldFile.Loaded && !WorldFile.BakeMode && System.IO.File.Exists(WorldFile.TownPath)) { NewGameFromTown(WorldFile.TownPath); return; }
             SaveSystem.BeginSave();
             ui.screen = GameUI.MenuScreen.None;
-            StartCoroutine(NewGameRoutine());
+            StartCoroutine(WorldFile.BakeMode ? NewGameRoutine() : NewMappedGame());
+        }
+
+        IEnumerator NewMappedGame()
+        {
+            loading = true;
+            loadingText = "Открываем Лисью Долину…";
+            loadingProgress = 0.02f;
+            yield return null;
+            yield return LoadMappedTown();
+            if (MapError != null) yield break;
+            loading = false;
+            started = false;
+            Log($"Добро пожаловать в город «{townName}»!");
+            EnterTown();
+        }
+
+        IEnumerator LoadMappedTown()
+        {
+            bool ok = false;
+            // Unity запускает вложенные перечислители сама. Здесь обрабатываем их явно, чтобы исключение
+            // на любой стадии применения карты останавливало игру с тем же экраном ошибки.
+            bool notify = Styleable.notify;
+            var pending = new Stack<IEnumerator>();
+            pending.Push(SaveSystem.LoadAsync(this, success => ok = success, json: WorldFile.TownJson, mappedTown: true));
+            try
+            {
+                while (pending.Count > 0)
+                {
+                    var current = pending.Peek();
+                    bool more;
+                    try { more = current.MoveNext(); }
+                    catch (System.Exception e)
+                    {
+                        RejectMap("Не удалось воспроизвести город из файла town.foxtown.", e);
+                        yield break;
+                    }
+                    if (!more) pending.Pop();
+                    else if (current.Current is IEnumerator nested) pending.Push(nested);
+                    else yield return current.Current;
+                }
+                if (!ok) RejectMap("Не удалось воспроизвести город из файла town.foxtown.");
+            }
+            finally
+            {
+                while (pending.Count > 0) (pending.Pop() as System.IDisposable)?.Dispose();
+                Styleable.notify = notify;
+            }
         }
 
         IEnumerator NewGameRoutine()

@@ -25,7 +25,7 @@ namespace FoxLife
     /// </summary>
     public static partial class WorldFile
     {
-        public const int Version = 2;
+        public const int Version = 3;
         public const int Region = 256;                  // столбиков в куске земли (64 м)
         public const int CX = Island.W * 4, CZ = Island.H * 4; // столбиков 25 см
         public const int RX = (CX + Region - 1) / Region, RZ = (CZ + Region - 1) / Region;
@@ -34,11 +34,11 @@ namespace FoxLife
         // ================= данные =================
 
         [Serializable] public class ObjRec { public string k; public float[] f; public int[] i; }
-        [Serializable] public class SiteRec { public string kind; public float x, z, r, yaw, bx, bz; public bool way; public int home = -1; public List<ObjRec> objs = new List<ObjRec>(); }
+        [Serializable] public class SiteRec { public string kind; public float x, z, r, yaw, bx, bz; public bool way; public int home = -1; public List<ObjRec> objs; }
         [Serializable] public class PathRec { public string name; public float[] p; public float[] y; public float[] w; public float[] t; public int[] stairs; public float half; public bool dirt; }
         [Serializable] public class PlazaRec { public float[] p; public bool cobble; public int culture = -1; }
         [Serializable] public class StationRec { public string name; public float s, x, y, z, dx, dz; }
-        [Serializable] public class TramRec { public string name; public float r, g, b; public float[] pts, acc, loopA, loopB; public int[] mode; public bool[] inValley; public List<StationRec> stations = new List<StationRec>(); }
+        [Serializable] public class TramRec { public string name; public float r, g, b; public float[] pts, acc, loopA, loopB; public int[] mode; public bool[] inValley; public List<StationRec> stations; }
         [Serializable] public class WayRec { public string name, mouth; public float[] p, surf; public float half0, half1, depth, length; public bool spring; }
         [Serializable] public class NodeRec { public int kind; public string name; public float x, z; }
         [Serializable] public class HomeRec { public float x, z, dx, dz, yaw, r; public int kind, site; }
@@ -66,92 +66,114 @@ namespace FoxLife
         [Serializable]
         public class WorldJson
         {
-            public int version = Version;
-            public int x0 = Island.X0, z0 = Island.Z0, w = Island.W, h = Island.H;
+            public int version;
+            public int x0, z0, w, h;
             public string baked;
+            public Checksums sha256;
             public float squareX, squareZ, tunnelYaw;
             public int doorsFixed;
-            public List<string> strings = new List<string>();
-            public List<SiteRec> sites = new List<SiteRec>();
-            public List<HomeRec> homes = new List<HomeRec>();
-            public List<LotRec> lots = new List<LotRec>();
-            public List<NodeRec> nodes = new List<NodeRec>();
-            public List<PathRec> roads = new List<PathRec>();
-            public List<PathRec> lanes = new List<PathRec>();
-            public List<PathRec> streets = new List<PathRec>();
-            public List<PathRec> valleyStreets = new List<PathRec>(); // улицы Лисьей Долины (для проверок и карты)
-            public List<PlazaRec> plazas = new List<PlazaRec>();
-            public List<TramRec> trams = new List<TramRec>();
-            public List<WayRec> waterways = new List<WayRec>();
-            public List<RiverRec> rivers = new List<RiverRec>();
-            public List<BalloonRec> balloons = new List<BalloonRec>();
-            public List<BridgeRec> bridges = new List<BridgeRec>();
-            public List<SpotRec> spots = new List<SpotRec>();
-            public List<TripRec> trips = new List<TripRec>();
+            public List<string> strings;
+            public List<SiteRec> sites;
+            public List<HomeRec> homes;
+            public List<LotRec> lots;
+            public List<NodeRec> nodes;
+            public List<PathRec> roads;
+            public List<PathRec> lanes;
+            public List<PathRec> streets;
+            public List<PathRec> valleyStreets; // улицы Лисьей Долины (для проверок и карты)
+            public List<PlazaRec> plazas;
+            public List<TramRec> trams;
+            public List<WayRec> waterways;
+            public List<RiverRec> rivers;
+            public List<BalloonRec> balloons;
+            public List<BridgeRec> bridges;
+            public List<SpotRec> spots;
+            public List<TripRec> trips;
             // долина: ручей с уровнем воды по метрам, пруд, участки, по которым запечена земля, деревья
             public CreekRec creek;
-            public List<VLotRec> valleyLots = new List<VLotRec>();
-            public List<TreeRec> valleyTrees = new List<TreeRec>();
-            public List<FlowerRec> valleyFlowers = new List<FlowerRec>();
-            public List<DecorRec> valleyDecor = new List<DecorRec>(); // лесные украшения долины: 0 грибы, 1 бревно, 2 валун, 3 куст
-            public List<VPropRec> valleyProps = new List<VPropRec>(); // украшения долины (их след — в build.bin, номера после мест)
+            public List<VLotRec> valleyLots;
+            public List<TreeRec> valleyTrees;
+            public List<FlowerRec> valleyFlowers;
+            public List<DecorRec> valleyDecor; // лесные украшения долины: 0 грибы, 1 бревно, 2 валун, 3 куст
+            public List<VPropRec> valleyProps; // украшения долины (их след — в build.bin, номера после мест)
             public int plants;
-            public List<OverlapRec> overlaps = new List<OverlapRec>(); // постройки, задевшие друг друга вокселами (номера мест)
+            public List<OverlapRec> overlaps; // постройки, задевшие друг друга вокселами (номера мест)
+
+            public static WorldJson ForBake() => new WorldJson
+            {
+                version = Version, x0 = Island.X0, z0 = Island.Z0, w = Island.W, h = Island.H,
+                strings = new List<string>(),
+                sites = new List<SiteRec>(),
+                homes = new List<HomeRec>(),
+                lots = new List<LotRec>(),
+                nodes = new List<NodeRec>(),
+                roads = new List<PathRec>(),
+                lanes = new List<PathRec>(),
+                streets = new List<PathRec>(),
+                valleyStreets = new List<PathRec>(),
+                plazas = new List<PlazaRec>(),
+                trams = new List<TramRec>(),
+                waterways = new List<WayRec>(),
+                rivers = new List<RiverRec>(),
+                balloons = new List<BalloonRec>(),
+                bridges = new List<BridgeRec>(),
+                spots = new List<SpotRec>(),
+                trips = new List<TripRec>(),
+                valleyLots = new List<VLotRec>(),
+                valleyTrees = new List<TreeRec>(),
+                valleyFlowers = new List<FlowerRec>(),
+                valleyDecor = new List<DecorRec>(),
+                valleyProps = new List<VPropRec>(),
+                overlaps = new List<OverlapRec>(),
+            };
         }
 
         // ================= загрузка =================
 
-        /// <summary>Запекание карты: игра работает на генераторах и записывает результат (<c>-worldbake</c>).</summary>
-        public static bool BakeMode;
         public static string Dir => Path.Combine(Application.streamingAssetsPath, "World");
-        /// <summary>Город по умолчанию (Лисья Долина): участки, стены и комнаты всех этажей, мебель, семьи — файл города карты.</summary>
         public static string TownPath => Path.Combine(Dir, "town.foxtown");
 
-        static bool tried;
+        public static bool BakeMode => BakeOutput != null;
+        public static string BakeOutput { get; } = FindBakeOutput(Environment.GetCommandLineArgs());
+
+        internal static void RequireBake()
+        {
+            if (!BakeMode) throw new InvalidOperationException("Генератор статического мира доступен только в режиме -worldbake.");
+        }
+
+        public static string FindBakeOutput(string[] args)
+        {
+            for (int i = 1; i + 1 < args.Length; i++)
+                if (args[i] == "-worldbake" && !string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith("-", StringComparison.Ordinal))
+                    return args[i + 1];
+            return null;
+        }
+
         static WorldJson data;
         static short[] hgrid;
         static byte[] zgrid;
         static byte[][] groundPacked;
         static IslandFoliage.Plant[][] plantTiles;
-        public static float LoadMs;
+        public static string TownJson { get; private set; }
+        public static float LoadMs { get; private set; }
 
-        /// <summary>Карта загружена: земля, пути и постройки — из неё.</summary>
-        public static bool Loaded { get { if (!tried) Load(); return data != null; } }
-        public static WorldJson Data { get { if (!tried) Load(); return data; } }
+        /// <summary>Любое обращение к миру до успешной проверки — ошибка, кроме явного запекания.</summary>
+        public static bool Loaded => BakeMode ? false : Data != null;
+        public static WorldJson Data => data ?? throw new InvalidOperationException("Карта мира не проверена.");
 
-        static void Load()
+        internal static void Load()
         {
-            tried = true;
-            foreach (var a in Environment.GetCommandLineArgs()) if (a == "-worldbake" || a == "-nomap") BakeMode = true;
-            if (BakeMode) return;
+            if (BakeMode || data != null) return;
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            try
-            {
-                string dir = Dir, js = Path.Combine(dir, "world.json");
-                if (!File.Exists(js)) { Debug.Log("FoxLife: карты мира нет — остров из генераторов"); return; }
-                var d = JsonUtility.FromJson<WorldJson>(File.ReadAllText(js));
-                long tJson = sw.ElapsedMilliseconds;
-                if (d == null || d.version != Version || d.w != Island.W || d.h != Island.H) { Debug.LogWarning("FoxLife: карта мира другой версии — остров из генераторов"); return; }
-                var hb = Inflate(File.ReadAllBytes(Path.Combine(dir, "height.bin")));
-                hgrid = new short[HW * HH];
-                Buffer.BlockCopy(hb, 0, hgrid, 0, hgrid.Length * 2);
-                zgrid = Inflate(File.ReadAllBytes(Path.Combine(dir, "zone.bin")));
-                long tGrid = sw.ElapsedMilliseconds;
-                // земля по столбикам — один файл: число кусков, смещения, сжатые куски подряд (распаковка — по первому обращению)
-                groundPacked = new byte[RX * RZ][];
-                var sb = File.ReadAllBytes(Path.Combine(dir, "ground.bin"));
-                int n = BitConverter.ToInt32(sb, 0), head = 4 + (n + 1) * 4;
-                for (int r = 0; r < n && r < groundPacked.Length; r++)
-                {
-                    int a = BitConverter.ToInt32(sb, 4 + r * 4), b = BitConverter.ToInt32(sb, 8 + r * 4);
-                    if (b > a) { groundPacked[r] = new byte[b - a]; Buffer.BlockCopy(sb, head + a, groundPacked[r], 0, b - a); }
-                }
-                plantTiles = ReadPlants(Inflate(File.ReadAllBytes(Path.Combine(dir, "plants.bin"))));
-                data = d;
-                Debug.Log($"FoxLife: карта мира — json {tJson} мс, сетки {tGrid - tJson} мс, земля и растения {sw.ElapsedMilliseconds - tGrid} мс");
-            }
-            catch (Exception e) { Debug.LogWarning("FoxLife: карта мира не загрузилась: " + e); data = null; }
+            var map = ReadMap(Dir);
+            hgrid = map.heights;
+            zgrid = map.zones;
+            groundPacked = map.ground;
+            plantTiles = map.plants;
+            TownJson = map.townJson;
+            data = map.manifest;
             LoadMs = sw.ElapsedMilliseconds;
+            Debug.Log($"FoxLife: карта мира проверена и загружена за {LoadMs:0} мс.");
         }
 
         /// <summary>Высота земли (весь остров с долиной) — по сетке 1 м карты, между узлами плавно.</summary>
@@ -185,9 +207,8 @@ namespace FoxLife
             int r = i / Region + k / Region * RX;
             if (!regions.TryGetValue(r, out var reg))
             {
-                if (groundPacked[r] == null) return false;
                 reg = (null, null, 0);
-                DecodeRegion(r, Inflate(groundPacked[r]), out reg.top, out reg.surf);
+                DecodeRegion(r, InflateExact(groundPacked[r], Region * Region * 3), out reg.top, out reg.surf);
                 if (regions.Count >= RegionCache)
                 {
                     int old = -1, oldUse = int.MaxValue;
@@ -283,28 +304,6 @@ namespace FoxLife
             }
         }
 
-        static IslandFoliage.Plant[][] ReadPlants(byte[] raw)
-        {
-            using (var r = new BinaryReader(new MemoryStream(raw)))
-            {
-                int n = r.ReadInt32();
-                var tiles = new IslandFoliage.Plant[IslandFoliage.TilesX * IslandFoliage.TilesZ][];
-                for (int t = 0; t < n; t++)
-                {
-                    float x0 = Island.X0 + (t % IslandFoliage.TilesX) * 64f, z0 = Island.Z0 + (t / IslandFoliage.TilesX) * 64f;
-                    var a = new IslandFoliage.Plant[r.ReadInt32()];
-                    for (int j = 0; j < a.Length; j++)
-                    {
-                        a[j].x = x0 + r.ReadUInt16() * 0.001f; a[j].z = z0 + r.ReadUInt16() * 0.001f; a[j].y = r.ReadInt16() * 0.01f;
-                        a[j].kind = r.ReadByte(); a[j].seed = r.ReadByte(); a[j].yaw = r.ReadByte() / 256f * 360f; a[j].sc = r.ReadByte() * 0.01f;
-                    }
-                    if (t < tiles.Length) tiles[t] = a;
-                }
-                for (int t = 0; t < tiles.Length; t++) if (tiles[t] == null) tiles[t] = Array.Empty<IslandFoliage.Plant>();
-                return tiles;
-            }
-        }
-
         // ================= файлы =================
 
         public static byte[] Deflate(byte[] raw)
@@ -313,17 +312,6 @@ namespace FoxLife
             {
                 using (var ds = new DeflateStream(ms, System.IO.Compression.CompressionLevel.Optimal, true)) ds.Write(raw, 0, raw.Length);
                 return ms.ToArray();
-            }
-        }
-
-        static byte[] Inflate(byte[] packed)
-        {
-            using (var ms = new MemoryStream(packed))
-            using (var ds = new DeflateStream(ms, CompressionMode.Decompress))
-            using (var o = new MemoryStream())
-            {
-                ds.CopyTo(o);
-                return o.ToArray();
             }
         }
 

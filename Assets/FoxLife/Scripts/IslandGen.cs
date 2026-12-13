@@ -46,6 +46,7 @@ namespace FoxLife
 
         static void EnsureMap()
         {
+            WorldFile.RequireBake();
             if (hmap != null) return;
             lock (mapLock) { if (hmap == null) BuildMap(); }
         }

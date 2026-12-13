@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import subprocess
+import zlib
 from pathlib import Path
 
 
@@ -47,15 +48,67 @@ def write_saves(root, town):
 
 
 def write_maps(root, files):
-    for case in ("complete", "missing-manifest", "truncated-height"):
+    def manifest(members, document):
+        document["sha256"] = {
+            ("town" if name == "town.foxtown" else Path(name).stem):
+                hashlib.sha256(members[name]).hexdigest()
+            for name in WORLD_FILES if name.endswith(".bin") or name == "town.foxtown"
+        }
+        members["world.json"] = as_json(document)
+        return members
+
+    def change_file(name, transform, update_checksum):
+        members = complete.copy()
+        members[name] = transform(members[name])
+        return manifest(members, document.copy()) if update_checksum else members
+
+    def change_manifest(**fields):
+        return manifest(complete.copy(), {**document, **fields})
+
+    def deflate(data):
+        compressor = zlib.compressobj(wbits=-15)
+        return compressor.compress(data) + compressor.flush()
+
+    document = json.loads(files["world.json"].decode("utf-8-sig"))
+    document["version"] = 3
+    complete = manifest(files.copy(), document)
+    no_trees = json.loads(files["town.foxtown"].decode("utf-8-sig"))
+    no_trees.update(trees=[], flowers=[])
+    empty = manifest({**complete, "town.foxtown": as_json(no_trees)},
+                     {**document, "valleyStreets": [], "valleyTrees": [],
+                      "valleyFlowers": [], "valleyDecor": []})
+    cases = {
+        "complete": ("Полный комплект аудита с манифестом формата 3", complete),
+        "missing-manifest": ("Отсутствует world.json", {k: v for k, v in complete.items() if k != "world.json"}),
+        "missing-binary": ("Отсутствует zone.bin", {k: v for k, v in complete.items() if k != "zone.bin"}),
+        "truncated-height": ("Первые 32 байта height.bin",
+                             change_file("height.bin", lambda b: b[:32], update_checksum=False)),
+        "corrupt-ground": ("Кусок земли со сломанным потоком сжатия и корректным SHA-256",
+                           change_file("ground.bin", corrupt_ground, update_checksum=True)),
+        "wrong-grid-size": ("Распакованный zone.bin длиннее на один байт при корректном SHA-256",
+                            change_file("zone.bin", lambda b: deflate(zlib.decompress(b, -15) + b"\0"),
+                                        update_checksum=True)),
+        "legacy-format": ("Совместимый по размерам комплект старой версии", files),
+        "bad-dimensions": ("Неверная ширина острова", change_manifest(w=document["w"] - 1)),
+        "missing-layer": ("Отсутствует обязательный список улиц долины",
+                          manifest(complete.copy(), {k: v for k, v in document.items() if k != "valleyStreets"})),
+        "bad-reference": ("Рельсы ссылаются на несуществующую линию",
+                          change_manifest(trams=[])),
+        "empty-layers": ("Улицы, деревья, цветы и лесные украшения долины намеренно пусты", empty),
+    }
+    for case, (_, members) in cases.items():
         folder = root / case
         folder.mkdir(parents=True)
-        for name, data in files.items():
-            if case == "missing-manifest" and name == "world.json":
-                continue
-            if case == "truncated-height" and name == "height.bin":
-                data = data[:32]
+        for name, data in members.items():
             (folder / name).write_bytes(data)
+    return {f"maps/{case}": desc for case, (desc, _) in cases.items()}
+
+
+def corrupt_ground(data):
+    # Первый байт первого куска. BTYPE=3 зарезервирован в формате Deflate.
+    count = int.from_bytes(data[:4], "little")
+    start = 4 + 4 * (count + 1)
+    return data[:start] + b"\x07" + data[start + 1:]
 
 
 def generate(output):
@@ -64,16 +117,14 @@ def generate(output):
     saves = output / "saves"
     saves.mkdir()
     write_saves(saves, files["town.foxtown"])
-    write_maps(output / "maps", files)
+    map_cases = write_maps(output / "maps", files)
     manifest = {
         "sourceCommit": BASE,
         "cases": {
             "saves/current.json": "Ручной падеж, желание с ID адресата, сохранённый ракурс",
             "saves/legacy-fields.json": "Желание только с именем, ракурс отсутствует",
             "saves/truncated.json": "Оборванный JSON",
-            "maps/complete": "Полный комплект карты аудита",
-            "maps/missing-manifest": "Отсутствует world.json",
-            "maps/truncated-height": "Первые 32 байта height.bin",
+            **map_cases,
         },
         "sha256": {file.relative_to(output).as_posix(): hashlib.sha256(file.read_bytes()).hexdigest()
                    for file in sorted(output.rglob("*")) if file.is_file()},

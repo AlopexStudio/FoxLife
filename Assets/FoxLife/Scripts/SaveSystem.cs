@@ -477,7 +477,7 @@ namespace FoxLife
             return sf;
         }
 
-        public static System.Collections.IEnumerator LoadAsync(Game g, Action<bool> done, string path = null, string json = null, bool restoreCamera = false)
+        public static System.Collections.IEnumerator LoadAsync(Game g, Action<bool> done, string path = null, string json = null, bool restoreCamera = false, bool mappedTown = false)
         {
             SaveGame s = null;
             try { s = JsonUtility.FromJson<SaveGame>(json ?? File.ReadAllText(path ?? PathToSave)); }
@@ -505,9 +505,9 @@ namespace FoxLife
                 Landmarks.UpdateValleyPaths(lived);
             }
             g.townName = string.IsNullOrEmpty(s.townName) ? "Лисья Долина" : s.townName;
-            yield return g.ResetWorldAsync(false);
+            yield return g.ResetWorldAsync(false, defaultLayout: !mappedTown);
             bool ok = true;
-            var it = Apply(g, s);
+            var it = Apply(g, s, mappedTown);
             while (true)
             {
                 bool more;
@@ -521,7 +521,7 @@ namespace FoxLife
             done(ok);
         }
 
-        static System.Collections.IEnumerator Apply(Game g, SaveGame s)
+        static System.Collections.IEnumerator Apply(Game g, SaveGame s, bool mappedTown)
         {
             g.loadingText = "Раскладываем вещи по местам…";
             g.removedProps.Clear();
@@ -607,7 +607,12 @@ namespace FoxLife
                 if (def == null) continue;
                 var a = new Vector2Int(sf.x, sf.z);
                 if (oldWorld && !g.house.PlayerLot.rect.Contains(a)) continue;
-                if (!g.CanPlace(def, a, sf.rot, null, sf.level)) { Debug.LogWarning($"FoxLife: при загрузке не встал {sf.id} в {a} эт.{sf.level}"); continue; }
+                if (!g.CanPlace(def, a, sf.rot, null, sf.level))
+                {
+                    if (mappedTown) throw new InvalidDataException($"Предмет карты {sf.id} нельзя поставить в {a}, этаж {sf.level}.");
+                    Debug.LogWarning($"FoxLife: при загрузке не встал {sf.id} в {a} эт.{sf.level}");
+                    continue;
+                }
                 var f = g.SpawnFurniture(def, a, sf.rot, false, sf.level);
                 if (Mathf.Abs(sf.yaw) > 0.01f) { f.fineYaw = sf.yaw; f.Place(f.anchor, f.rot); }
                 ApplyAllStyles(f, sf.styles);

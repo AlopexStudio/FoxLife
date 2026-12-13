@@ -18,6 +18,13 @@ namespace FoxLife
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Init()
         {
+            if (WorldFile.BakeMode)
+            {
+                var bake = new GameObject("AutoShots").AddComponent<AutoShots>();
+                bake.dir = WorldFile.BakeOutput;
+                bake.worldBake = true;
+                return;
+            }
             var args = System.Environment.GetCommandLineArgs();
             for (int i = 0; i < args.Length - 1; i++)
                 if (args[i] == "-foxshots")
@@ -56,13 +63,6 @@ namespace FoxLife
                     var a = new GameObject("AutoShots").AddComponent<AutoShots>();
                     a.dir = args[i + 1];
                     a.mapOnly = true;
-                }
-                else if (args[i] == "-worldbake")
-                {
-                    // черновик карты мира из генераторов: world.json, высоты, зоны, вид земли (несколько минут)
-                    var a = new GameObject("AutoShots").AddComponent<AutoShots>();
-                    a.dir = args[i + 1];
-                    a.worldBake = true;
                 }
                 else if (args[i] == "-foxworld")
                 {
@@ -108,8 +108,9 @@ namespace FoxLife
                 }
                 else log.WriteLine($"[{t}] {c}");
             };
+            if (StopOnMapError()) return;
             log.WriteLine(WorldFile.Loaded ? $"КАРТА МИРА загружена за {WorldFile.LoadMs:0} мс (запечена {WorldFile.Data.baked}, мест {WorldFile.Data.sites.Count})"
-                : "КАРТА МИРА не загружена — остров из генераторов");
+                : "КАРТА МИРА режим разработки -worldbake");
             if (wardrobeOnly) { StartCoroutine(WardrobeShots()); return; }
             if (catalogOnly) { StartCoroutine(CatalogShots()); return; }
             if (islandOnly) { StartCoroutine(IslandOnly()); return; }
@@ -122,6 +123,18 @@ namespace FoxLife
             StartReport();
             StartCoroutine(Run());
             StartCoroutine(Fps());
+        }
+
+        void Update() => StopOnMapError();
+
+        bool StopOnMapError()
+        {
+            if (Game.I == null || Game.I.MapError == null || log == null) return false;
+            log.WriteLine("КАРТА МИРА запуск остановлен. " + Game.I.MapError);
+            StopAllCoroutines();
+            enabled = false;
+            Application.Quit(1);
+            return true;
         }
 
         IEnumerator Fps()
