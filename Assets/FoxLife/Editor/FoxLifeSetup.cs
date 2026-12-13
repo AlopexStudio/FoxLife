@@ -186,9 +186,9 @@ public static class FoxLifeSetup
 
     public static void UpgradeWorldGeometry()
     {
-        string generation = FoxLife.WorldFile.UpgradeHouseGeometry(FoxLife.WorldFile.Dir);
+        string generation = FoxLife.WorldFile.UpgradeStaticGeometry(FoxLife.WorldFile.Dir);
         AssetDatabase.Refresh();
-        Debug.Log($"FoxLife: геометрия домов опубликована в поколении {generation}.");
+        Debug.Log($"FoxLife: геометрия статических построек опубликована в поколении {generation}.");
     }
 
     [MenuItem("FoxLife/Build Windows")]

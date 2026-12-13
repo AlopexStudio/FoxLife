@@ -74,8 +74,8 @@ def write_maps(root, files, legacy):
         return compressor.compress(data) + compressor.flush()
 
     document = json.loads(files["world.json"].decode("utf-8-sig"))
-    if document["version"] != 5:
-        raise ValueError("Для фикстур требуется опубликованная карта формата 5.")
+    if document["version"] != 6:
+        raise ValueError("Для фикстур требуется опубликованная карта формата 6.")
     complete = manifest(files.copy(), document)
     no_trees = json.loads(files["town.foxtown"].decode("utf-8-sig"))
     no_trees.update(trees=[], flowers=[])
@@ -83,7 +83,7 @@ def write_maps(root, files, legacy):
                      {**document, "valleyStreets": [], "valleyTrees": [],
                       "valleyFlowers": [], "valleyDecor": []})
     cases = {
-        "complete": ("Полный комплект с запечёнными домами и манифестом формата 5", complete),
+        "complete": ("Полный комплект с запечёнными постройками и манифестом формата 6", complete),
         "missing-manifest": ("Отсутствует world.json", {k: v for k, v in complete.items() if k != "world.json"}),
         "missing-binary": ("Отсутствует zone.bin", {k: v for k, v in complete.items() if k != "zone.bin"}),
         "truncated-height": ("Первые 32 байта height.bin",
@@ -105,7 +105,7 @@ def write_maps(root, files, legacy):
                                change_file("town_items.json", wrong_item_size, update_checksum=True)),
         "truncated-town-items": ("Нарушена контрольная сумма производного слоя",
                                   change_file("town_items.json", lambda b: b[:32], update_checksum=False)),
-        "missing-geometry": ("Отсутствует слой запечённых домов",
+        "missing-geometry": ("Отсутствует слой запечённых построек",
                              {k: v for k, v in complete.items() if k != GEOMETRY_FILE}),
         "truncated-geometry": ("Нарушена контрольная сумма слоя геометрии",
                                change_file(GEOMETRY_FILE, lambda b: b[:-1], update_checksum=False)),
@@ -115,7 +115,7 @@ def write_maps(root, files, legacy):
                                     change_file(GEOMETRY_FILE, lambda b: b[:64] + b"\x07" + b[65:], update_checksum=True)),
         "bad-geometry-reference": ("Повторная ссылка на модель при корректном манифесте",
                                    change_manifest(sites=wrong_geometry_reference(document))),
-        "house-recipe": ("Рецепт обычного дома в карте формата 5",
+        "house-recipe": ("Рецепт обычного дома в карте формата 6",
                          change_manifest(sites=wrong_geometry_reference(document, recipe=True))),
         "bad-manifest-hash": ("Манифест изменён после публикации", complete),
         "missing-pointer": ("Отсутствует указатель", complete),

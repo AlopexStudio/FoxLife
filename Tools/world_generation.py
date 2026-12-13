@@ -34,9 +34,9 @@ def resolve_world(root):
             raise ValueError(f"{manifest}: SHA-256 не совпадает с указателем")
         document = json.loads(data)
         version = document.get("version")
-        if version not in (4, 5):
+        if version not in (4, 5, 6):
             raise ValueError(f"{manifest}: несовместимая версия карты")
-        layers = {**LAYER_FILES, "geometry": GEOMETRY_FILE} if version == 5 else LAYER_FILES
+        layers = {**LAYER_FILES, "geometry": GEOMETRY_FILE} if version >= 5 else LAYER_FILES
         for key, name in layers.items():
             path = directory / name
             digest = hashlib.sha256()

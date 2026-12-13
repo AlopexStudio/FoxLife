@@ -1,4 +1,4 @@
-"""Просмотр воксельных моделей домов из опубликованной карты FoxLife."""
+"""Просмотр запечённых воксельных моделей из опубликованной карты FoxLife."""
 
 import argparse
 import json
@@ -16,25 +16,38 @@ PART = struct.Struct("<3H2B8fiHHi")
 
 def models(directory):
     manifest = json.loads((directory / "world.json").read_bytes())
-    if manifest["version"] != 5:
-        raise ValueError("Для просмотра нужна карта формата 5.")
+    if manifest["version"] not in (5, 6):
+        raise ValueError("Для просмотра нужна карта формата 5 или 6.")
     names = []
     for site, record in enumerate(manifest["sites"]):
-        for obj in record["objs"]:
+        for i, obj in enumerate(record["objs"]):
             if obj["k"] == "House":
                 raise ValueError(f"Место {site} содержит рецепт дома.")
             if obj["k"] == "BakedHouse":
                 first, count = obj["i"]
-                if first != len(names) or count not in (1, 2):
-                    raise ValueError(f"Неверная ссылка в месте {site}.")
-                names.extend((site, part) for part in range(count))
+                if count not in (1, 2):
+                    raise ValueError(f"Неверное число частей дома в месте {site}.")
+                parts = ["дом"] * count
+            elif obj["k"] == "BakedModel":
+                first, *indices = obj["i"]
+                strings = manifest["strings"]
+                if manifest["version"] != 6 or not indices or any(
+                    index < 0 or index >= len(strings) or not strings[index] for index in indices
+                ):
+                    raise ValueError(f"Неверные имена частей в месте {site}.")
+                parts = [strings[index] for index in indices]
+            else:
+                continue
+            if first != len(names):
+                raise ValueError(f"Неверная ссылка в месте {site}.")
+            names.extend((site, i, part, name) for part, name in enumerate(parts))
 
     data = (directory / GEOMETRY_FILE).read_bytes()
     magic, version, reserved, count = HEADER.unpack_from(data)
     if (magic, version, reserved, count) != (b"FVOX", 1, 0, len(names)):
         raise ValueError("Неверный заголовок слоя геометрии.")
     offset = HEADER.size
-    for site, part in names:
+    for site, obj, part, name in names:
         nx, ny, nz, material, flags, size, mx, my, mz, px, py, pz, yaw, filled, palette, reserved, packed = (
             PART.unpack_from(data, offset)
         )
@@ -67,7 +80,7 @@ def models(directory):
                 decoded.extend(rgba[index * 4:index * 4 + 4])
             colors = decoded
         yield {
-            "site": site, "part": part, "shape": (nx, ny, nz), "voxel_m": size,
+            "site": site, "object": obj, "part": part, "name": name, "shape": (nx, ny, nz), "voxel_m": size,
             "local_min": (mx, my, mz), "position": (px, py, pz), "yaw": yaw,
             "shadows": bool(flags & 1), "depth_bias": (flags >> 1) / 4,
             "palette": palette, "packed": packed, "filled": filled,
@@ -101,7 +114,7 @@ def projections(output, model, mask, colors, scale):
             image.putpixel(pixel, (r, g, b))
             light.putpixel(pixel, 255 - a)
     output.mkdir(parents=True, exist_ok=True)
-    prefix = f"{model['site']:04d}-{model['part']}"
+    prefix = f"{model['site']:04d}-{model['object']:02d}-{model['part']}"
     for name, image, light in zip(("front", "right", "top"), (front, side, top), glow):
         for suffix, view in (("", image), ("-glow", light)):
             view.resize((view.width * scale, view.height * scale), Image.Resampling.NEAREST).save(
@@ -131,9 +144,9 @@ def main():
             if args.site == model["site"]:
                 projections(args.output, model, mask, colors, args.scale)
         if args.site is not None and args.site not in sites:
-            parser.error(f"Место {args.site} не содержит запечённых домов.")
+            parser.error(f"Место {args.site} не содержит запечённых моделей.")
         size = (directory / GEOMETRY_FILE).stat().st_size
-        print(f"Домов (мест): {len(sites)}. Моделей: {parts}, с палитрой: {indexed}. "
+        print(f"Мест с готовой геометрией: {len(sites)}. Моделей: {parts}, с палитрой: {indexed}. "
               f"Занятых клеток: {filled}, светящихся: {glowing}. Слой: {size} Б. "
               f"Плотные массивы Vox: {raw_dense} Б без заголовков.")
     except (OSError, ValueError, struct.error, zlib.error) as error:

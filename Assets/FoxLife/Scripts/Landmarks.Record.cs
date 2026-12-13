@@ -7,7 +7,7 @@ namespace FoxLife
     /// <summary>
     /// Постройки как данные карты. Каждая сборка (<c>House</c>, <c>Windmill</c>, <c>Bridge</c>…) начинается с <see cref="Rec"/>:
     /// при запекании карты (<c>-worldbake</c>) вызов не строит, а записывает вид и параметры в <see cref="WorldFile.ObjRec"/>;
-    /// в игре <see cref="Play"/> восстанавливает дома из готовых вокселей, остальные постройки — по рецептам.
+    /// в игре <see cref="Play"/> восстанавливает запечённые постройки из готовых вокселей.
     /// Новая сборка: первая строка — <c>if (Rec("Имя", параметры…)) return;</c> и ветка в <see cref="Play"/>.
     /// Параметры: float, int, bool, перечисления, Vector2/3, Color, Vector3[], линия трамвая и станция (номерами).
     /// </summary>
@@ -77,11 +77,21 @@ namespace FoxLife
         /// <summary>Собрать постройку по записи карты.</summary>
         public void Play(WorldFile.ObjRec o, IList<string> strings)
         {
+            if (o.k == WorldFile.BakedHouse || o.k == WorldFile.BakedModel)
+            {
+                PlayBaked(o, strings);
+                return;
+            }
+            if (WorldFile.IsStaticRecipe(o.k)) WorldFile.RequireBake(); // след построек при запекании карты
+            PlayRecipe(o, strings);
+        }
+
+        void PlayRecipe(WorldFile.ObjRec o, IList<string> strings)
+        {
             var r = new Reader(o);
             switch (o.k)
             {
                 case "House": House(r.V2(), r.F(), r.I(), (HouseKind)r.I(), r.I()); break; // только -worldbake, для следа
-                case WorldFile.BakedHouse: PlayBakedHouse(r.I(), r.I()); break;
                 case "ClockTower": ClockTower(r.V2(), r.F()); break;
                 case "DomeHall": DomeHall(r.V2(), r.F()); break;
                 case "Fountain": Fountain(r.V2()); break;
@@ -136,26 +146,38 @@ namespace FoxLife
             }
         }
 
-        internal static void CaptureHouse(WorldFile.ObjRec recipe, Func<float, float, float> height,
-            Action<Vox, Vector3, float> part)
+        Func<float, float, float> captureHeight;
+        Action<Vox, string, Vector3, float, bool> captureMesh;
+
+        float ModelHeight(Vector2 p) => captureHeight == null ? G(p) : captureHeight(p.x, p.y);
+
+        internal void CaptureStaticModel(WorldFile.ObjRec recipe, Func<float, float, float> height,
+            Action<Vox, string, Vector3, float, bool> mesh)
         {
-            var r = new Reader(recipe);
-            ModelHouse(r.V2(), r.F(), r.I(), (HouseKind)r.I(), r.I(), height, part);
+            if (!WorldFile.IsStaticRecipe(recipe.k) || captureMesh != null || recTo != null)
+                throw new InvalidOperationException($"Нельзя снять геометрию рецепта «{recipe.k}».");
+            captureHeight = height;
+            captureMesh = mesh;
+            try { PlayRecipe(recipe, null); }
+            finally { captureMesh = null; captureHeight = null; }
         }
 
         int restoredParts, peakPartArrayBytes;
         long decodeTicks, meshTicks, decodeArrayBytes;
 
-        void PlayBakedHouse(int first, int count)
+        void PlayBaked(WorldFile.ObjRec obj, IList<string> strings)
         {
-            for (int i = first; i < first + count; i++)
+            int first = obj.i[0], count = WorldFile.PartCount(obj);
+            for (int partIndex = 0; partIndex < count; partIndex++)
             {
+                int i = first + partIndex;
+                string name = obj.k == WorldFile.BakedHouse ? "дом" : strings[obj.i[partIndex + 1]];
                 long begin = System.Diagnostics.Stopwatch.GetTimestamp();
-                var part = WorldFile.ReadHousePart(i);
+                var part = WorldFile.ReadVoxelPart(i);
                 long decoded = System.Diagnostics.Stopwatch.GetTimestamp();
                 decodeArrayBytes += part.arrayBytes;
                 peakPartArrayBytes = Math.Max(peakPartArrayBytes, part.arrayBytes);
-                if (part.vox.Mesh(LayerMat(part.depth * 0.25f), root, "дом", part.pos, part.yaw, part.shadows) == null)
+                if (part.vox.Mesh(LayerMat(part.depth * 0.25f), root, name, part.pos, part.yaw, part.shadows) == null)
                     throw new InvalidOperationException($"Запечённая модель №{i} не дала меш.");
                 decodeTicks += decoded - begin;
                 meshTicks += System.Diagnostics.Stopwatch.GetTimestamp() - decoded;

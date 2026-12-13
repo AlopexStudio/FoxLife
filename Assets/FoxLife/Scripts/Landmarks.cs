@@ -572,7 +572,12 @@ namespace FoxLife
             }
         }
 
-        GameObject Mesh(Vox v, string name, Vector3 pos, float yaw, bool shadows = true) => v.Mesh(mat, root, name, pos, yaw, shadows);
+        GameObject Mesh(Vox v, string name, Vector3 pos, float yaw, bool shadows = true)
+        {
+            if (captureMesh == null) return v.Mesh(mat, root, name, pos, yaw, shadows);
+            captureMesh(v, name, pos, yaw, shadows);
+            return null;
+        }
 
         void OnDestroy()
         {

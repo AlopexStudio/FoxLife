@@ -88,7 +88,7 @@ public static class FoxLifeLogicTests
                 Reject("corrupt-geometry", WorldFile.GeometryFile, "материал");
                 Reject("corrupt-geometry-stream", WorldFile.GeometryFile, "поток сжатых данных");
                 Reject("bad-geometry-reference", WorldFile.GeometryFile, "Неверная ссылка");
-                Reject("house-recipe", "world.json", "неподходящем формате");
+                Reject("house-recipe", "world.json", "Рецепт статической постройки");
                 FoxLifePublicationTests.Register(args[fixturesArg + 1], Test);
 
                 void Reject(string name, string file, string detail = null) => Test("map." + name, () =>

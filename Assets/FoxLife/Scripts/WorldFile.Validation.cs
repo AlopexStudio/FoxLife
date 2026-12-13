@@ -49,7 +49,7 @@ namespace FoxLife
                 return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
         }
 
-        static Map ReadMap(string dir, string manifestHash, int version = Version)
+        static Map ReadMap(string dir, string manifestHash, bool upgrade = false)
         {
             string file = "world.json";
             try
@@ -57,14 +57,16 @@ namespace FoxLife
                 var d = new WorldJson();
                 string manifest = DecodeText(Read("world.json", manifestHash));
                 JsonUtility.FromJsonOverwrite(manifest, d);
-                ValidateManifest(d, version);
+                if (upgrade) Require(d.version == 4 || d.version == HouseGeometryVersion,
+                    $"Для миграции нужна карта формата 4 или {HouseGeometryVersion}.");
+                ValidateManifest(d, upgrade ? d.version : Version);
                 var layers = new List<string>();
                 foreach (var field in typeof(WorldJson).GetFields())
                     if (typeof(IList).IsAssignableFrom(field.FieldType)) layers.Add(field.Name);
                 RequireJsonLayers(manifest, layers);
                 var h = d.sha256;
                 var m = new Map { manifest = d, heights = new short[HW * HH] };
-                if (version == Version)
+                if (d.version >= HouseGeometryVersion)
                 {
                     var watch = System.Diagnostics.Stopwatch.StartNew();
                     m.geometry = ReadGeometry(Read(GeometryFile, h.geometry), d);
@@ -400,10 +402,24 @@ namespace FoxLife
 
         static void ValidateObject(WorldJson d, ObjRec obj, int site)
         {
-            Require(obj != null && obj.k != null && objectShapes.ContainsKey(obj.k),
+            Require(obj != null && obj.k != null && (obj.k == BakedModel || objectShapes.ContainsKey(obj.k)),
                 $"Неизвестный вид постройки в месте №{site}.");
-            Require((obj.k != "House" || d.version == 4) && (obj.k != BakedHouse || d.version == Version),
-                $"В месте №{site} обычный дом записан в неподходящем формате.");
+            if (obj.k == BakedModel)
+            {
+                Require(d.version == Version && obj.i != null && obj.i.Length >= 2,
+                    $"Неверная запись запечённой постройки в месте №{site}.");
+                Floats(obj.f, 0, obj.k);
+                for (int i = 1; i < obj.i.Length; i++)
+                    Require(Index(obj.i[i], d.strings.Count) && !string.IsNullOrEmpty(d.strings[obj.i[i]]),
+                        $"Неверное имя части запечённой постройки в месте №{site}.");
+                return;
+            }
+            if (obj.k == BakedHouse)
+                Require(d.version >= HouseGeometryVersion && obj.i?.Length == 2 && obj.i[1] >= 1 && obj.i[1] <= 2,
+                    $"Неверная запись запечённого дома в месте №{site}.");
+            if (IsStaticRecipe(obj.k))
+                Require(d.version < Version && (obj.k != "House" || d.version == 4),
+                    $"Рецепт статической постройки «{obj.k}» в месте №{site} недопустим для этой версии карты.");
             var shape = objectShapes[obj.k];
             Require(obj.i?.Length == shape.ints, $"Неверные параметры постройки «{obj.k}», место №{site}.");
             int floats = shape.floats;

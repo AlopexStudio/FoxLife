@@ -12,11 +12,25 @@ namespace FoxLife
         const uint GeometryMagic = 0x584F5646; // FVOX
         const ushort GeometryVersion = 1;
         const byte VoxelColor = 1;
+        const int PartHeaderSize = 52;
+        const int HouseGeometryVersion = 5;
         internal const string BakedHouse = "BakedHouse";
+        internal const string BakedModel = "BakedModel";
+
+        internal static bool IsStaticRecipe(string kind) => kind switch
+        {
+            "House" or "ClockTower" or "DomeHall" or "Fountain" or "Pier" or "Boardwalk" or "Barn" or
+            "HayBales" or "GiantBlossom" or "Gazebo" or "Observatory" or "Ruins" or "TreeHouse" or
+            "RopeBridge" or "MushroomHouse" or "Burrow" or "CaveArch" => true,
+            _ => false
+        };
+
+        // У старых домов в i[1] число частей, у остальных моделей после индекса идут имена частей.
+        internal static int PartCount(ObjRec obj) => obj.k == BakedHouse ? obj.i[1] : obj.i.Length - 1;
 
         static Geometry geometry;
 
-        internal static (Vox vox, Vector3 pos, float yaw, int depth, bool shadows, int arrayBytes) ReadHousePart(int index)
+        internal static (Vox vox, Vector3 pos, float yaw, int depth, bool shadows, int arrayBytes) ReadVoxelPart(int index)
         {
             Part part = geometry.parts[index];
             return (part.Decode(geometry.bytes, true), part.pos, part.yaw, part.flags >> 1,
@@ -73,16 +87,18 @@ namespace FoxLife
             Require(reader.ReadUInt32() == GeometryMagic && reader.ReadUInt16() == GeometryVersion &&
                 reader.ReadUInt16() == 0, "Неизвестный формат запечённых вокселей.");
             int count = reader.ReadInt32();
+            Require(count >= 0 && count <= (bytes.Length - 12) / PartHeaderSize, "Неверное число моделей в слое.");
             int expected = 0;
             foreach (var site in manifest.sites)
                 foreach (var obj in site.objs)
-                    if (obj.k == BakedHouse)
+                    if (obj.k == BakedHouse || obj.k == BakedModel)
                     {
-                        Require(obj.i[0] == expected && obj.i[1] >= 1 && obj.i[1] <= 2,
-                            "Неверная ссылка дома на запечённые модели.");
-                        expected += obj.i[1];
+                        int objectParts = PartCount(obj);
+                        Require(obj.i[0] == expected && objectParts <= count - expected,
+                            "Неверная ссылка на запечённые модели.");
+                        expected += objectParts;
                     }
-            Require(count == expected && count <= (bytes.Length - 12) / 52,
+            Require(count == expected,
                 "Число моделей не совпадает с манифестом.");
             var parts = new Part[count];
             for (int i = 0; i < count; i++)
@@ -128,34 +144,42 @@ namespace FoxLife
         static void WriteVector(BinaryWriter w, Vector3 v) { w.Write(v.x); w.Write(v.y); w.Write(v.z); }
 
 #if UNITY_EDITOR
-        /// <summary>Однократный переход с формата 4 с сохранением всех остальных слоёв исходной карты.</summary>
-        public static string UpgradeHouseGeometry(string root)
+        /// <summary>Перевод карты формата 4 или 5 с сохранением прежних слоёв.</summary>
+        public static string UpgradeStaticGeometry(string root)
         {
             string previous = ActiveGeneration(root);
             string source = Path.Combine(root, Generations, previous);
-            var old = ReadMap(source, previous, 4);
-            return Publish(root, writer =>
+            var old = ReadMap(source, previous, upgrade: true);
+            var capture = new GameObject("Запекание статических построек") { hideFlags = HideFlags.HideAndDontSave };
+            try
             {
-                foreach (string file in new[] { "height.bin", "zone.bin", "ground.bin", "plants.bin",
-                    "build.bin", "town.foxtown", "town_items.json" })
-                    writer.Write(file, output =>
-                    {
-                        using var input = File.OpenRead(Path.Combine(source, file));
-                        input.CopyTo(output);
-                    });
-                BakeHouseGeometry(writer, old.manifest, old.heights, message => Debug.Log(message));
-                old.manifest.version = Version;
-                old.manifest.sha256.geometry = Sha256(File.ReadAllBytes(Path.Combine(writer.DirectoryPath, GeometryFile)));
-                writer.Write("world.json", JsonUtility.ToJson(old.manifest));
-            });
+                var landmarks = capture.AddComponent<Landmarks>();
+                return Publish(root, writer =>
+                {
+                    foreach (string file in new[] { "height.bin", "zone.bin", "ground.bin", "plants.bin",
+                        "build.bin", "town.foxtown", "town_items.json" })
+                        writer.Write(file, output =>
+                        {
+                            using var input = File.OpenRead(Path.Combine(source, file));
+                            input.CopyTo(output);
+                        });
+                    BakeStaticGeometry(writer, old.manifest, old.heights, landmarks, Debug.Log, old.geometry);
+                    old.manifest.version = Version;
+                    old.manifest.sha256.geometry = Sha256(File.ReadAllBytes(Path.Combine(writer.DirectoryPath, GeometryFile)));
+                    writer.Write("world.json", JsonUtility.ToJson(old.manifest));
+                });
+            }
+            finally { UnityEngine.Object.DestroyImmediate(capture); }
         }
 #endif
 
-        static void BakeHouseGeometry(GenerationWriter writer, WorldJson manifest, short[] heights, Action<string> log)
+        static void BakeStaticGeometry(GenerationWriter writer, WorldJson manifest, short[] heights,
+            Landmarks landmarks, Action<string> log, Geometry previous = null)
         {
-            var watch = Stopwatch.StartNew();
-            long recipeTicks = 0, verifyTicks = 0, cells = 0, filled = 0, glowing = 0, directBytes = 0;
-            int houses = 0, parts = 0;
+            int captured = 0, newParts = 0, copied = 0, parts = 0;
+            long cells = 0, filled = 0, verifyTicks = 0;
+            var stringIndices = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < manifest.strings.Count; i++) stringIndices.TryAdd(manifest.strings[i], i);
             writer.Write(GeometryFile, stream =>
             {
                 using var output = new BinaryWriter(stream, System.Text.Encoding.UTF8, true);
@@ -166,47 +190,69 @@ namespace FoxLife
                 Func<float, float, float> height = (x, z) => IslandHeightAt(heights, x, z);
                 for (int site = 0; site < manifest.sites.Count; site++)
                     foreach (var obj in manifest.sites[site].objs)
-                        if (obj.k == "House") Capture(site, obj);
+                    {
+                        if (obj.k == BakedHouse)
+                        {
+                            int first = obj.i[0];
+                            obj.i[0] = parts;
+                            for (int i = first; i < first + obj.i[1]; i++)
+                            {
+                                // Сохраняем заголовок и сжатые байты без повторного запекания.
+                                Part part = previous.parts[i];
+                                output.Write(previous.bytes, part.offset - PartHeaderSize, PartHeaderSize + part.packedSize);
+                                parts++;
+                                copied++;
+                            }
+                        }
+                        else if (IsStaticRecipe(obj.k)) Capture(site, obj);
+                    }
                 output.Flush();
                 stream.Position = 8;
                 output.Write(parts);
 
                 void Capture(int site, ObjRec obj)
                 {
-                    var models = new List<(Vox vox, Vector3 pos, float yaw)>(2);
-                    long start = watch.ElapsedTicks;
-                    Landmarks.CaptureHouse(obj, height, (vox, pos, yaw) => models.Add((vox, pos, yaw)));
-                    recipeTicks += watch.ElapsedTicks - start;
-                    Require(models.Count >= 1 && models.Count <= 2, "Рецепт дома должен дать одну или две модели.");
-                    obj.k = BakedHouse;
-                    obj.f = Array.Empty<float>();
-                    obj.i = new[] { parts, models.Count };
+                    int first = parts;
                     int depth = Landmarks.DepthSlot(manifest.sites[site].kind, site);
-                    foreach (var model in models)
+                    bool house = obj.k == "House";
+                    var names = new List<int>(3) { first };
+                    landmarks.CaptureStaticModel(obj, height, (vox, name, pos, yaw, shadows) =>
                     {
-                        var stats = WritePart(output, model.vox, model.pos, model.yaw, depth, true, out long checkedTicks);
+                        var stats = WritePart(output, vox, pos, yaw, depth, shadows, out long checkedTicks);
                         cells += stats.cells;
                         filled += stats.filled;
-                        glowing += stats.glowing;
-                        directBytes += stats.directBytes;
                         verifyTicks += checkedTicks;
                         parts++;
-                    }
-                    houses++;
+                        if (house) return;
+                        if (!stringIndices.TryGetValue(name, out int index))
+                        {
+                            index = manifest.strings.Count;
+                            manifest.strings.Add(name);
+                            stringIndices.Add(name, index);
+                        }
+                        names.Add(index);
+                    });
+                    int count = parts - first;
+                    Require(house ? count >= 1 && count <= 2 : count == (obj.k == "Barn" ? 2 : 1),
+                        $"Рецепт «{obj.k}», место №{site}, дал неожиданное число моделей: {count}.");
+                    obj.k = house ? BakedHouse : BakedModel;
+                    obj.f = Array.Empty<float>();
+                    obj.i = house ? new[] { first, count } : names.ToArray();
+                    captured++;
+                    newParts += count;
                 }
             });
-            double ms = 1000.0 / Stopwatch.Frequency;
             long bytes = new FileInfo(Path.Combine(writer.DirectoryPath, GeometryFile)).Length;
-            log($"ВОКСЕЛИ запечено: домов {houses}, частей {parts}, клеток {cells}, занято {filled}, свечение {glowing}, " +
-                $"слой {bytes} Б, только прямые RGBA {directBytes + 12} Б, рецепты {recipeTicks * ms:0.0} мс, " +
-                $"точная сверка {verifyTicks * ms:0.0} мс, всего {watch.ElapsedMilliseconds} мс.");
+            log($"ВОКСЕЛИ запечено: записей {captured}, новых частей {newParts}, прежних частей {copied}, " +
+                $"в новых частях клеток {cells}, занято {filled}, точная сверка {verifyTicks * 1000.0 / Stopwatch.Frequency:0.0} мс. " +
+                $"Всего частей {parts}, слой {bytes} Б.");
         }
 
-        static (int cells, int filled, int glowing, int directBytes) WritePart(BinaryWriter output, Vox vox,
+        static (int cells, int filled) WritePart(BinaryWriter output, Vox vox,
             Vector3 pos, float yaw, int depth, bool shadows, out long checkedTicks)
         {
             var (nx, ny, nz) = vox.BakedSize;
-            int cells = nx * ny * nz, filled = 0, glowing = 0;
+            int cells = nx * ny * nz, filled = 0;
             var mask = new byte[(cells + 7) / 8];
             var colors = new List<uint>();
             var indices = new Dictionary<uint, int>();
@@ -221,13 +267,12 @@ namespace FoxLife
                 if (!indices.ContainsKey(color)) { indices.Add(color, colors.Count); colors.Add(color); }
                 rgba.Write(color);
                 filled++;
-                if (c.a < 255) glowing++;
             }
             rgba.Flush();
             byte[] raw = direct.ToArray();
             Buffer.BlockCopy(mask, 0, raw, 0, mask.Length);
             byte[] packed = Deflate(raw);
-            int directBytes = packed.Length, palette = 0;
+            int palette = 0;
             if (colors.Count > 0 && colors.Count <= ushort.MaxValue)
             {
                 using var indexed = new MemoryStream();
@@ -245,7 +290,7 @@ namespace FoxLife
                 if (alternative.Length < packed.Length) { packed = alternative; palette = colors.Count; }
             }
 
-            using var record = new MemoryStream(52 + packed.Length);
+            using var record = new MemoryStream(PartHeaderSize + packed.Length);
             using var w = new BinaryWriter(record);
             w.Write((ushort)nx); w.Write((ushort)ny); w.Write((ushort)nz);
             w.Write(VoxelColor); w.Write((byte)((depth << 1) | (shadows ? 1 : 0)));
@@ -270,7 +315,7 @@ namespace FoxLife
             }
             checkedTicks = Stopwatch.GetTimestamp() - verifyStart;
             output.Write(bytes);
-            return (cells, filled, glowing, directBytes + 52);
+            return (cells, filled);
         }
     }
 }
