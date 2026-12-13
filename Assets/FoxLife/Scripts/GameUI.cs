@@ -1594,6 +1594,8 @@ namespace FoxLife
         {
             var f = CasFox;
             CasUndoTrack(f);
+            if (AutoShots.Active && Event.current.type == EventType.Repaint)
+                AutoShots.CasRepaintFrame = Time.frameCount;
             float w = 470, x = 10, y = 80, h = vh - 80 - 20;
             var outer = new Rect(x, y, w, h);
             Reg(outer); // над панелью колёсико листает список, а не приближает камеру

@@ -97,7 +97,15 @@ namespace FoxLife
             log = new StreamWriter(Path.Combine(dir, "run.log")) { AutoFlush = true };
             Application.logMessageReceived += (c, st, t) =>
             {
-                if (t == LogType.Exception || t == LogType.Error) log.WriteLine($"[{t}] {c}\n{st}");
+                if (t == LogType.Exception || t == LogType.Error || t == LogType.Assert)
+                {
+                    log.WriteLine($"[{t}] {c}\n{st}");
+                    if (report != null)
+                    {
+                        report.runtimeErrors++;
+                        QueueReport();
+                    }
+                }
                 else log.WriteLine($"[{t}] {c}");
             };
             log.WriteLine(WorldFile.Loaded ? $"КАРТА МИРА загружена за {WorldFile.LoadMs:0} мс (запечена {WorldFile.Data.baked}, мест {WorldFile.Data.sites.Count})"
@@ -111,6 +119,7 @@ namespace FoxLife
             if (keysOnly) { StartCoroutine(KeysOnly()); return; }
             if (netHost) { StartCoroutine(NetHostTest()); return; }
             if (netJoin) { StartCoroutine(NetJoinTest()); return; }
+            StartReport();
             StartCoroutine(Run());
             StartCoroutine(Fps());
         }
@@ -138,15 +147,16 @@ namespace FoxLife
         {
             var def = Catalog.Get("wallrug");
             var anchor = corner + new Vector2Int(4, 4);
-            if (def == null || !g.CanPlace(def, anchor, 0, null, 0) || g.CanPlace(def, anchor, 2, null, 0))
+            if (!Expect("rug.mount", def != null && g.CanPlace(def, anchor, 0, null, 0) && !g.CanPlace(def, anchor, 2, null, 0),
+                    "Ковёр крепится только правильной стороной к стене."))
             {
-                Debug.LogError("КОВЁР: неверная проверка крепления к стене.");
+                SkipGroup("Проверка крепления ковра не прошла.", "rug.support", "rug.preference", "rug.walls-down", "rug.walls-up");
                 yield break;
             }
             var rug = g.SpawnFurniture(def, anchor, 0, false);
             g.DemolishWall(0, (anchor.x, anchor.y + 1, false));
-            if (g.CanPlace(def, anchor, 0, null, 0) || g.house.GetEdge(anchor.x, anchor.y + 1, false) != EdgeKind.Wall)
-                Debug.LogError("КОВЁР: можно поставить второй ковёр на то же место или снести его опору.");
+            Expect("rug.support", !g.CanPlace(def, anchor, 0, null, 0) && g.house.GetEdge(anchor.x, anchor.y + 1, false) == EdgeKind.Wall,
+                "Нельзя поставить второй ковёр в то же место или снести его опору.");
 
             var fox = g.selected;
             int openness = fox.pers.O;
@@ -155,7 +165,7 @@ namespace FoxLife
             fox.pers[Trait.Openness] = 9;
             bool stronger = fox.ScoreInteraction(def.actions[0], rug) > score;
             fox.pers[Trait.Openness] = openness;
-            if (!stronger) Debug.LogError("КОВЁР: творческие лисички не предпочитают рассматривание.");
+            Expect("rug.preference", stronger, "Творческие лисички охотнее рассматривают ковёр.");
 
             g.cam.Focus(rug.transform.position + Vector3.forward * 0.38f);
             g.cam.dist = 4.4f;
@@ -164,10 +174,10 @@ namespace FoxLife
             g.cam.Snap();
             g.house.wallMode = House.WallMode.Down;
             yield return new WaitForEndOfFrame();
-            if (rug.gameObject.activeSelf) Debug.LogError("КОВЁР: виден с опущенными стенами.");
+            Expect("rug.walls-down", !rug.gameObject.activeSelf, "Ковёр скрыт с опущенными стенами.");
             g.house.wallMode = House.WallMode.Up;
             yield return new WaitForEndOfFrame();
-            if (!rug.gameObject.activeSelf) Debug.LogError("КОВЁР: скрыт с поднятыми стенами.");
+            Expect("rug.walls-up", rug.gameObject.activeSelf, "Ковёр виден с поднятыми стенами.");
             g.cam.target = rug.transform.position + new Vector3(0f, 0.8f, 0.38f);
             g.cam.Snap();
             yield return null;
@@ -481,7 +491,12 @@ namespace FoxLife
             yield return Shot("00_loading");
             while (g.loading) yield return null;
             yield return new WaitForSeconds(2f);
-            yield return Shot("0_title");
+            string titleFrame = "0_title.png";
+            yield return Shot(Path.GetFileNameWithoutExtension(titleFrame));
+            string titlePath = Path.Combine(dir, titleFrame);
+            float captureDeadline = Time.realtimeSinceStartup + 5f;
+            while (!File.Exists(titlePath) && Time.realtimeSinceStartup < captureDeadline) yield return null;
+            Expect("visual.title-frame", HasVisibleFrame(titlePath), "На титульном PNG есть различимые пиксели.");
             g.NewGame();
             yield return new WaitForSeconds(0.3f);
             while (g.loading) yield return null;
@@ -533,14 +548,11 @@ namespace FoxLife
             var nameFox = g.ui.townEditFox;
             string nameFoxId = nameFox.id;
             string cases = Phrases.Fill("{me}, {me:gen}, {me:dat}, {me:acc}, {me:ins}, {me:prep}", nameFox, null);
-            if (cases != "Рыжик, Рыжика, Рыжику, Рыжика, Рыжиком, Рыжике")
-                Debug.LogError("ПАДЕЖИ: неверные формы Рыжика: " + cases);
-            log.WriteLine("ПАДЕЖИ: " + cases);
-            if (Names.DefaultForm("Огонёк", NameCase.Genitive) != "Огонька" ||
-                Names.DefaultForm("Корица", NameCase.Instrumental) != "Корицей" ||
-                Names.DefaultForm("Лисичка 12", NameCase.Dative) != "Лисичке 12" ||
-                Names.DefaultForm("Чэнь", NameCase.Dative) != "Чэнь")
-                Debug.LogError("ПАДЕЖИ: ошибка в готовых формах или подстановке для своего имени.");
+            Expect("names.ryzhik", cases == "Рыжик, Рыжика, Рыжику, Рыжика, Рыжиком, Рыжике", cases);
+            Expect("names.default-forms", Names.DefaultForm("Огонёк", NameCase.Genitive) == "Огонька" &&
+                Names.DefaultForm("Корица", NameCase.Instrumental) == "Корицей" &&
+                Names.DefaultForm("Лисичка 12", NameCase.Dative) == "Лисичке 12" &&
+                Names.DefaultForm("Чэнь", NameCase.Dative) == "Чэнь", "Готовые формы и подстановка для своего имени.");
             g.cam.Focus(g.ui.townEditFox.transform.position, 5f); g.cam.pitch = 25f;
             yield return new WaitForSeconds(1.5f);
             yield return Shot("0e_family_edit");
@@ -552,8 +564,8 @@ namespace FoxLife
             yield return Shot("1_live");
             int oldDisliked = nameFox.dislikedWeather;
             nameFox.dislikedWeather = (int)WeatherKind.Storm;
-            if (Fox.WeatherName(WeatherKind.Storm) != "гроза" || Fox.WeatherName(WeatherKind.Storm, accusative: true) != "грозу")
-                Debug.LogError("ПОГОДА: неверные формы слова «гроза».");
+            Expect("weather.storm", Fox.WeatherName(WeatherKind.Storm) == "гроза" &&
+                Fox.WeatherName(WeatherKind.Storm, accusative: true) == "грозу", "Гроза и грозу.");
             yield return null;
             g.Select(nameFox);
             yield return null;
@@ -568,21 +580,20 @@ namespace FoxLife
             var chat = Social.All.Find(d => d.name == "Поболтать");
             var compliment = Social.All.Find(d => d.name == "Сделать комплимент");
             var hug = Social.All.Find(d => d.name == "Обнять");
-            if (g.SocialItem(speaker, nameFox, chat).label != "Поговорить" ||
-                g.SocialItem(speaker, nameFox, hug).label != "Обнять" ||
-                new PieItem("Подумать") { sub = new System.Collections.Generic.List<PieItem>() }.DisplayLabel != "Подумать…")
-                Debug.LogError("МЕНЮ: нужна короткая команда без имени и многоточие без пробела.");
+            Expect("social.menu-labels", g.SocialItem(speaker, nameFox, chat).label == "Поговорить" &&
+                g.SocialItem(speaker, nameFox, hug).label == "Обнять" &&
+                new PieItem("Подумать") { sub = new System.Collections.Generic.List<PieItem>() }.DisplayLabel == "Подумать…",
+                "Короткие команды без имени и многоточие без пробела.");
             var act = FoxAction.ForSocial(chat, nameFox);
             var queued = FoxAction.ForSocial(compliment, nameFox);
             var receive = new FoxAction { kind = ActKind.BeTalkedTo, social = chat, other = nameFox };
-            if (act.DisplayText(true) != "Говорит с Рыжиком" || receive.DisplayText(true) != "Говорит с Рыжиком" ||
-                queued.DisplayText() != "Сделать комплимент Рыжику" || hug.ActivityText(nameFox) != "Обнимает Рыжика" ||
-                Social.TakeKey.ActivityText(nameFox) != "Забирает ключ у Рыжи" ||
-                Fox.PhoneText(Fox.PhoneMode.Chat, nameFox, true) != "Говорит с Рыжиком по телефону")
-                Debug.LogError("ОБЩЕНИЕ: неверные падежи в тексте действий.");
-            foreach (var def in Social.All)
-                if (def.CommandText(nameFox) == def.name || def.ActivityText(nameFox) == def.name)
-                    Debug.LogError("ОБЩЕНИЕ: не задана форма действия «" + def.name + "».");
+            Expect("social.action-cases", act.DisplayText(true) == "Говорит с Рыжиком" && receive.DisplayText(true) == "Говорит с Рыжиком" &&
+                queued.DisplayText() == "Сделать комплимент Рыжику" && hug.ActivityText(nameFox) == "Обнимает Рыжика" &&
+                Social.TakeKey.ActivityText(nameFox) == "Забирает ключ у Рыжи" &&
+                Fox.PhoneText(Fox.PhoneMode.Chat, nameFox, true) == "Говорит с Рыжиком по телефону", "Падежи в тексте действий.");
+            var missingForms = Social.All.FindAll(def => def.CommandText(nameFox) == def.name || def.ActivityText(nameFox) == def.name);
+            Expect("social.action-forms", missingForms.Count == 0, missingForms.Count == 0 ? "У всех действий есть формы."
+                : "Отсутствуют формы: " + string.Join(", ", missingForms.ConvertAll(def => def.name)));
             var savedAction = speaker.current;
             int savedSpeed = g.speedIndex;
             g.SetSpeed(0);
@@ -603,9 +614,7 @@ namespace FoxLife
             var oldCareer = speaker.career;
             int oldCareerLevel = speaker.careerLevel;
             speaker.career = Careers.Get("art"); speaker.careerLevel = 0;
-            if (!speaker.WorkDescription.StartsWith("Работает уличным художником "))
-                Debug.LogError("РАБОТА: неверная форма должности — " + speaker.WorkDescription);
-            else log.WriteLine("РАБОТА: " + speaker.WorkDescription);
+            Expect("career.case", speaker.WorkDescription.StartsWith("Работает уличным художником "), speaker.WorkDescription);
             speaker.career = oldCareer; speaker.careerLevel = oldCareerLevel;
             speaker.current = savedAction;
             speaker.queue.Remove(queued);
@@ -775,19 +784,8 @@ namespace FoxLife
             g.ui.nameFormsOpen = false;
             for (int tab = 1; tab <= 6; tab++) { g.ui.casTab = tab; yield return new WaitForSeconds(0.4f); yield return Shot("3t" + tab + "_create_tab"); }
             g.ui.casTab = 0;
-            // отмена правки в редакторе: переименовали и сменили характер — Ctrl+Z возвращает
-            if (g.selected != null)
-            {
-                var cf = g.selected;
-                string n0 = cf.foxName; int o0 = cf.pers.v[0];
-                yield return new WaitForSeconds(0.5f);
-                cf.Rename("Проверка"); cf.pers.v[0] = o0 >= 9 ? 1 : 10;
-                yield return new WaitForSeconds(0.8f);
-                bool can = g.CanUndo;
-                g.Undo();
-                yield return new WaitForSeconds(0.3f);
-                log.WriteLine($"ОТМЕНА ЛИСИЧКИ: можно {can}, имя {cf.foxName} (было {n0}), открытость {cf.pers.v[0]} (было {o0})");
-            }
+            // Редактор меняет Шишку. Проверка загрузки использует формы и имя Рыжика.
+            yield return CheckCasUndo(g, speaker);
             // каталог стройки карточками с картинками
             g.SetMode(Mode.Build);
             g.ui.buildTab = 0;
@@ -863,8 +861,10 @@ namespace FoxLife
                     g.Undo(); int n2 = g.furniture.Count; float m2 = g.money;
                     g.Redo(); int n3 = g.furniture.Count;
                     g.Undo();
-                    log.WriteLine($"ОТМЕНА: мебели {n0} → продажа {n1} → отмена {n2} (монет {m0:0}→{m2:0}) → повтор {n3}");
+                    Expect("build.sale-undo", n1 == n0 - 1 && n2 == n0 && n3 == n1 && m2 == m0,
+                        $"Мебели {n0} → {n1} → {n2} → {n3}, монет после отмены {m2:0} вместо исходных {m0:0}.");
                 }
+                else Skip("build.sale-undo", "На домашнем участке нет предмета для пробной продажи.");
                 var sofaSt = g.furniture.Find(f => f.def.id == "sofa")?.style;
                 if (sofaSt != null)
                 {
@@ -872,8 +872,9 @@ namespace FoxLife
                     var ns = sofaSt.Get(0).Clone(); ns.c1 = Color.magenta;
                     g.StyleEdit(sofaSt, 0, ns);
                     g.Undo();
-                    log.WriteLine($"ОТМЕНА СТИЛЯ: цвет вернулся {(sofaSt.Get(0).c1 == c0)}");
+                    Expect("style.undo", sofaSt.Get(0).c1 == c0, "После отмены вернулся исходный цвет.");
                 }
+                else Skip("style.undo", "Нет дивана с настраиваемым стилем.");
             }
 
             // команды игрока и перекраска — проверяем, что ничего не падает
@@ -1040,8 +1041,7 @@ namespace FoxLife
             log.WriteLine($"ПОСУДА: немытых тарелок сейчас {g.PlateCount}");
             // сохранение и загрузка
             string before = $"{g.money:0} мон, {g.foxes[0].JobTitle}, навыки {string.Join(",", g.foxes[0].skillLvl)}, желаний {g.foxes[0].wants.Count}, {g.foxes.Count} лис, {g.furniture.Count} предметов, стены {ColorUtility.ToHtmlStringRGB(g.house.RoomAt(new Vector2Int(1, 1)).st.Get(1).c1) + " комнат " + g.house.rooms.Count}, {g.ClockText}";
-            speaker.wants.RemoveAll(w => w.id == "talk");
-            speaker.wants.Add(new Want { id = "talk", arg = "Рыжик", text = "Поболтать: Рыжик", points = 120 });
+            bool saveInputs = PrepareSaveChecks(g, nameFox, speaker);
             const int customLot = 3;
             g.RenameLot(customLot, "Дом у сада");
             Town.Lots[customLot].nameOverrides = "Дома у сада|Дому у сада|Дом у сада|Домом у сада|Доме у сада".Split('|');
@@ -1050,7 +1050,16 @@ namespace FoxLife
             g.cam.target = new Vector3(14f, g.house.GroundUnder(new Vector3(14, 0, 8)), 8f);
             g.cam.yaw = 123f; g.cam.pitch = 37f; g.cam.dist = 11f;
             g.cam.Snap();
-            bool saved = g.SaveGame();
+            if (!Expect("save.write", g.SaveGame(), "Запись тестового сохранения."))
+            {
+                g.started = false;
+                FinishReport(false, "Запись тестового сохранения не удалась.");
+                yield break;
+            }
+            bool fixtureData = false;
+            if (saveInputs)
+                fixtureData = CheckSavedRecords(nameFoxId, speakerId);
+            else Skip("save.fixture-data", "Не выполнены предпосылки проверки имени и желания.");
             g.ResetWorld(true);
             g.SetupTitleScene(0);
             g.ui.screen = GameUI.MenuScreen.Title;
@@ -1058,33 +1067,28 @@ namespace FoxLife
             g.ContinueGame();
             yield return new WaitForSeconds(0.2f);
             while (g.loading) yield return null;
-            bool loaded = g.started;
+            if (!Expect("save.reload", g.started && g.ui.screen == GameUI.MenuScreen.None, "Загрузка через «Продолжить» на титульном экране."))
+            {
+                g.started = false;
+                FinishReport(false, "Загрузка тестового сохранения не удалась.");
+                yield break;
+            }
             string after = $"{g.money:0} мон, {g.foxes[0].JobTitle}, навыки {string.Join(",", g.foxes[0].skillLvl)}, желаний {g.foxes[0].wants.Count}, {g.foxes.Count} лис, {g.furniture.Count} предметов, стены {ColorUtility.ToHtmlStringRGB(g.house.RoomAt(new Vector2Int(1, 1)).st.Get(1).c1) + " комнат " + g.house.rooms.Count}, {g.ClockText}";
-            log.WriteLine($"SAVE {saved} LOAD {loaded}\n  до:    {before}\n  после: {after}");
+            log.WriteLine($"SAVE True LOAD True\n  до:    {before}\n  после: {after}");
             var lotWithForms = g.house.LotById(customLot);
-            if (lotWithForms?.At != "в Доме у сада" || lotWithForms.Into != "в Дом у сада" ||
-                lotWithForms.NameIn(NameCase.Genitive) != "Дома у сада")
-                Debug.LogError("УЧАСТКИ: формы названия не восстановились.");
-            else log.WriteLine($"УЧАСТКИ: восстановлены формы — {lotWithForms.At}, {lotWithForms.Into}.");
-            if (Mathf.Abs(g.cam.target.x - 14) > 0.05f || Mathf.Abs(g.cam.target.z - 8) > 0.05f ||
-                Mathf.Abs(Mathf.DeltaAngle(g.cam.yaw, 123)) > 0.05f || Mathf.Abs(g.cam.pitch - 37) > 0.05f || Mathf.Abs(g.cam.dist - 11) > 0.05f)
-                Debug.LogError("КАМЕРА: после загрузки не вернулась к сохранённому ракурсу.");
-            else log.WriteLine("КАМЕРА: положение, углы и масштаб восстановлены после титульной сцены.");
-            var loadedFox = g.foxes.Find(f => f.id == nameFoxId);
-            if (loadedFox?.NameIn(NameCase.Genitive) != "Рыжи")
-                Debug.LogError("ПАДЕЖИ: ручная форма не восстановилась из сохранения.");
-            else log.WriteLine("ПАДЕЖИ: ручная форма сохранена и загружена — Рыжи.");
-            var loadedWant = g.foxes.Find(f => f.id == speakerId)?.wants.Find(w => w.id == "talk");
-            if (loadedWant?.targetFoxId != nameFoxId || loadedWant.DisplayText != "Поговорить с Рыжиком")
-                Debug.LogError("ОБЩЕНИЕ: желание из старого сохранения не обновилось.");
-            else log.WriteLine("ОБЩЕНИЕ: старое желание восстановлено — " + loadedWant.DisplayText);
+            Expect("save.lot-name", lotWithForms?.At == "в Доме у сада" && lotWithForms.Into == "в Дом у сада" &&
+                lotWithForms.NameIn(NameCase.Genitive) == "Дома у сада", $"Формы участка: {lotWithForms?.At}, {lotWithForms?.Into}.");
+            Expect("save.camera", Mathf.Abs(g.cam.target.x - 14) <= 0.05f && Mathf.Abs(g.cam.target.z - 8) <= 0.05f &&
+                Mathf.Abs(Mathf.DeltaAngle(g.cam.yaw, 123)) <= 0.05f && Mathf.Abs(g.cam.pitch - 37) <= 0.05f && Mathf.Abs(g.cam.dist - 11) <= 0.05f,
+                $"Камера: цель {g.cam.target}, углы {g.cam.yaw:0.0}/{g.cam.pitch:0.0}, дистанция {g.cam.dist:0.0}.");
+            if (fixtureData) CheckLoadedRecords(g, nameFoxId, speakerId);
+            else SkipGroup("На диске не подтверждены данные фикстуры имени и желания.", "save.manual-name", "save.legacy-want");
             yield return new WaitForSeconds(1f);
             yield return Shot("6_loaded");
             g.cam.Restore(g, null);
-            if (g.selected == null || Vector2.Distance(new Vector2(g.cam.target.x, g.cam.target.z),
-                    new Vector2(g.selected.transform.position.x, g.selected.transform.position.z)) > 0.05f)
-                Debug.LogError("КАМЕРА: без ракурса в сейве не нашла выбранную лисичку.");
-            else log.WriteLine("КАМЕРА: старый сейв открывается у выбранной лисички.");
+            Expect("camera.legacy-fallback", g.selected != null && Vector2.Distance(new Vector2(g.cam.target.x, g.cam.target.z),
+                    new Vector2(g.selected.transform.position.x, g.selected.transform.position.z)) <= 0.05f,
+                "Без сохранённого ракурса камера открывается у выбранной лисички.");
             g.ui.screen = GameUI.MenuScreen.Pause;
             yield return new WaitForSeconds(0.5f);
             yield return Shot("7_pause");
@@ -1097,10 +1101,17 @@ namespace FoxLife
                 if (target != null && g.LotIsEmpty(target.id))
                 {
                     int grant = g.MoveInGrant(target.id);
-                    if (grant != 6000) Debug.LogError("ПОДЪЁМНЫЕ: за пустой участок начисляется " + grant);
-                    else log.WriteLine("ПОДЪЁМНЫЕ: за пустой участок — 6000.");
+                    Expect("move.empty-lot-grant", grant == 6000, $"Подъёмные за пустой участок: {grant}, ожидается 6000.");
                 }
+                else Skip("move.empty-lot-grant", "Нет свободного пустого участка.");
                 bool moved = target != null && g.MoveTo(target.id);
+                Expect("move.success", moved, "Семья переехала на свободный участок.");
+                if (!moved)
+                {
+                    g.started = false;
+                    FinishReport(false, "Семья не переехала на тестовый участок для следующего этапа.");
+                    yield break;
+                }
                 log.WriteLine($"ПЕРЕЕЗД: {moved}, теперь дом: {g.house.PlayerLot.name}, семья: {string.Join(", ", g.Household.ConvertAll(f => f.foxName + " " + g.house.LotAt(f.Cell)?.name))}");
                 yield return new WaitForSeconds(2f);
                 yield return Shot("8_moved");
@@ -1112,12 +1123,10 @@ namespace FoxLife
                 g.house.Rebuild();
                 log.WriteLine($"НОВЫЙ ДОМ: комнат на участке {g.house.rooms.FindAll(r => r.lot == House.PlayerLotId).Count}, высота пола {(g.house.rooms.Find(r => r.lot == House.PlayerLotId)?.elev ?? -99):0.00}");
                 int houseGrant = g.MoveInGrant(House.PlayerLotId);
-                if (moved && houseGrant != 4000) Debug.LogError("ПОДЪЁМНЫЕ: за пустой дом начисляется " + houseGrant);
-                else if (moved) log.WriteLine("ПОДЪЁМНЫЕ: за пустой дом — 4000.");
+                Expect("move.empty-house-grant", houseGrant == 4000, $"Подъёмные за пустой дом: {houseGrant}, ожидается 4000.");
                 g.cam.Focus(new Vector3(pl.xMin + 6, 0, pl.yMin + 5), 16f);
                 yield return new WaitForSeconds(2f);
                 yield return Shot("9_newhouse");
-                if (moved)
                 {
                     var origin = new Vector2Int(pl.xMin + 3, pl.yMin + 3);
                     var offset = new Vector2Int(3, -1);
@@ -1127,41 +1136,42 @@ namespace FoxLife
                     var room = g.house.RoomAt(origin);
                     var chair = g.SpawnFurniture(Catalog.Get("chair"), origin + Vector2Int.one, 0, false);
                     var plan = g.PlanRoom(room, new RectInt(origin + offset, new Vector2Int(6, 5)), default, offset, out string reason);
-                    if (plan == null) Debug.LogError("КОМНАТЫ: перенос не удался. " + reason);
+                    if (!Expect("room.move-plan", plan != null, plan != null ? "План переноса построен." : reason))
+                    {
+                        Skip("room.move-contents", "Нет плана переноса комнаты.");
+                        Skip("room.stretch-plan", "Комната не перенесена.");
+                        SkipAfterStretch("Комната не перенесена.");
+                    }
                     else
                     {
                         g.ApplyRoomPlan(room, plan, true);
                         var start = origin + offset;
                         var next = g.house.RoomAt(start);
-                        if (next?.cells.Count != 30 || chair.anchor != start + Vector2Int.one ||
-                            g.house.GetEdge(0, partition.x + offset.x, partition.y + offset.y, true) != EdgeKind.Wall ||
-                            g.house.GetEdge(0, partition.x, partition.y, true) != EdgeKind.None ||
-                            g.house.GetEdge(0, start.x + 2, start.y + 5, false) != EdgeKind.Door)
-                            Debug.LogError("КОМНАТЫ: при переносе потерялись стены, дверь или мебель.");
-                        var stretch = g.PlanRoom(next, new RectInt(start, new Vector2Int(7, 5)), Vector2Int.right, Vector2Int.right, out reason);
-                        if (stretch == null) Debug.LogError("КОМНАТЫ: растяжение не удалось. " + reason);
+                        Expect("room.move-contents", next?.cells.Count == 30 && chair.anchor == start + Vector2Int.one &&
+                            g.house.GetEdge(0, partition.x + offset.x, partition.y + offset.y, true) == EdgeKind.Wall &&
+                            g.house.GetEdge(0, partition.x, partition.y, true) == EdgeKind.None &&
+                            g.house.GetEdge(0, start.x + 2, start.y + 5, false) == EdgeKind.Door,
+                            "Перенос сохраняет площадь, стены, дверь и мебель.");
+                        var stretch = next == null ? null : g.PlanRoom(next, new RectInt(start, new Vector2Int(7, 5)), Vector2Int.right, Vector2Int.right, out reason);
+                        if (!Expect("room.stretch-plan", stretch != null, stretch != null ? "План растяжения построен." : reason ?? "Нет комнаты после переноса."))
+                            SkipAfterStretch("Нет плана растяжения комнаты.");
                         else
                         {
                             g.ApplyRoomPlan(next, stretch, false);
-                            if (g.house.RoomAt(start)?.cells.Count != 35) Debug.LogError("КОМНАТЫ: новая площадь неверна.");
+                            Expect("room.stretch-area", g.house.RoomAt(start)?.cells.Count == 35, "Площадь после растяжения — 35 м².");
                             g.Undo();
-                            if (g.house.RoomAt(start)?.cells.Count != 30) Debug.LogError("КОМНАТЫ: отмена растяжения не сработала.");
+                            Expect("room.stretch-undo", g.house.RoomAt(start)?.cells.Count == 30, "Площадь после отмены — 30 м².");
                             g.Redo();
-                            if (g.house.RoomAt(start)?.cells.Count != 35) Debug.LogError("КОМНАТЫ: повтор растяжения не сработал.");
-                            log.WriteLine("КОМНАТЫ: перенос с дверью и стулом, растяжение 30→35 м², отмена и повтор.");
+                            Expect("room.stretch-redo", g.house.RoomAt(start)?.cells.Count == 35, "Площадь после повтора — 35 м².");
                             g.house.wallMode = House.WallMode.Up;
-                            if (!CheckCenteredOpenings(g, start)) Debug.LogError("ПРОЁМЫ: не прошла проверка стройки, пути, переноса или сноса.");
-                            else log.WriteLine("ПРОЁМЫ: дверь и окно на стыке, путь через дверь, перенос, отмена и снос.");
-                            if (!CheckInteriorArch(g, start)) Debug.LogError("КОСЯК: проверка межкомнатного проёма не прошла.");
-                            else log.WriteLine("КОСЯК: стык стен, проход, попадание курсором, подсветка, перенос и снос.");
-                            if (!CheckFootpath(g, out var pathView)) Debug.LogError("ДОРОЖКА: мощение через границу участка не прошло.");
-                            else log.WriteLine("ДОРОЖКА: плитки внутри и снаружи участка, стирание возвращает исходное покрытие.");
+                            Expect("build.centered-openings", CheckCenteredOpenings(g, start), "Дверь и окно на стыке, путь, перенос, отмена и снос.");
+                            Expect("build.interior-arch", CheckInteriorArch(g, start), "Стык стен, проход, курсор, подсветка, перенос и снос.");
+                            Expect("build.footpath", CheckFootpath(g, out var pathView), "Мощение внутри и снаружи участка, стирание восстанавливает покрытие.");
                             g.SetHour(13);
                             g.cam.Focus(new Vector3(start.x + 3.5f, 0, start.y + 2.5f), 15f);
-                            if (!CheckQuickBuild(g)) { Debug.LogError("СТРОЙКА: проверка входа в режиме разработчика не прошла."); g.SetMode(Mode.Build); }
-                            else log.WriteLine("СТРОЙКА: быстрый вход доступен в режиме разработчика.");
-                            if (!CheckBuildEyedropper(g, chair, start)) Debug.LogError("ПИПЕТКА: проверка копирования мебели или выбора проёма не прошла.");
-                            else log.WriteLine("ПИПЕТКА: копия с цветом и поворотом, оплата, отмена и выбор двери на стыке.");
+                            if (!Expect("build.quick-entry", CheckQuickBuild(g), "Быстрый вход доступен в режиме разработчика."))
+                                g.SetMode(Mode.Build);
+                            Expect("build.eyedropper", CheckBuildEyedropper(g, chair, start), "Копия с цветом и поворотом, оплата, отмена и выбор двери на стыке.");
                             g.SetWallTool(Game.WallTool.Sledgehammer);
                             yield return Shot("9c_center_openings");
                             g.SetWallTool(Game.WallTool.None);
@@ -1174,19 +1184,17 @@ namespace FoxLife
                         }
                     }
                     g.ChangeWalls(10);
-                    if (g.house.wallMode != House.WallMode.Up) Debug.LogError("СТЕНЫ: не поднимаются.");
+                    Expect("walls.up", g.house.wallMode == House.WallMode.Up, "Стены поднимаются.");
                     g.ChangeWalls(-1);
-                    if (g.house.wallMode != House.WallMode.Auto) Debug.LogError("СТЕНЫ: нет автоматического режима.");
+                    Expect("walls.auto", g.house.wallMode == House.WallMode.Auto, "Существует автоматический режим стен.");
                     g.ChangeWalls(-1);
-                    if (g.house.wallMode != House.WallMode.Down) Debug.LogError("СТЕНЫ: не опускаются.");
+                    Expect("walls.down", g.house.wallMode == House.WallMode.Down, "Стены опускаются.");
                     g.ChangeWalls(1);
                     string previousSave = SaveSystem.PathToSave;
-                    if (!SaveSystem.SaveAs(g, "Тестовая копия") || SaveSystem.PathToSave == previousSave ||
-                        !SaveSystem.ListSaves().Exists(s => s.name == "Тестовая копия") || !File.Exists(previousSave))
-                        Debug.LogError("СОХРАНЕНИЯ: не удалось создать второй слот.");
-                    else
+                    if (Expect("save.second-slot", SaveSystem.SaveAs(g, "Тестовая копия") && SaveSystem.PathToSave != previousSave &&
+                        SaveSystem.ListSaves().Exists(s => s.name == "Тестовая копия") && File.Exists(previousSave),
+                        "Новая копия и исходный слот существуют отдельно."))
                     {
-                        log.WriteLine("СОХРАНЕНИЯ: новая копия и исходный слот существуют отдельно.");
                         g.ui.screen = GameUI.MenuScreen.Pause;
                         g.ui.OpenSaves();
                         yield return Shot("9b_save_slots");
@@ -1221,6 +1229,7 @@ namespace FoxLife
                     string tmp = System.IO.Path.Combine(dir, "valley_paths.json");
                     bool ok = SaveSystem.Save(g, tmp);
                     if (ok) yield return SaveSystem.LoadAsync(g, r => ok = r, tmp);
+                    Expect("save.valley-reload", ok, $"Сохранение и загрузка долины после заселения участка «{free.name}».");
                     log.WriteLine($"ПУТИ ДОЛИНЫ: перезагрузка {(ok ? "да" : "нет")}, участок «{free.name}», троп {WorldGraph.Lanes.Count}");
                     g.EnterTown(); g.ui.townLot = free.id;
                     var lr = Town.Lots[free.id].rect;
@@ -1228,6 +1237,7 @@ namespace FoxLife
                     yield return new WaitForSeconds(2.5f);
                     yield return Shot("9e_valley_paths");
                 }
+                else Skip("save.valley-reload", "Нет свободного участка для заселения архивной семьи.");
             }
             // мечта всей жизни и кнопки этажей сбоку (в режиме жизни)
             {
@@ -1295,8 +1305,23 @@ namespace FoxLife
             }
             g.started = false; // чтобы выход не перезаписал тестовый файл
             foreach (var e in g.log) log.WriteLine($"LOG {e.time} {e.text}");
-            log.Close();
-            Application.Quit();
+            FinishReport(true, "finished");
+        }
+
+        static bool HasVisibleFrame(string path)
+        {
+            if (!File.Exists(path)) return false;
+            var texture = new Texture2D(2, 2);
+            try
+            {
+                if (!texture.LoadImage(File.ReadAllBytes(path))) return false;
+                var pixels = texture.GetPixels32();
+                var first = pixels[0];
+                foreach (var pixel in pixels)
+                    if (pixel.r != first.r || pixel.g != first.g || pixel.b != first.b) return true;
+                return false;
+            }
+            finally { Destroy(texture); }
         }
     }
 }
