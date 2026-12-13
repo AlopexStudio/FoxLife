@@ -55,6 +55,6 @@ python Tools/test_world_startup.py Build/FoxLife D:/FoxLife-tests/fixtures D:/Fo
 ```
 
 Проверка запуска использует свою копию сборки. Пустые слои проверяются через `-foxmap` в обычном видимом окне.
-Для запекания черновика используйте `FoxLife.exe -worldbake D:/FoxLife-tests/baked`. Инструмент проверяет готовый
+Для запекания черновика запустите `FoxLife.exe -worldbake D:/FoxLife-tests/baked` с включённой графикой. Инструмент проверяет готовый
 комплект и завершает процесс с кодом 1 при ошибке. Проверки геометрии запускаются отдельно через
 `worldcheck.py`, `traffic.py` и `townmap.py`.
