@@ -78,8 +78,9 @@ namespace FoxLife
         /// <summary>Собрать постройку по записи карты.</summary>
         public void Play(WorldFile.ObjRec o, IList<string> strings)
         {
-            if (o.k == WorldFile.BakedHouse || o.k == WorldFile.BakedModel)
+            if (o.k == WorldFile.BakedHouse || o.k == WorldFile.BakedModel || o.k == WorldFile.BakedRail)
             {
+                if (o.k == WorldFile.BakedRail) { PlayBakedRail(o, strings); return; }
                 PlayBaked(o, strings);
                 return;
             }
@@ -149,6 +150,7 @@ namespace FoxLife
 
         Func<float, float, float> captureHeight;
         Action<Vox, string, Vector3, float, bool> captureMesh;
+        Action<List<Vector3>, List<Vector3>, List<Color32>, List<int>> capturePolygonMesh;
         Action<string, int, int, Vector3, Quaternion, float[], int> captureComponent;
         int capturePartCount;
         Vector3 captureLastPosition;
@@ -158,18 +160,27 @@ namespace FoxLife
 
         internal void CaptureStaticModel(WorldFile.ObjRec recipe, Func<float, float, float> height,
             Action<Vox, string, Vector3, float, bool> mesh, Action<string, int, int, Vector3, Quaternion, float[], int> component,
-            IList<WorldGraph.TramLine> tramLines = null)
+            IList<WorldGraph.TramLine> tramLines = null,
+            Action<List<Vector3>, List<Vector3>, List<Color32>, List<int>> polygonMesh = null)
         {
-            if (!WorldFile.IsStaticRecipe(recipe.k) || captureMesh != null || recTo != null)
+            if ((!WorldFile.IsStaticRecipe(recipe.k) && recipe.k != "Rails" && recipe.k != "RailLoop") || captureMesh != null || recTo != null)
                 throw new InvalidOperationException($"Нельзя снять геометрию рецепта «{recipe.k}».");
             captureHeight = height;
             captureMesh = mesh;
             captureComponent = component;
+            capturePolygonMesh = polygonMesh;
             capturePartCount = 0;
             capturedDescriptorCount = 0;
             captureTrams = tramLines;
             try { PlayRecipe(recipe, null); }
-            finally { captureMesh = null; captureComponent = null; captureHeight = null; captureTrams = null; }
+            finally { captureMesh = null; capturePolygonMesh = null; captureComponent = null; captureHeight = null; captureTrams = null; }
+        }
+
+        bool CapturePolygonMesh(List<Vector3> vertices, List<Vector3> normals, List<Color32> colors, List<int> triangles)
+        {
+            if (capturePolygonMesh == null) return false;
+            capturePolygonMesh(vertices, normals, colors, triangles);
+            return true;
         }
 
         int restoredParts, peakPartArrayBytes;
@@ -226,6 +237,29 @@ namespace FoxLife
                     light.color = new Color(c.v[3], c.v[4], c.v[5]); light.enabled = false; Props.LampLights.Add(light);
                 }
                 else if (c.kind == "Turn") target.AddComponent<Turn>().speed = c.v[0];
+            }
+        }
+
+        void PlayBakedRail(WorldFile.ObjRec obj, IList<string> strings)
+        {
+            var source = WorldFile.ReadPolygonMesh(obj.i[0]);
+            decodeArrayBytes += source.arrayBytes;
+            peakPartArrayBytes = Math.Max(peakPartArrayBytes, source.arrayBytes);
+            var go = new GameObject("Трамвайные пути");
+            go.transform.SetParent(root, false);
+            go.AddComponent<MeshFilter>().sharedMesh = source.mesh;
+            var renderer = go.AddComponent<MeshRenderer>(); renderer.sharedMaterial = mat;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            restoredParts++;
+            int first = obj.i[1], count = obj.i[2];
+            for (int i = 0; i < count; i++)
+            {
+                var part = WorldFile.ReadVoxelPart(first + i);
+                decodeArrayBytes += part.arrayBytes;
+                peakPartArrayBytes = Math.Max(peakPartArrayBytes, part.arrayBytes);
+                var portal = part.vox.Mesh(LayerMat(part.depth * 0.25f), root, strings[obj.i[3 + i]], part.pos, part.yaw, part.shadows);
+                if (portal == null) throw new InvalidOperationException($"Запечённый портал №{first + i} не дал меш.");
+                restoredParts++;
             }
         }
 

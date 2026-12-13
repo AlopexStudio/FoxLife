@@ -10,12 +10,14 @@ namespace FoxLife
     {
         public const string GeometryFile = "geometry.bin";
         const uint GeometryMagic = 0x584F5646; // FVOX
-        const ushort GeometryVersion = 1;
+        const ushort GeometryVersion = 2;
+        const ushort LegacyGeometryVersion = 1;
         const byte VoxelColor = 1;
         const int PartHeaderSize = 52;
         const int HouseGeometryVersion = 5;
         internal const string BakedHouse = "BakedHouse";
         internal const string BakedModel = "BakedModel";
+        internal const string BakedRail = "BakedRail";
 
         internal static bool IsStaticRecipe(string kind) => kind switch
         {
@@ -32,6 +34,19 @@ namespace FoxLife
 
         static Geometry geometry;
 
+        internal static (Mesh mesh, int arrayBytes) ReadPolygonMesh(int index)
+        {
+            var source = geometry.meshes[index];
+            var mesh = new Mesh { name = "vox", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.vertices = source.vertices;
+            mesh.normals = source.normals;
+            mesh.colors32 = source.colors;
+            mesh.triangles = source.triangles;
+            mesh.RecalculateBounds();
+            mesh.UploadMeshData(true);
+            return (mesh, source.vertices.Length * 28 + source.triangles.Length * 4);
+        }
+
         internal static (Vox vox, Vector3 pos, float yaw, int depth, bool shadows, int arrayBytes) ReadVoxelPart(int index)
         {
             Part part = geometry.parts[index];
@@ -43,6 +58,14 @@ namespace FoxLife
         {
             public byte[] bytes;
             public Part[] parts;
+            public PolygonMesh[] meshes;
+        }
+
+        sealed class PolygonMesh
+        {
+            public Vector3[] vertices, normals;
+            public Color32[] colors;
+            public int[] triangles;
         }
 
         struct Part
@@ -86,17 +109,20 @@ namespace FoxLife
         {
             using var input = new MemoryStream(bytes, false);
             using var reader = new BinaryReader(input);
-            Require(reader.ReadUInt32() == GeometryMagic && reader.ReadUInt16() == GeometryVersion &&
-                reader.ReadUInt16() == 0, "Неизвестный формат запечённых вокселей.");
+            Require(reader.ReadUInt32() == GeometryMagic, "Неизвестный формат запечённой геометрии.");
+            ushort version = reader.ReadUInt16();
+            Require((version == LegacyGeometryVersion || version == GeometryVersion) && reader.ReadUInt16() == 0,
+                "Неизвестный формат запечённой геометрии.");
             int count = reader.ReadInt32();
             Require(count >= 0 && count <= (bytes.Length - 12) / PartHeaderSize, "Неверное число моделей в слое.");
             int expected = 0;
             foreach (var site in manifest.sites)
                 foreach (var obj in site.objs)
-                    if (obj.k == BakedHouse || obj.k == BakedModel)
+                    if (obj.k == BakedHouse || obj.k == BakedModel || obj.k == BakedRail)
                     {
-                        int objectParts = PartCount(obj);
-                        Require(obj.i[0] == expected && objectParts <= count - expected,
+                        int first = obj.k == BakedRail ? obj.i[1] : obj.i[0];
+                        int objectParts = obj.k == BakedRail ? obj.i[2] : PartCount(obj);
+                        Require(first == expected && objectParts >= 0 && objectParts <= count - expected,
                             "Неверная ссылка на запечённые модели.");
                         expected += objectParts;
                     }
@@ -110,8 +136,70 @@ namespace FoxLife
                 input.Position += part.packedSize;
                 parts[i] = part;
             }
-            Require(input.Position == input.Length, "Лишние данные после запечённых моделей.");
-            return new Geometry { bytes = bytes, parts = parts };
+            var meshes = Array.Empty<PolygonMesh>();
+            if (version == GeometryVersion)
+            {
+                int meshCount = reader.ReadInt32();
+                Require(meshCount >= 0 && meshCount <= (input.Length - input.Position) / 44,
+                    "Неверное число полигональных мешей.");
+                meshes = new PolygonMesh[meshCount];
+                for (int i = 0; i < meshCount; i++) meshes[i] = ReadPolygonMesh(reader);
+                int expectedMesh = 0;
+                foreach (var site in manifest.sites)
+                    foreach (var obj in site.objs)
+                        if (obj.k == BakedRail)
+                        {
+                            Require(obj.i[0] == expectedMesh++, "Неверная ссылка на полигональный меш.");
+                            Require(obj.i[0] < meshes.Length, "Полигональный меш отсутствует.");
+                        }
+                Require(expectedMesh == meshes.Length, "Число полигональных мешей не совпадает с манифестом.");
+            }
+            Require(input.Position == input.Length, "Лишние данные после запечённой геометрии.");
+            return new Geometry { bytes = bytes, parts = parts, meshes = meshes };
+        }
+
+        static PolygonMesh ReadPolygonMesh(BinaryReader reader)
+        {
+            int vertices = reader.ReadInt32(), indices = reader.ReadInt32(), rawLength = reader.ReadInt32(), packedLength = reader.ReadInt32();
+            Require(vertices >= 0 && vertices <= 1_000_000 && indices >= 0 && indices <= 6_000_000 &&
+                indices % 3 == 0 && ((vertices == 0 && indices == 0) || (vertices > 0 && indices > 0)),
+                "Недопустимый размер полигонального меша.");
+            long exact = (long)vertices * 28 + (long)indices * 4;
+            Require(exact == rawLength && ((rawLength == 0 && packedLength == 0) || packedLength > 0) &&
+                packedLength <= reader.BaseStream.Length - reader.BaseStream.Position - 32,
+                "Неверный размер блока полигонального меша.");
+            byte[] expectedHash = reader.ReadBytes(32);
+            byte[] packed = reader.ReadBytes(packedLength);
+            byte[] raw = rawLength == 0 ? Array.Empty<byte>() : InflateExact(packed, rawLength);
+            Require(HashEquals(expectedHash, Sha256Bytes(raw)), "Контрольная сумма полигонального меша не совпала.");
+            using var source = new BinaryReader(new MemoryStream(raw, false));
+            var mesh = new PolygonMesh { vertices = new Vector3[vertices], normals = new Vector3[vertices], colors = new Color32[vertices], triangles = new int[indices] };
+            for (int i = 0; i < vertices; i++)
+            {
+                mesh.vertices[i] = ReadVector(source); mesh.normals[i] = ReadVector(source);
+                mesh.colors[i] = new Color32(source.ReadByte(), source.ReadByte(), source.ReadByte(), source.ReadByte());
+                Require(Finite(mesh.vertices[i]) && Finite(mesh.normals[i]) && Mathf.Abs(mesh.normals[i].sqrMagnitude - 1f) < 0.002f,
+                    "В полигональном меше есть неверные вершины или нормали.");
+            }
+            for (int i = 0; i < indices; i++)
+            {
+                int index = source.ReadInt32();
+                Require(index >= 0 && index < vertices, "Индекс полигонального меша за пределами вершин.");
+                mesh.triangles[i] = index;
+            }
+            return mesh;
+        }
+
+        static byte[] Sha256Bytes(byte[] bytes)
+        {
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            return sha.ComputeHash(bytes);
+        }
+
+        static bool HashEquals(byte[] a, byte[] b)
+        {
+            if (a.Length != b.Length) return false;
+            int d = 0; for (int i = 0; i < a.Length; i++) d |= a[i] ^ b[i]; return d == 0;
         }
 
         static Part ReadPart(BinaryReader reader)
@@ -180,6 +268,7 @@ namespace FoxLife
         {
             int captured = 0, newParts = 0, copied = 0, parts = 0;
             long cells = 0, filled = 0, verifyTicks = 0;
+            var polygonRecords = new List<byte[]>();
             var stringIndices = new Dictionary<string, int>(StringComparer.Ordinal);
             for (int i = 0; i < manifest.strings.Count; i++) stringIndices.TryAdd(manifest.strings[i], i);
             writer.Write(GeometryFile, stream =>
@@ -206,8 +295,10 @@ namespace FoxLife
                                 copied++;
                             }
                         }
-                        else if (IsStaticRecipe(obj.k)) Capture(site, obj);
+                        else if (IsStaticRecipe(obj.k) || obj.k == "Rails" || obj.k == "RailLoop") Capture(site, obj);
                     }
+                output.Write(polygonRecords.Count);
+                foreach (byte[] record in polygonRecords) output.Write(record);
                 output.Flush();
                 stream.Position = 8;
                 output.Write(parts);
@@ -216,11 +307,15 @@ namespace FoxLife
                     int first = parts;
                     int depth = Landmarks.DepthSlot(manifest.sites[site].kind, site);
                     bool house = obj.k == "House";
+                    bool rails = obj.k == "Rails" || obj.k == "RailLoop";
+                    int polygonIndex = -1;
+                    var bakedPortalNames = new List<string>();
                     var names = new List<int>(3) { first };
                     obj.components = new List<ComponentRec>();
                     landmarks.CaptureStaticModel(obj, height, (vox, name, pos, yaw, shadows) =>
                     {
                         var stats = WritePart(output, vox, pos, yaw, depth, shadows, out long checkedTicks);
+                        if (rails) bakedPortalNames.Add(name);
                         cells += stats.cells;
                         filled += stats.filled;
                         verifyTicks += checkedTicks;
@@ -236,21 +331,76 @@ namespace FoxLife
                     }, (kind, part, parent, pos, rot, values, type) => obj.components.Add(new ComponentRec {
                         kind = kind, part = part, parent = parent, type = type,
                         p = new[] { pos.x, pos.y, pos.z }, r = new[] { rot.x, rot.y, rot.z, rot.w }, v = values
-                    }), tramLines);
+                    }), tramLines, (vertices, normals, colors, triangles) =>
+                    {
+                        Require(rails && polygonIndex < 0, $"Рецепт «{obj.k}» создал неожиданный полигональный меш.");
+                        polygonIndex = polygonRecords.Count;
+                        polygonRecords.Add(WritePolygonMesh(vertices, normals, colors, triangles));
+                    });
                     int count = parts - first;
-                    Require(house ? count >= 1 && count <= 2 : count == (obj.k == "Barn" || obj.k == "Garden" ? 2 : 1),
+                    Require(rails ? polygonIndex >= 0 : house ? count >= 1 && count <= 2 : count == (obj.k == "Barn" || obj.k == "Garden" ? 2 : 1),
                         $"Рецепт «{obj.k}», место №{site}, дал неожиданное число моделей: {count}.");
-                    obj.k = house ? BakedHouse : BakedModel;
-                    obj.f = Array.Empty<float>();
-                    obj.i = house ? new[] { first, count } : names.ToArray();
+                    if (rails)
+                    {
+                        var refs = new int[3 + count]; refs[0] = polygonIndex; refs[1] = first; refs[2] = count;
+                        for (int i = 0; i < count; i++)
+                        {
+                            string portalName = bakedPortalNames[i];
+                            if (!stringIndices.TryGetValue(portalName, out int index))
+                            { index = manifest.strings.Count; manifest.strings.Add(portalName); stringIndices.Add(portalName, index); }
+                            refs[3 + i] = index;
+                        }
+                        obj.k = BakedRail; obj.f = Array.Empty<float>(); obj.i = refs;
+                    }
+                    else
+                    {
+                        obj.k = house ? BakedHouse : BakedModel;
+                        obj.f = Array.Empty<float>();
+                        obj.i = house ? new[] { first, count } : names.ToArray();
+                    }
                     captured++;
-                    newParts += count;
+                    newParts += rails ? 1 + count : count;
                 }
             });
             long bytes = new FileInfo(Path.Combine(writer.DirectoryPath, GeometryFile)).Length;
             log($"ВОКСЕЛИ запечено: записей {captured}, новых частей {newParts}, прежних частей {copied}, " +
                 $"в новых частях клеток {cells}, занято {filled}, точная сверка {verifyTicks * 1000.0 / Stopwatch.Frequency:0.0} мс. " +
-                $"Всего частей {parts}, слой {bytes} Б.");
+                $"Всего воксельных частей {parts}, полигональных мешей {polygonRecords.Count}, слой {bytes} Б.");
+        }
+
+        static byte[] WritePolygonMesh(List<Vector3> vertices, List<Vector3> normals, List<Color32> colors, List<int> triangles)
+        {
+            Require(vertices.Count <= 1_000_000 && normals.Count == vertices.Count &&
+                colors.Count == vertices.Count && triangles.Count <= 6_000_000 && triangles.Count % 3 == 0 &&
+                ((vertices.Count == 0) == (triangles.Count == 0)),
+                "Неверные массивы исходного полигонального меша.");
+            using var rawStream = new MemoryStream();
+            using (var rawWriter = new BinaryWriter(rawStream, System.Text.Encoding.UTF8, true))
+            {
+                for (int i = 0; i < vertices.Count; i++)
+                {
+                    Require(Finite(vertices[i]) && Finite(normals[i]) && Mathf.Abs(normals[i].sqrMagnitude - 1f) < 0.002f,
+                        "Исходный полигональный меш содержит неверные вершины или нормали.");
+                    WriteVector(rawWriter, vertices[i]); WriteVector(rawWriter, normals[i]);
+                    rawWriter.Write(colors[i].r); rawWriter.Write(colors[i].g); rawWriter.Write(colors[i].b); rawWriter.Write(colors[i].a);
+                }
+                foreach (int index in triangles)
+                { Require(index >= 0 && index < vertices.Count, "Индекс исходного меша за пределами вершин."); rawWriter.Write(index); }
+            }
+            byte[] raw = rawStream.ToArray(), packed = rawStream.Length == 0 ? Array.Empty<byte>() : Deflate(raw), hash = Sha256Bytes(raw);
+            byte[] roundtrip = raw.Length == 0 ? Array.Empty<byte>() : InflateExact(packed, raw.Length);
+            using var verify = new BinaryReader(new MemoryStream(roundtrip, false));
+            for (int i = 0; i < vertices.Count; i++)
+                Require(ReadVector(verify).Equals(vertices[i]) && ReadVector(verify).Equals(normals[i]) &&
+                    verify.ReadByte() == colors[i].r && verify.ReadByte() == colors[i].g &&
+                    verify.ReadByte() == colors[i].b && verify.ReadByte() == colors[i].a,
+                    $"Полигональная вершина {i} изменилась при запекании.");
+            for (int i = 0; i < triangles.Count; i++)
+                Require(verify.ReadInt32() == triangles[i], $"Индекс полигона {i} изменился при запекании.");
+            using var record = new MemoryStream(); using var writer = new BinaryWriter(record);
+            writer.Write(vertices.Count); writer.Write(triangles.Count); writer.Write(raw.Length); writer.Write(packed.Length);
+            writer.Write(hash); writer.Write(packed); writer.Flush();
+            return record.ToArray();
         }
 
         static (int cells, int filled) WritePart(BinaryWriter output, Vox vox,

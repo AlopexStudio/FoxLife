@@ -696,7 +696,8 @@ namespace FoxLife
                 OBox(v, n, c, t, a + q * new Vector3(0, 0.06f, 0), new Vector3(2.1f, 0.12f, 0.35f), q, sleeper);
                 foreach (var sx in new[] { -0.72f, 0.72f }) OBox(v, n, c, t, mid + q * new Vector3(sx, 0.18f, 0), new Vector3(0.14f, 0.14f, len + 0.1f), q, rail);
             }
-            if (v.Count == 0) return;
+            if (v.Count == 0) { CapturePolygonMesh(v, n, c, t); return; }
+            if (CapturePolygonMesh(v, n, c, t)) return;
             var mesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32, name = "vox" };
             mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetColors(c); mesh.SetTriangles(t, 0); mesh.RecalculateBounds(); mesh.UploadMeshData(true);
             var go = new GameObject("Разворотное кольцо"); go.transform.SetParent(root, false);
@@ -721,7 +722,7 @@ namespace FoxLife
                 if (m0 == 2 && m1 != 2) TunnelPortal(a, -d / len);
                 if (m0 == 2 && m1 == 2) continue; // в тоннеле
                 bool valley = line.inValley[i] && line.inValley[i + 1];
-                float gh = G(mid.x, mid.z);
+                float gh = ModelHeight(new Vector2(mid.x, mid.z));
                 bool bridge = !valley && (m0 == 1 || m1 == 1 || gh < 0.2f || mid.y - gh > 1.2f);
                 // двойной путь: две колеи на общей насыпи — встречные вагоны расходятся
                 const float gap = WorldGraph.TrackGap;
@@ -743,7 +744,8 @@ namespace FoxLife
                         OBox(v, n, c, t, mid + q * new Vector3(sx, 0.35f, 0), new Vector3(0.12f, 0.6f, len + 0.04f), q, White);
                 }
             }
-            if (v.Count == 0) return;
+            if (v.Count == 0) { CapturePolygonMesh(v, n, c, t); return; }
+            if (CapturePolygonMesh(v, n, c, t)) return;
             var mesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32, name = "vox" };
             mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetColors(c); mesh.SetTriangles(t, 0); mesh.RecalculateBounds();
             mesh.UploadMeshData(true);

@@ -1,6 +1,7 @@
 """Просмотр запечённых воксельных моделей из опубликованной карты FoxLife."""
 
 import argparse
+import hashlib
 import json
 import math
 import struct
@@ -16,9 +17,10 @@ PART = struct.Struct("<3H2B8fiHHi")
 
 def models(directory):
     manifest = json.loads((directory / "world.json").read_bytes())
-    if manifest["version"] not in (5, 6, 7, 8):
-        raise ValueError("Для просмотра нужна карта формата 5–8.")
+    if manifest["version"] not in (5, 6, 7, 8, 9):
+        raise ValueError("Для просмотра нужна карта формата 5–9.")
     names = []
+    mesh_refs = []
     for site, record in enumerate(manifest["sites"]):
         for i, obj in enumerate(record["objs"]):
             components = obj.get("components") or []
@@ -35,6 +37,14 @@ def models(directory):
                     len(component.get("p", [])) != 3 or len(component.get("r", [])) != 4 or
                     not all(math.isfinite(x) for x in component["p"] + component["r"] + values)):
                     raise ValueError(f"Неверное описание компонента {kind!r} в месте {site}.")
+                if abs(sum(value * value for value in component["r"]) - 1) >= 0.001:
+                    raise ValueError(f"Ненормированный кватернион компонента в месте {site}.")
+                if component["parent"] >= 0 and components[component["parent"]].get("part") != component["part"]:
+                    raise ValueError(f"Родитель компонента принадлежит другой части в месте {site}.")
+                if kind == "Turn" and (component["parent"] < 0 or
+                    components[component["parent"]].get("kind") != "Light" or
+                    components[component["parent"]].get("type") != 2):
+                    raise ValueError(f"Turn не привязан к точечному свету в месте {site}.")
                 if kind == "Light" and (component.get("type") not in (0, 2) or values[0] <= 0 or
                     component["type"] == 0 and not 0 < values[2] <= 179):
                     raise ValueError(f"Неверные параметры света в месте {site}.")
@@ -55,6 +65,19 @@ def models(directory):
                 ):
                     raise ValueError(f"Неверные имена частей в месте {site}.")
                 parts = [strings[index] for index in indices]
+            elif obj["k"] == "BakedRail":
+                if (manifest["version"] < 9 or len(obj["i"]) < 3 or len(obj["i"]) != 3 + obj["i"][2] or
+                    obj["i"][0] < 0 or obj["i"][1] < 0 or obj["i"][2] < 0 or
+                    any(index < 0 or index >= len(manifest["strings"]) or not manifest["strings"][index]
+                        for index in obj["i"][3:]) or obj.get("components")):
+                    raise ValueError(f"Неверная запись полигональных рельсов в месте {site}.")
+                mesh_refs.append(obj["i"][0])
+                first, count = obj["i"][1:3]
+                if first != len(names):
+                    raise ValueError(f"Неверная ссылка на порталы в месте {site}.")
+                parts = [manifest["strings"][index] for index in obj["i"][3:]]
+                names.extend((site, i, part, name) for part, name in enumerate(parts))
+                continue
             else:
                 continue
             if first != len(names):
@@ -65,7 +88,7 @@ def models(directory):
 
     data = (directory / GEOMETRY_FILE).read_bytes()
     magic, version, reserved, count = HEADER.unpack_from(data)
-    if (magic, version, reserved, count) != (b"FVOX", 1, 0, len(names)):
+    if (magic, version, reserved, count) not in ((b"FVOX", 1, 0, len(names)), (b"FVOX", 2, 0, len(names))):
         raise ValueError("Неверный заголовок слоя геометрии.")
     offset = HEADER.size
     for site, obj, part, name in names:
@@ -106,6 +129,38 @@ def models(directory):
             "shadows": bool(flags & 1), "depth_bias": (flags >> 1) / 4,
             "palette": palette, "packed": packed, "filled": filled,
         }, mask, colors
+    if version == 2:
+        if len(data) - offset < 4:
+            raise ValueError("Не указан размер слоя полигональных мешей.")
+        mesh_count, = struct.unpack_from("<i", data, offset)
+        offset += 4
+        if mesh_count != sum(obj["k"] == "BakedRail" for site in manifest["sites"] for obj in site["objs"]):
+            raise ValueError("Число полигональных мешей не совпадает с манифестом.")
+        if mesh_refs != list(range(mesh_count)):
+            raise ValueError("Ссылки на полигональные меши идут не по порядку.")
+        for mesh_index in range(mesh_count):
+            if len(data) - offset < 48:
+                raise ValueError("Оборван заголовок полигонального меша.")
+            vertices, indices, raw_size, packed_size = struct.unpack_from("<4i", data, offset)
+            offset += 16
+            digest = data[offset:offset + 32]
+            offset += 32
+            if not (0 <= vertices <= 1_000_000 and 0 <= indices <= 6_000_000 and indices % 3 == 0 and
+                    ((vertices == 0 and indices == 0) or (vertices > 0 and indices > 0)) and
+                    raw_size == vertices * 28 + indices * 4 and
+                    ((raw_size == 0 and packed_size == 0) or packed_size > 0) and packed_size <= len(data) - offset):
+                raise ValueError(f"Неверный размер полигонального меша {mesh_index}.")
+            decoder = zlib.decompressobj(wbits=-15) if packed_size else None
+            raw = decoder.decompress(data[offset:offset + packed_size], raw_size + 1) if decoder else b""
+            offset += packed_size
+            if len(raw) != raw_size or decoder and (not decoder.eof or decoder.unused_data) or hashlib.sha256(raw).digest() != digest:
+                raise ValueError(f"Неверная контрольная сумма полигонального меша {mesh_index}.")
+            for x, y, z, nx, ny, nz, *_rgba in struct.iter_unpack("<6f4B", raw[:vertices * 28]):
+                if not all(map(math.isfinite, (x, y, z, nx, ny, nz))) or abs(nx * nx + ny * ny + nz * nz - 1) >= 0.002:
+                    raise ValueError(f"Неверная вершина или нормаль в полигональном меше {mesh_index}.")
+            mesh_indices = raw[vertices * 28:]
+            if any(index < 0 or index >= vertices for (index,) in struct.iter_unpack("<i", mesh_indices)):
+                raise ValueError(f"Индекс за границами полигонального меша {mesh_index}.")
     if offset != len(data):
         raise ValueError("Лишние байты в слое геометрии.")
 
@@ -153,6 +208,7 @@ def main():
     args = parser.parse_args()
     try:
         directory = resolve_world(args.world)
+        manifest = json.loads((directory / "world.json").read_bytes())
         sites = set()
         parts = filled = glowing = indexed = raw_dense = 0
         for model, mask, colors in models(directory):
@@ -167,9 +223,10 @@ def main():
         if args.site is not None and args.site not in sites:
             parser.error(f"Место {args.site} не содержит запечённых моделей.")
         size = (directory / GEOMETRY_FILE).stat().st_size
-        print(f"Мест с готовой геометрией: {len(sites)}. Моделей: {parts}, с палитрой: {indexed}. "
+        print(f"Мест с готовой геометрией: {len(sites)}. Vox-моделей: {parts}, с палитрой: {indexed}. "
               f"Занятых клеток: {filled}, светящихся: {glowing}. Слой: {size} Б. "
-              f"Плотные массивы Vox: {raw_dense} Б без заголовков.")
+              f"Плотные массивы Vox: {raw_dense} Б без заголовков. "
+              f"Полигональных рельсовых мешей: {sum(obj['k'] == 'BakedRail' for site in manifest['sites'] for obj in site['objs'])}.")
     except (OSError, ValueError, struct.error, zlib.error) as error:
         parser.exit(1, f"Ошибка формата: {error}\n")
 

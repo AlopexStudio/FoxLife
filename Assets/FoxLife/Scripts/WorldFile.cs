@@ -25,7 +25,7 @@ namespace FoxLife
     /// </summary>
     public static partial class WorldFile
     {
-        public const int Version = 8;
+        public const int Version = 9;
         public const int Region = 256;                  // столбиков в куске земли (64 м)
         public const int CX = Island.W * 4, CZ = Island.H * 4; // столбиков 25 см
         public const int RX = (CX + Region - 1) / Region, RZ = (CZ + Region - 1) / Region;

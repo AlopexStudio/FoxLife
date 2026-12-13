@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import struct
 import subprocess
 
 from house_geometry import models
@@ -37,6 +38,8 @@ def check(before, after):
         check_67(old_dir, new_dir, old, new)
     elif (old["version"], new["version"]) == (7, 8):
         check_78(old_dir, new_dir, old, new)
+    elif (old["version"], new["version"]) == (8, 9):
+        check_89(old_dir, new_dir, old, new)
     else:
         raise AssertionError(f"Неподдерживаемый переход форматов: {old['version']} → {new['version']}.")
 
@@ -66,15 +69,46 @@ def model_groups(directory):
 
 def raw_parts(directory):
     data = (directory / GEOMETRY_FILE).read_bytes()
-    _, _, _, count = GEOMETRY_HEADER.unpack_from(data)
+    _, version, _, count = GEOMETRY_HEADER.unpack_from(data)
+    assert version in (1, 2)
     offset, chunks = GEOMETRY_HEADER.size, []
     for _ in range(count):
         packed = PART_HEADER.unpack_from(data, offset)[-1]
         end = offset + PART_HEADER.size + packed
         chunks.append(data[offset:end])
         offset = end
+    if version == 2:
+        mesh_count, = struct.unpack_from("<i", data, offset)
+        offset += 4
+        for _ in range(mesh_count):
+            _, _, _, packed = struct.unpack_from("<4i", data, offset)
+            offset += 48 + packed
     assert offset == len(data)
     return chunks
+
+
+def polygon_meshes(directory):
+    data = (directory / GEOMETRY_FILE).read_bytes()
+    _, version, _, count = GEOMETRY_HEADER.unpack_from(data)
+    offset, chunks = GEOMETRY_HEADER.size, []
+    for _ in range(count):
+        packed = PART_HEADER.unpack_from(data, offset)[-1]
+        end = offset + PART_HEADER.size + packed
+        chunks.append(data[offset:end])
+        offset = end
+    if version == 1:
+        assert offset == len(data)
+        return []
+    mesh_count, = struct.unpack_from("<i", data, offset)
+    offset += 4
+    records = []
+    for _ in range(mesh_count):
+        vertices, indices, raw_size, packed_size = struct.unpack_from("<4i", data, offset)
+        end = offset + 48 + packed_size
+        records.append((vertices, indices, raw_size, data[offset + 16:offset + 48], data[offset + 48:end]))
+        offset = end
+    assert offset == len(data)
+    return records
 
 
 def check_56(old_dir, new_dir, old, new):
@@ -206,6 +240,43 @@ def check_78(old_dir, new_dir, old, new):
     print(f"Формат 7 → 8: {len(converted)} записей с компонентами; прежние модели скопированы побайтно.")
 
 
+def check_89(old_dir, new_dir, old, new):
+    check_common(old, new)
+    conversions = [(site, oi, obj["k"]) for site, row in enumerate(old["sites"])
+                   for oi, obj in enumerate(row["objs"]) if obj["k"] in {"Rails", "RailLoop"}]
+    assert Counter(kind for _, _, kind in conversions) == {"Rails": 16, "RailLoop": 2}
+    old_parts, new_parts = model_groups(old_dir), model_groups(new_dir)
+    old_binary, new_binary = raw_parts(old_dir), raw_parts(new_dir)
+    preserved = 0
+    for site, row in enumerate(old["sites"]):
+        for oi, obj in enumerate(row["objs"]):
+            if obj["k"] not in {"BakedHouse", "BakedModel"}:
+                continue
+            key = site, oi
+            assert new_parts[key] == old_parts[key], key
+            count = obj["i"][1] if obj["k"] == "BakedHouse" else len(obj["i"]) - 1
+            a, b = obj["i"][0], new["sites"][site]["objs"][oi]["i"][0]
+            migrated = new["sites"][site]["objs"][oi]
+            assert migrated["k"] == obj["k"] and migrated["f"] == obj["f"]
+            assert migrated["i"][1:] == obj["i"][1:] and migrated.get("components") == obj.get("components"), key
+            assert old_binary[a:a + count] == new_binary[b:b + count], key
+            preserved += count
+    assert preserved == 578, preserved
+    for site, oi, kind in conversions:
+        obj = new["sites"][site]["objs"][oi]
+        assert obj["k"] == "BakedRail" and len(obj["i"]) == 3 + obj["i"][2], (site, oi, kind)
+        assert not obj.get("components") and obj["f"] == []
+        if kind == "Rails": assert obj["i"][2] >= 0
+        if kind == "RailLoop": assert obj["i"][2] == 0
+    meshes = polygon_meshes(new_dir)
+    assert len(meshes) == 18
+    assert all(v >= 0 and i >= 0 and i % 3 == 0 and ((v == 0 and i == 0) or (v > 0 and i > 0)) and
+               raw == v * 28 + i * 4 and digest for v, i, raw, digest, _ in meshes)
+    assert len(old_binary) == 578 and len(new_binary) == 578 + sum(
+        new["sites"][s]["objs"][i]["i"][2] for s, i, _ in conversions)
+    print(f"Формат 8 → 9: 16 Rails и 2 RailLoop перенесены в 18 полигональных мешей; все {preserved} прежних воксельных моделей сохранены побайтно.")
+
+
 def check_changed_count(before, unity, project, scratch):
     old_dir = resolve_world(before)
     source = read_manifest(old_dir)
@@ -232,13 +303,13 @@ def check_changed_count(before, unity, project, scratch):
     subprocess.run(command, check=True)
     migrated_dir = resolve_world(map_root)
     migrated = read_manifest(migrated_dir)
-    assert migrated["version"] == 8
+    assert migrated["version"] == 9
     assert sum(obj["k"] == "Garden" for site in migrated["sites"] for obj in site["objs"]) == 0
     expected_parts = sum(len(group) for group in model_groups(old_dir).values()) + sum(
         (2 if obj["k"] == "Garden" else 1)
         for site in source["sites"] for obj in site["objs"]
         if obj["k"] in {"Garden", "Bridge", "Lighthouse", "Crystals", *STATIC_057, *STATIC_058}
-    )
+    ) + sum(obj["i"][2] for site in migrated["sites"] for obj in site["objs"] if obj["k"] == "BakedRail")
     assert len(list(models(migrated_dir))) == expected_parts
     old_groups, new_groups = model_groups(old_dir), model_groups(migrated_dir)
     preserved_models = 0

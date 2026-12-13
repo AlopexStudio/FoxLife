@@ -402,8 +402,18 @@ namespace FoxLife
 
         static void ValidateObject(WorldJson d, ObjRec obj, int site)
         {
-            Require(obj != null && obj.k != null && (obj.k == BakedModel || objectShapes.ContainsKey(obj.k)),
+            Require(obj != null && obj.k != null && (obj.k == BakedModel || obj.k == BakedRail || objectShapes.ContainsKey(obj.k)),
                 $"Неизвестный вид постройки в месте №{site}.");
+            if (obj.k == BakedRail)
+            {
+                Require(d.version == Version && obj.i?.Length >= 3 && obj.i[0] >= 0 && obj.i[1] >= 0 &&
+                    obj.i[2] >= 0 && obj.i.Length == 3 + obj.i[2] && obj.f != null && obj.f.Length == 0 &&
+                    (obj.components == null || obj.components.Count == 0), $"Неверная запись запечённых рельсов в месте №{site}.");
+                for (int i = 3; i < obj.i.Length; i++)
+                    Require(Index(obj.i[i], d.strings.Count) && !string.IsNullOrEmpty(d.strings[obj.i[i]]),
+                        $"Неверное имя портала рельсов в месте №{site}.");
+                return;
+            }
             if (obj.k == BakedModel)
             {
                 Require(d.version >= 6 && d.version <= Version && obj.i != null && obj.i.Length >= 2,
@@ -419,8 +429,18 @@ namespace FoxLife
                         c.v != null && (c.parent < 0 || c.parent < obj.components.Count),
                         $"Неверный функциональный компонент модели в месте №{site}.");
                     Floats(c.p, 3, c.kind); Floats(c.r, 4, c.kind); Floats(c.v, c.kind == "Light" ? 6 : c.kind == "BridgeMark" ? 2 : 1, c.kind);
+                    float q2 = c.r[0] * c.r[0] + c.r[1] * c.r[1] + c.r[2] * c.r[2] + c.r[3] * c.r[3];
+                    Require(Mathf.Abs(q2 - 1f) < 0.001f, "Кватернион функционального компонента не нормирован.");
                     Require(c.parent == -1 || c.parent == -2 || Index(c.parent, obj.components.IndexOf(c)),
                         $"Неверная иерархия функциональных компонентов в месте №{site}.");
+                    if (c.parent >= 0)
+                        Require(obj.components[c.parent] != null && obj.components[c.parent].part == c.part,
+                            "Родитель функционального компонента принадлежит другой части модели.");
+                    if (c.kind == "Turn")
+                        Require(c.parent >= 0 && obj.components[c.parent].kind == "Light" && obj.components[c.parent].type == (int)LightType.Point,
+                            "Вращающийся компонент не принадлежит родителю-точечному свету.");
+                    if (c.kind == "BridgeMark")
+                        Require(c.parent == -2 || c.parent == -1, "Метка моста должна быть дочерней к геометрии модели.");
                     if (c.kind == "BridgeMark") Require(c.v[0] > 0 && c.v[1] > 0, "Неверные размеры метки моста.");
                     if (c.kind == "Light") Require((c.type == (int)LightType.Point || c.type == (int)LightType.Spot) && c.v[0] > 0 && c.v[1] >= 0 &&
                         (c.type != (int)LightType.Spot || c.v[2] > 0 && c.v[2] <= 179), "Неверные параметры запечённого света.");

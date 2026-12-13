@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import struct
 import subprocess
 import zlib
 from pathlib import Path
@@ -74,8 +75,8 @@ def write_maps(root, files, legacy):
         return compressor.compress(data) + compressor.flush()
 
     document = json.loads(files["world.json"].decode("utf-8-sig"))
-    if document["version"] not in (7, 8):
-        raise ValueError("Для фикстур требуется опубликованная карта формата 7 или 8.")
+    if document["version"] not in (7, 8, 9):
+        raise ValueError("Для фикстур требуется опубликованная карта формата 7, 8 или 9.")
     complete = manifest(files.copy(), document)
     no_trees = json.loads(files["town.foxtown"].decode("utf-8-sig"))
     no_trees.update(trees=[], flowers=[])
@@ -113,9 +114,19 @@ def write_maps(root, files, legacy):
                              change_file(GEOMETRY_FILE, lambda b: b[:18] + b"\xff" + b[19:], update_checksum=True)),
         "corrupt-geometry-stream": ("Неверный Deflate первой модели при корректном SHA-256",
                                     change_file(GEOMETRY_FILE, lambda b: b[:64] + b"\x07" + b[65:], update_checksum=True)),
+        "bad-polygon-mesh-size": ("Недопустимый размер полигонального меша при корректном SHA-256",
+                                  change_file(GEOMETRY_FILE, lambda b: mutate_polygon(b, "size"), update_checksum=True)),
+        "bad-polygon-mesh-checksum": ("Неверная внутренняя SHA-256 полигонального меша",
+                                      change_file(GEOMETRY_FILE, lambda b: mutate_polygon(b, "checksum"), update_checksum=True)),
+        "bad-polygon-mesh-index": ("Индекс за границами полигонального меша при корректных SHA-256",
+                                    change_file(GEOMETRY_FILE, lambda b: mutate_polygon(b, "index"), update_checksum=True)),
+        "bad-component-quaternion": ("Ненормированный кватернион компонента",
+                                     change_manifest(sites=mutate_components(document, "quaternion"))),
+        "bad-component-parent-part": ("Родитель компонента принадлежит другой части модели",
+                                      change_manifest(sites=mutate_components(document, "parent"))),
         "bad-geometry-reference": ("Повторная ссылка на модель при корректном манифесте",
                                    change_manifest(sites=wrong_geometry_reference(document))),
-        "house-recipe": ("Рецепт обычного дома в карте формата 7",
+        "house-recipe": (f"Рецепт обычного дома в карте формата {document['version']}",
                          change_manifest(sites=wrong_geometry_reference(document, recipe=True))),
         "bad-manifest-hash": ("Манифест изменён после публикации", complete),
         "missing-pointer": ("Отсутствует указатель", complete),
@@ -152,6 +163,69 @@ def wrong_geometry_reference(document, recipe=False):
     else:
         house["i"][0] += 1
     return sites
+
+
+def mutate_polygon(data, kind):
+    result = bytearray(data)
+    _, version, _, voxel_count = struct.unpack_from("<4sHHi", result)
+    if version != 2:
+        raise ValueError("Проверка полигонального меша требует geometry.bin v2.")
+    offset = 12
+    part = struct.Struct("<3H2B8fiHHi")
+    for _ in range(voxel_count):
+        packed, = struct.unpack_from("<i", result, offset + part.size - 4)
+        offset += part.size + packed
+    mesh_count, = struct.unpack_from("<i", result, offset)
+    offset += 4
+    for _ in range(mesh_count):
+        mesh_start = offset
+        vertices, indices, raw_size, packed_size = struct.unpack_from("<4i", result, offset)
+        if kind == "size":
+            if vertices == 0:
+                offset += 48 + packed_size
+                continue
+            struct.pack_into("<i", result, offset, vertices + 1)
+            return bytes(result)
+        digest_start, packed_start = offset + 16, offset + 48
+        packed = bytes(result[packed_start:packed_start + packed_size])
+        if kind == "checksum":
+            if vertices == 0:
+                offset += 48 + packed_size
+                continue
+            result[digest_start] ^= 0x80
+            return bytes(result)
+        raw = bytearray(zlib.decompress(packed, -15))
+        index_start = vertices * 28
+        current, = struct.unpack_from("<i", raw, index_start)
+        struct.pack_into("<i", raw, index_start, vertices)
+        compressed = deflate(bytes(raw))
+        digest = hashlib.sha256(raw).digest()
+        record = bytearray(struct.pack("<4i", vertices, indices, raw_size, len(compressed)) + digest + compressed)
+        result[mesh_start:mesh_start + 48 + packed_size] = record
+        return bytes(result)
+    raise ValueError("Не найден полигональный меш для фикстуры.")
+
+
+def mutate_components(document, kind):
+    sites = json.loads(as_json(document["sites"]))
+    if kind == "quaternion":
+        target = next(obj for site in sites for obj in site["objs"] if obj["k"] == "BakedModel" and obj.get("components"))
+        target["components"][0]["r"] = [0, 0, 0, 0]
+        return sites
+    target = next(obj for site in sites for obj in site["objs"]
+                  if obj["k"] == "BakedModel" and len(obj["i"]) >= 3)
+    target["components"] = [
+        {"kind": "Light", "part": 0, "parent": -2, "p": [0, 0, 0], "r": [0, 0, 0, 1],
+         "v": [5, 1, 0, 1, 1, 1], "type": 2},
+        {"kind": "Turn", "part": 1, "parent": 0, "p": [0, 0, 0], "r": [0, 0, 0, 1],
+         "v": [36], "type": 0},
+    ]
+    return sites
+
+
+def deflate(data):
+    compressor = zlib.compressobj(wbits=-15)
+    return compressor.compress(data) + compressor.flush()
 
 
 def corrupt_ground(data):

@@ -1269,24 +1269,40 @@ namespace FoxLife
             }
             // остров: вид сверху и зоны (земля и растения подгружаются вокруг камеры)
             yield return IslandTour();
-            var marks = BridgeMark.All.FindAll(m => m != null && m.length > 0 && m.width > 0);
-            bool bridgeWalkable = marks.Exists(m => m.Covers(m.transform.position.x, m.transform.position.z, 0.2f) &&
-                Town.OnBridge(m.transform.position.x, m.transform.position.z));
+            var marks = BridgeMark.All.FindAll(m => m != null && m.Live && m.length > 0 && m.width > 0);
+            bool bridgeWalkable = marks.Count > 0;
+            foreach (var mark in marks)
+            {
+                for (int along = -4; along <= 4 && bridgeWalkable; along++)
+                    for (int across = -2; across <= 2 && bridgeWalkable; across++)
+                    {
+                        float z = mark.length * 0.45f * along / 4f;
+                        float x = Mathf.Max(0f, mark.width * 0.5f - 0.35f) * across / 2f;
+                        var p = mark.transform.TransformPoint(new Vector3(x, 0, z));
+                        float deck = Town.BridgeDeck(p.x, p.z);
+                        bridgeWalkable = mark.Covers(p.x, p.z, 0.2f) && Town.OnBridge(p.x, p.z) &&
+                            float.IsFinite(deck) && Mathf.Abs(deck - (mark.transform.position.y + 0.11f)) < 0.01f;
+                    }
+            }
             Expect("baked.bridge-walkability", marks.Count > 0 && bridgeWalkable,
-                $"Восстановлено меток мостов {marks.Count}; центр настила распознан проходом.");
+                $"Проверены все восстановленные мосты ({marks.Count}): покрытие настила, проход и высота земли по 45 точкам каждого.");
             var turn = FindObjectsByType<Landmarks.Turn>(FindObjectsSortMode.None)
                 .FirstOrDefault(t => t.speed == 36f);
             var point = turn != null ? turn.GetComponent<Light>() : null;
             var spot = turn != null ? turn.GetComponentsInChildren<Light>().FirstOrDefault(l => l.type == LightType.Spot) : null;
+            Vector3 beamDirection = spot != null ? spot.transform.forward : Vector3.zero;
+            yield return new WaitForSeconds(0.6f);
+            bool beamRotated = spot != null && Vector3.Angle(beamDirection, spot.transform.forward) > 0.5f;
             bool lighthouseOk = turn != null && point != null && spot != null && spot != point &&
                 turn.transform == point.transform && spot.transform.parent == turn.transform && point.type == LightType.Point &&
                 Mathf.Abs(point.range - 30f) < 0.01f && Mathf.Abs(point.intensity - 3f * Props.LightK) < 0.01f &&
                 spot.type == LightType.Spot && Mathf.Abs(spot.range - 160f) < 0.01f &&
                 Mathf.Abs(spot.spotAngle - 14f) < 0.01f && Mathf.Abs(spot.intensity - 30f * Props.LightK) < 0.01f &&
                 Mathf.Abs(Quaternion.Angle(spot.transform.localRotation, Quaternion.Euler(4f, 0, 0))) < 0.1f &&
+                beamRotated &&
                 Props.LampLights.Contains(point) && Props.LampLights.Contains(spot);
             Expect("baked.lighthouse-components", lighthouseOk,
-                lighthouseOk ? "Фонарь и прожектор восстановлены с вращающимся родителем и регистрацией освещения." : "Не восстановлена иерархия или параметры маяка.");
+                lighthouseOk ? "Фонарь и прожектор восстановлены; за 0,6 с фактическое направление луча изменилось." : "Не восстановлена иерархия, вращение или параметры маяка.");
             bool crystalLight = Props.LampLights.Exists(l => l != null && l.type == LightType.Point &&
                 Mathf.Abs(l.range - 10f) < 0.01f && Mathf.Abs(l.intensity - 1.4f * Props.LightK) < 0.01f);
             Expect("baked.crystal-light", crystalLight, "Точечное освещение кристаллов зарегистрировано в Props.LampLights.");
