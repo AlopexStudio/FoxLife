@@ -16,10 +16,11 @@ namespace FoxLife
 
         static Geometry geometry;
 
-        internal static (Vox vox, Vector3 pos, float yaw, int depth, bool shadows) ReadHousePart(int index)
+        internal static (Vox vox, Vector3 pos, float yaw, int depth, bool shadows, int arrayBytes) ReadHousePart(int index)
         {
             Part part = geometry.parts[index];
-            return (part.Decode(geometry.bytes, true), part.pos, part.yaw, part.flags >> 1, (part.flags & 1) != 0);
+            return (part.Decode(geometry.bytes, true), part.pos, part.yaw, part.flags >> 1,
+                (part.flags & 1) != 0, part.RawSize + part.Cells * 5);
         }
 
         sealed class Geometry
@@ -35,12 +36,14 @@ namespace FoxLife
             public Vector3 min, pos;
             public byte flags;
             public int Cells => nx * ny * nz;
+            int MaskSize => (Cells + 7) / 8;
+            int ColorWidth => palette == 0 ? 4 : palette <= 256 ? 1 : 2;
+            public int RawSize => MaskSize + palette * 4 + filled * ColorWidth;
 
             public Vox Decode(byte[] bytes, bool create)
             {
-                int maskSize = (Cells + 7) / 8;
-                int width = palette == 0 ? 4 : palette <= 256 ? 1 : 2;
-                byte[] raw = InflateExact(bytes, maskSize + palette * 4 + filled * width, offset, packedSize);
+                int maskSize = MaskSize, width = ColorWidth;
+                byte[] raw = InflateExact(bytes, RawSize, offset, packedSize);
                 int data = maskSize + palette * 4, used = 0;
                 if ((Cells & 7) != 0) Require(raw[maskSize - 1] >> (Cells & 7) == 0, "Лишние биты маски вокселей.");
                 var vox = create ? new Vox(min, size, nx, ny, nz) : null;

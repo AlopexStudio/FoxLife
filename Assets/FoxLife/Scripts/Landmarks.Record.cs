@@ -143,18 +143,18 @@ namespace FoxLife
             ModelHouse(r.V2(), r.F(), r.I(), (HouseKind)r.I(), r.I(), height, part);
         }
 
-        int restoredParts;
-        long decodeTicks, meshTicks, decodeAllocated;
+        int restoredParts, peakPartArrayBytes;
+        long decodeTicks, meshTicks, decodeArrayBytes;
 
         void PlayBakedHouse(int first, int count)
         {
             for (int i = first; i < first + count; i++)
             {
                 long begin = System.Diagnostics.Stopwatch.GetTimestamp();
-                long allocated = GC.GetAllocatedBytesForCurrentThread();
                 var part = WorldFile.ReadHousePart(i);
-                decodeAllocated += GC.GetAllocatedBytesForCurrentThread() - allocated;
                 long decoded = System.Diagnostics.Stopwatch.GetTimestamp();
+                decodeArrayBytes += part.arrayBytes;
+                peakPartArrayBytes = Math.Max(peakPartArrayBytes, part.arrayBytes);
                 if (part.vox.Mesh(LayerMat(part.depth * 0.25f), root, "дом", part.pos, part.yaw, part.shadows) == null)
                     throw new InvalidOperationException($"Запечённая модель №{i} не дала меш.");
                 decodeTicks += decoded - begin;

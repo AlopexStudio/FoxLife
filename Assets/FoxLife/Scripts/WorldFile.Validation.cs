@@ -183,7 +183,7 @@ namespace FoxLife
                     extra = reader.ReadByte();
                 }
             }
-            catch (InvalidDataException e)
+            catch (Exception e) when (e is InvalidDataException || e is IOException)
             {
                 throw new InvalidDataException("Повреждён поток сжатых данных.", e);
             }

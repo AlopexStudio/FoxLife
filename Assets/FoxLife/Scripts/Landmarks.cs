@@ -531,8 +531,8 @@ namespace FoxLife
             root = new GameObject("постройки острова").transform;
             root.SetParent(transform, false);
             BuiltCount = 0;
-            restoredParts = 0;
-            decodeTicks = meshTicks = decodeAllocated = 0;
+            restoredParts = peakPartArrayBytes = 0;
+            decodeTicks = meshTicks = decodeArrayBytes = 0;
             Ensure();
             StartCoroutine(BuildAll());
         }
@@ -567,7 +567,8 @@ namespace FoxLife
             {
                 double ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 Debug.Log($"FoxLife: ВОКСЕЛИ восстановлено {restoredParts} частей, распаковка {decodeTicks * ms:0.0} мс, " +
-                    $"сборка мешей {meshTicks * ms:0.0} мс, выделено при распаковке {decodeAllocated} Б.");
+                    $"сборка мешей {meshTicks * ms:0.0} мс, массивы распаковки {decodeArrayBytes} Б суммарно, " +
+                    $"максимум на часть {peakPartArrayBytes} Б.");
             }
         }
 
