@@ -1,24 +1,45 @@
-"""Проверка перехода FoxLife 0.56 → 0.57 на опубликованных картах."""
+"""Проверка миграций 0.56 → 0.57 и 0.57 → 0.58."""
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
+import copy
+import hashlib
 import json
 from pathlib import Path
+import subprocess
 
 from house_geometry import models
+from house_geometry import HEADER as GEOMETRY_HEADER, PART as PART_HEADER
 from world_generation import GEOMETRY_FILE, resolve_world
 
 
-STATIC = frozenset("""
+STATIC_057 = frozenset("""
     ClockTower DomeHall Fountain Pier Boardwalk Barn HayBales GiantBlossom Gazebo
     Observatory Ruins TreeHouse RopeBridge MushroomHouse Burrow CaveArch
 """.split())
+STATIC_058 = {
+    "Garden": 22, "Beehives": 9, "WoodPile": 8, "StoneCircle": 2,
+    "Chapel": 1, "WizardTower": 1, "Signpost": 54, "Stairs": 84,
+    "TramStop": 8, "Spring": 6,
+}
+
+
+def read_manifest(directory):
+    return json.loads((directory / "world.json").read_bytes())
 
 
 def check(before, after):
     old_dir, new_dir = resolve_world(before), resolve_world(after)
-    old, new = (json.loads((d / "world.json").read_bytes()) for d in (old_dir, new_dir))
-    assert (old["version"], new["version"]) == (5, 6)
+    old, new = read_manifest(old_dir), read_manifest(new_dir)
+    if (old["version"], new["version"]) == (5, 6):
+        check_56(old_dir, new_dir, old, new)
+    elif (old["version"], new["version"]) == (6, 7):
+        check_67(old_dir, new_dir, old, new)
+    else:
+        raise AssertionError(f"Неподдерживаемый переход форматов: {old['version']} → {new['version']}.")
+
+
+def check_common(old, new):
     assert old.keys() == new.keys()
     for key in old.keys() - {"version", "sha256", "sites", "strings"}:
         assert old[key] == new[key], key
@@ -27,62 +48,207 @@ def check(before, after):
     }
     assert old["strings"] == new["strings"][:len(old["strings"])]
     assert len(old["sites"]) == len(new["sites"])
-
-    preserved, converted = set(), {}
     for site, (a, b) in enumerate(zip(old["sites"], new["sites"])):
-        assert {k: v for k, v in a.items() if k != "objs"} == {k: v for k, v in b.items() if k != "objs"}
+        assert {k: v for k, v in a.items() if k != "objs"} == {
+            k: v for k, v in b.items() if k != "objs"
+        }, site
         assert len(a["objs"]) == len(b["objs"]), site
+
+
+def model_groups(directory):
+    groups = defaultdict(list)
+    for model, mask, colors in models(directory):
+        groups[model["site"], model["object"]].append((model, mask, colors))
+    return groups
+
+
+def raw_parts(directory):
+    data = (directory / GEOMETRY_FILE).read_bytes()
+    _, _, _, count = GEOMETRY_HEADER.unpack_from(data)
+    offset, chunks = GEOMETRY_HEADER.size, []
+    for _ in range(count):
+        packed = PART_HEADER.unpack_from(data, offset)[-1]
+        end = offset + PART_HEADER.size + packed
+        chunks.append(data[offset:end])
+        offset = end
+    assert offset == len(data)
+    return chunks
+
+
+def check_56(old_dir, new_dir, old, new):
+    check_common(old, new)
+    converted, preserved = set(), set()
+    for site, (a, b) in enumerate(zip(old["sites"], new["sites"])):
         for i, (src, dst) in enumerate(zip(a["objs"], b["objs"])):
             kind = src["k"]
-            if kind in STATIC:
+            if kind in STATIC_057:
                 assert dst["k"] == "BakedModel" and not dst["f"], (site, i, kind)
-                converted[site, i] = kind
+                converted.add((site, i))
             elif kind == "BakedHouse":
                 assert src["f"] == dst["f"] and src["k"] == dst["k"] and src["i"][1] == dst["i"][1]
                 preserved.add((site, i))
             else:
                 assert src == dst, (site, i, kind)
-    assert len(converted) == 48 and set(converted.values()) == STATIC
+    assert len(converted) == 48 and {old["sites"][s]["objs"][i]["k"] for s, i in converted} == STATIC_057
 
-    houses, counts, names = 0, Counter(), {}
     source = iter(models(old_dir))
+    houses = 0
+    counts, names = Counter(), {}
     for model, mask, colors in models(new_dir):
         key = model["site"], model["object"]
         if key in preserved:
             assert (model, mask, colors) == next(source), key
             houses += 1
+            continue
+        kind = old["sites"][key[0]]["objs"][key[1]]["k"]
+        counts[key] += 1
+        names.setdefault(key, []).append(model["name"])
+        assert model["shadows"] == (kind != "RopeBridge"), key
+        site_kind = new["sites"][key[0]]["kind"]
+        if site_kind == "Stairs":
+            depth = 1.7
+        elif site_kind in {"Pier", "Boardwalk"}:
+            depth = 1.25 + (key[0] & 1) * 0.15
+        elif site_kind in {"Bridge", "BridgeDeck", "GorgeBridge", "Platform", "TramStop"}:
+            depth = 1.0
         else:
-            kind = converted[key]
-            counts[key] += 1
-            names.setdefault(key, []).append(model["name"])
-            assert model["shadows"] == (kind != "RopeBridge"), key
-            site = key[0]
-            site_kind = new["sites"][site]["kind"]
-            if site_kind == "Stairs":
-                depth = 1.7
-            elif site_kind in {"Pier", "Boardwalk"}:
-                depth = 1.25 + (site & 1) * 0.15
-            elif site_kind in {"Bridge", "BridgeDeck", "GorgeBridge", "Platform", "TramStop"}:
-                depth = 1.0
-            else:
-                depth = 0.3 + site % 3 * 0.22
-            assert model["depth_bias"] == round(depth * 4) / 4, key
+            depth = 0.3 + key[0] % 3 * 0.22
+        assert model["depth_bias"] == round(depth * 4) / 4, key
     assert next(source, None) is None and houses == 285
-    for key, kind in converted.items():
+    for key in converted:
+        kind = old["sites"][key[0]]["objs"][key[1]]["k"]
         assert counts[key] == (2 if kind == "Barn" else 1), key
         if kind == "Barn":
             assert names[key] == ["Амбар", "Силос"], key
+    report(old_dir, new_dir, len(converted), len(STATIC_057), sum(counts.values()))
 
+
+def check_67(old_dir, new_dir, old, new):
+    check_common(old, new)
+    converted, preserved = {}, set()
+    for site, (a, b) in enumerate(zip(old["sites"], new["sites"])):
+        for i, (src, dst) in enumerate(zip(a["objs"], b["objs"])):
+            kind = src["k"]
+            if kind in STATIC_058:
+                assert dst["k"] == "BakedModel" and not dst["f"], (site, i, kind)
+                converted[site, i] = kind
+            elif kind in {"BakedHouse", "BakedModel"}:
+                assert dst["k"] == src["k"] and dst["f"] == src["f"], (site, i, kind)
+                assert dst["i"][1:] == src["i"][1:], (site, i, kind)
+                preserved.add((site, i))
+            else:
+                assert src == dst, (site, i, kind)
+    counts = Counter(converted.values())
+    assert dict(counts) == STATIC_058, counts
+    assert len(converted) == 195
+
+    old_parts = model_groups(old_dir)
+    new_parts = model_groups(new_dir)
+    old_binary, new_binary = raw_parts(old_dir), raw_parts(new_dir)
+    old_house_parts = old_model_parts = 0
+    for site, record in enumerate(old["sites"]):
+        for i, obj in enumerate(record["objs"]):
+            if obj["k"] not in {"BakedHouse", "BakedModel"}:
+                continue
+            key = site, i
+            assert new_parts.get(key) == old_parts[key], key
+            count = obj["i"][1] if obj["k"] == "BakedHouse" else len(obj["i"]) - 1
+            old_first, new_first = obj["i"][0], new["sites"][site]["objs"][i]["i"][0]
+            assert old_binary[old_first:old_first + count] == new_binary[new_first:new_first + count], key
+            if obj["k"] == "BakedHouse":
+                old_house_parts += len(old_parts[key])
+            else:
+                old_model_parts += len(old_parts[key])
+    assert old_house_parts == 285
+    assert old_house_parts + old_model_parts == 334
+    assert len(new_parts) == len(old_parts) + len(converted)
+    for key, kind in converted.items():
+        assert len(new_parts[key]) == (2 if kind == "Garden" else 1), key
+        if kind == "Garden":
+            assert [part[0]["name"] for part in new_parts[key]] == ["Огород", "Пугало"], key
+    assert sum(map(len, new_parts.values())) == 551
+    added_models = sum(len(new_parts[k]) for k in converted)
+    report(old_dir, new_dir, len(converted), len(STATIC_058), added_models)
+    print(f"Сохранены все {old_model_parts} прежних частей BakedModel побайтно и по декодированному виду.")
+
+
+def report(old_dir, new_dir, records, types, added_models):
     old_bytes, new_bytes = ((d / GEOMETRY_FILE).stat().st_size for d in (old_dir, new_dir))
-    new_models = sum(counts.values())
-    print(f"Прежние слои и {houses} моделей домов совпали. "
-          f"{len(converted)} записей {len(STATIC)} типов дали {new_models} моделей. "
-          f"Слой: {old_bytes} → {new_bytes} Б (+{new_bytes - old_bytes} Б).")
+    print(f"Прежние слои совпали. {records} записей {types} типов дали {added_models} новых моделей. "
+          f"Слой: {old_bytes} → {new_bytes} Б ({new_bytes - old_bytes:+} Б).")
+
+
+def check_changed_count(before, unity, project, scratch):
+    old_dir = resolve_world(before)
+    source = read_manifest(old_dir)
+    garden_site, garden = next((si, obj) for si, site in enumerate(source["sites"])
+                               for obj in site["objs"] if obj["k"] == "Garden")
+    source_bytes = {path.name: path.read_bytes() for path in old_dir.iterdir() if path.is_file()}
+    mutated = copy.deepcopy(source)
+    mutated["sites"][garden_site]["objs"].append(copy.deepcopy(garden))
+    world_bytes = (json.dumps(mutated, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    generation = hashlib.sha256(world_bytes).hexdigest()
+    map_root = scratch / "changed-count-map"
+    generation_dir = map_root / "generations" / generation
+    generation_dir.mkdir(parents=True)
+    for name, data in source_bytes.items():
+        if name != "world.json":
+            (generation_dir / name).write_bytes(data)
+    (generation_dir / "world.json").write_bytes(world_bytes)
+    (map_root / "active.txt").write_text(generation + "\n", encoding="ascii", newline="\n")
+
+    migration_log = scratch / "changed-count-migration.log"
+    command = [str(unity), "-batchmode", "-quit", "-projectPath", str(project),
+               "-executeMethod", "FoxLifeSetup.UpgradeWorldGeometryAtPath",
+               "-foxgeometry-root", str(map_root), "-logFile", str(migration_log)]
+    subprocess.run(command, check=True)
+    migrated_dir = resolve_world(map_root)
+    migrated = read_manifest(migrated_dir)
+    assert migrated["version"] == 7
+    assert sum(obj["k"] == "Garden" for site in migrated["sites"] for obj in site["objs"]) == 0
+    assert len(list(models(migrated_dir))) == 553
+    old_groups, new_groups = model_groups(old_dir), model_groups(migrated_dir)
+    preserved_models = 0
+    for si, site in enumerate(source["sites"]):
+        for oi, obj in enumerate(site["objs"]):
+            if obj["k"] not in {"BakedHouse", "BakedModel"}:
+                continue
+            key = si, oi
+            assert new_groups[key] == old_groups[key], key
+            if obj["k"] == "BakedModel":
+                preserved_models += len(old_groups[key])
+    assert preserved_models > 0
+    migrated_gardens = sum([part[0]["name"] for part in group] == ["Огород", "Пугало"]
+                           for group in new_groups.values())
+    assert migrated_gardens == 23
+    new_binary = raw_parts(migrated_dir)
+    old_binary = raw_parts(old_dir)
+    for si, site in enumerate(source["sites"]):
+        for oi, obj in enumerate(site["objs"]):
+            if obj["k"] not in {"BakedHouse", "BakedModel"}:
+                continue
+            count = obj["i"][1] if obj["k"] == "BakedHouse" else len(obj["i"]) - 1
+            old_first = obj["i"][0]
+            new_first = migrated["sites"][si]["objs"][oi]["i"][0]
+            assert old_binary[old_first:old_first + count] == new_binary[new_first:new_first + count]
+    print(f"Изменённое количество прошло запекание: 23 огорода, 553 модели; "
+          f"прежние части BakedModel сохранены ({preserved_models}).")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path, help="Корень исходной карты с active.txt")
     parser.add_argument("after", type=Path, help="Корень новой карты с active.txt")
+    parser.add_argument("--changed-count-test", action="store_true",
+                        help="Добавить один рецепт в копию исходной карты и проверить реальную миграцию")
+    parser.add_argument("--unity", type=Path, default=Path("D:/Unity/6000.5.5f1/Editor/Unity.exe"))
+    parser.add_argument("--project", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--scratch", type=Path, default=Path("D:/FoxLife-geometry-test"),
+                        help="Новая временная папка (по умолчанию на D:)")
     args = parser.parse_args()
     check(args.before, args.after)
+    if args.changed_count_test:
+        if args.scratch.exists():
+            parser.error(f"Временная папка должна быть новой: {args.scratch}")
+        args.scratch.mkdir(parents=True)
+        check_changed_count(args.before, args.unity, args.project, args.scratch)

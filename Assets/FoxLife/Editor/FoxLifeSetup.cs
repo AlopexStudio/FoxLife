@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using System;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
@@ -112,7 +113,7 @@ public static class FoxLifeSetup
 
         // свои полноэкранные проходы
         foreach (var old in rd.rendererFeatures.ToArray())
-            if (old != null && (old.name == "Антиблик" || old.name == "Миниатюра")) { rd.rendererFeatures.Remove(old); Object.DestroyImmediate(old, true); }
+            if (old != null && (old.name == "Антиблик" || old.name == "Миниатюра")) { rd.rendererFeatures.Remove(old); UnityEngine.Object.DestroyImmediate(old, true); }
         rd.rendererFeatures.RemoveAll(f => f == null);
         Material Mat(string shader, string file)
         {
@@ -189,6 +190,16 @@ public static class FoxLifeSetup
         string generation = FoxLife.WorldFile.UpgradeStaticGeometry(FoxLife.WorldFile.Dir);
         AssetDatabase.Refresh();
         Debug.Log($"FoxLife: геометрия статических построек опубликована в поколении {generation}.");
+    }
+
+    public static void UpgradeWorldGeometryAtPath()
+    {
+        var args = Environment.GetCommandLineArgs();
+        int option = Array.IndexOf(args, "-foxgeometry-root");
+        if (option < 0 || option + 1 >= args.Length || string.IsNullOrWhiteSpace(args[option + 1]))
+            throw new ArgumentException("Для теста миграции укажите корень карты через -foxgeometry-root.");
+        string generation = FoxLife.WorldFile.UpgradeStaticGeometry(args[option + 1]);
+        Debug.Log($"FoxLife: тестовая геометрия опубликована в поколении {generation}.");
     }
 
     [MenuItem("FoxLife/Build Windows")]

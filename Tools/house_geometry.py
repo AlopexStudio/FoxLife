@@ -16,8 +16,8 @@ PART = struct.Struct("<3H2B8fiHHi")
 
 def models(directory):
     manifest = json.loads((directory / "world.json").read_bytes())
-    if manifest["version"] not in (5, 6):
-        raise ValueError("Для просмотра нужна карта формата 5 или 6.")
+    if manifest["version"] not in (5, 6, 7):
+        raise ValueError("Для просмотра нужна карта формата 5, 6 или 7.")
     names = []
     for site, record in enumerate(manifest["sites"]):
         for i, obj in enumerate(record["objs"]):
@@ -31,7 +31,7 @@ def models(directory):
             elif obj["k"] == "BakedModel":
                 first, *indices = obj["i"]
                 strings = manifest["strings"]
-                if manifest["version"] != 6 or not indices or any(
+                if manifest["version"] < 6 or not indices or any(
                     index < 0 or index >= len(strings) or not strings[index] for index in indices
                 ):
                     raise ValueError(f"Неверные имена частей в месте {site}.")

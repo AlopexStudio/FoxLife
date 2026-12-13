@@ -180,7 +180,6 @@ namespace FoxLife
         {
             int captured = 0, newParts = 0, copied = 0, parts = 0;
             long cells = 0, filled = 0, verifyTicks = 0;
-            var expanded = new Dictionary<string, int>(StringComparer.Ordinal);
             var stringIndices = new Dictionary<string, int>(StringComparer.Ordinal);
             for (int i = 0; i < manifest.strings.Count; i++) stringIndices.TryAdd(manifest.strings[i], i);
             writer.Write(GeometryFile, stream =>
@@ -212,22 +211,11 @@ namespace FoxLife
                 output.Flush();
                 stream.Position = 8;
                 output.Write(parts);
-                foreach (var expected in new Dictionary<string, int>
-                {
-                    ["Garden"] = 22, ["Beehives"] = 9, ["WoodPile"] = 8, ["StoneCircle"] = 2,
-                    ["Chapel"] = 1, ["WizardTower"] = 1, ["Signpost"] = 54, ["Stairs"] = 84,
-                    ["TramStop"] = 8, ["Spring"] = 6
-                })
-                    Require(expanded.TryGetValue(expected.Key, out int actual) && actual == expected.Value,
-                        $"В карте ожидалось записей «{expected.Key}»: {expected.Value}, найдено {actual}.");
-
                 void Capture(int site, ObjRec obj)
                 {
                     int first = parts;
                     int depth = Landmarks.DepthSlot(manifest.sites[site].kind, site);
                     bool house = obj.k == "House";
-                    expanded.TryGetValue(obj.k, out int recipesOfKind);
-                    expanded[obj.k] = recipesOfKind + 1;
                     var names = new List<int>(3) { first };
                     landmarks.CaptureStaticModel(obj, height, (vox, name, pos, yaw, shadows) =>
                     {

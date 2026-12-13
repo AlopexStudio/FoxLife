@@ -34,7 +34,7 @@ python Tools/test_fixtures.py D:/FoxLife-tests/fixtures
 python Tools/worldcheck.py D:/FoxLife-tests/fixtures/maps/complete D:/FoxLife-tests/worldcheck
 ```
 
-Генератор берёт активное поколение формата 6 из проекта или из корня карты, переданного через `--world`. Старую карту и сохранения он извлекает из фиксированных коммитов. Папка назначения должна быть новой. `fixtures.json` содержит исходное поколение, список случаев и SHA-256 каждого файла.
+Генератор берёт активное поколение формата 7 из проекта или из корня карты, переданного через `--world`. Старую карту и сохранения он извлекает из фиксированных коммитов. Папка назначения должна быть новой. `fixtures.json` содержит исходное поколение, список случаев и SHA-256 каждого файла.
 
 - `saves/current.json` содержит ручной падеж «Рыжи», желание Шишки с ID Рыжика и ракурс камеры.
 - `saves/legacy-fields.json` моделирует старые поля в сохранении версии схемы 12. У желания есть имя без ID, ракурс отсутствует. При загрузке ожидается связка желания с Рыжиком, текст «Поговорить с Рыжиком», сохранение 120 очков и камера у выбранной лисички.
@@ -46,7 +46,7 @@ python Tools/worldcheck.py D:/FoxLife-tests/fixtures/maps/complete D:/FoxLife-te
 Передавайте инструментам корень карты, например `Assets/StreamingAssets/World` или
 `Build/FoxLife/FoxLife_Data/StreamingAssets/World`. Корень содержит `active.txt` и `generations/<SHA-256>/`.
 Указатель содержит 64 строчных шестнадцатеричных символа и LF. Идентификатор совпадает с SHA-256 исходных байтов
-`world.json`. Манифест формата 6 хранит SHA-256 остальных восьми файлов.
+`world.json`. Манифест формата 7 хранит SHA-256 восьми файлов карты, включая `geometry.bin`.
 
 `world.json`, `height.bin`, `zone.bin`, `ground.bin`, `plants.bin` и `town.foxtown` задают игровой мир.
 `build.bin` хранит след построек для анализа. `town_items.json` хранит следы предметов для планов домов,
@@ -63,13 +63,22 @@ python Tools/townmap.py $map D:/FoxLife-tests/townmap
 python Tools/house_geometry.py $map --site 34 --output D:/FoxLife-tests/house
 ```
 
-Для перевода карты формата 4 или 5 на формат 6 запустите Unity с
-`-batchmode -quit -executeMethod FoxLifeSetup.UpgradeWorldGeometry`. Команда берёт высоты из исходного поколения,
-копирует семь прежних файлов карты и переносит готовые блоки домов формата 5 побайтно. Для сверки 0.56 и 0.57
-передайте скрипту два корня карты с соответствующими указателями `active.txt`.
+`world_generation.py` проверяет форматы 4–7, `house_geometry.py` читает форматы 5–7.
+Для перевода карты форматов 4–6 на формат 7 запустите Unity с
+`-batchmode -quit -executeMethod FoxLifeSetup.UpgradeWorldGeometry`. Мигратор копирует прежние слои,
+сохраняет `BakedHouse` и `BakedModel`, высоты новых моделей читает из исходной карты. Версия игры 0.58.1
+продолжает использовать формат карты 7.
+
+`test_static_geometry.py` сверяет переходы 5→6 (0.56→0.57) и 6→7 (0.57→0.58). Во втором переходе тест
+проверяет 195 рецептов, 217 новых моделей и побайтную сохранность всех 334 прежних моделей, включая `BakedModel`.
+Опция `--changed-count-test` добавляет один огород в копию исходной карты формата 6 и выполняет миграцию этой
+копии в Unity. Папка `--scratch` должна быть новой; активная карта проекта не меняется.
 
 ```powershell
-python Tools/test_static_geometry.py D:/FoxLife-tests/before Assets/StreamingAssets/World
+python Tools/test_static_geometry.py D:/FoxLife-tests/format-6 Assets/StreamingAssets/World `
+  --changed-count-test --unity D:/Unity/6000.5.5f1/Editor/Unity.exe `
+  --project D:/UnityProject/FoxLife --scratch D:/FoxLife-tests/geometry-count
+python Tools/test_static_geometry.py D:/FoxLife-tests/format-5 D:/FoxLife-tests/format-6
 ```
 
 ### Геометрия построек
