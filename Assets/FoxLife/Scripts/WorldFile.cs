@@ -25,7 +25,7 @@ namespace FoxLife
     /// </summary>
     public static partial class WorldFile
     {
-        public const int Version = 7;
+        public const int Version = 8;
         public const int Region = 256;                  // столбиков в куске земли (64 м)
         public const int CX = Island.W * 4, CZ = Island.H * 4; // столбиков 25 см
         public const int RX = (CX + Region - 1) / Region, RZ = (CZ + Region - 1) / Region;
@@ -33,7 +33,9 @@ namespace FoxLife
 
         // ================= данные =================
 
-        [Serializable] public class ObjRec { public string k; public float[] f; public int[] i; }
+        [Serializable] public class ObjRec { public string k; public float[] f; public int[] i; public List<ComponentRec> components; }
+        // Поддерживаемые игровые компоненты описаны явно; индексы частей относятся к BakedModel.
+        [Serializable] public class ComponentRec { public string kind; public int part, parent = -1; public float[] p, r, v; public int type; }
         [Serializable] public class SiteRec { public string kind; public float x, z, r, yaw, bx, bz; public bool way; public int home = -1; public List<ObjRec> objs; }
         [Serializable] public class PathRec { public string name; public float[] p; public float[] y; public float[] w; public float[] t; public int[] stairs; public float half; public bool dirt; }
         [Serializable] public class PlazaRec { public float[] p; public bool cobble; public int culture = -1; }

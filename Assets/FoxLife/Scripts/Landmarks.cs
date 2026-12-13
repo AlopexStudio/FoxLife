@@ -576,6 +576,8 @@ namespace FoxLife
         {
             if (captureMesh == null) return v.Mesh(mat, root, name, pos, yaw, shadows);
             captureMesh(v, name, pos, yaw, shadows);
+            captureLastPosition = pos;
+            capturePartCount++;
             return null;
         }
 

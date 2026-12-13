@@ -74,8 +74,8 @@ def write_maps(root, files, legacy):
         return compressor.compress(data) + compressor.flush()
 
     document = json.loads(files["world.json"].decode("utf-8-sig"))
-    if document["version"] != 7:
-        raise ValueError("Для фикстур требуется опубликованная карта формата 7.")
+    if document["version"] not in (7, 8):
+        raise ValueError("Для фикстур требуется опубликованная карта формата 7 или 8.")
     complete = manifest(files.copy(), document)
     no_trees = json.loads(files["town.foxtown"].decode("utf-8-sig"))
     no_trees.update(trees=[], flowers=[])
@@ -83,7 +83,7 @@ def write_maps(root, files, legacy):
                      {**document, "valleyStreets": [], "valleyTrees": [],
                       "valleyFlowers": [], "valleyDecor": []})
     cases = {
-        "complete": ("Полный комплект с запечёнными постройками и манифестом формата 7", complete),
+        "complete": (f"Полный комплект с запечёнными постройками и манифестом формата {document['version']}", complete),
         "missing-manifest": ("Отсутствует world.json", {k: v for k, v in complete.items() if k != "world.json"}),
         "missing-binary": ("Отсутствует zone.bin", {k: v for k, v in complete.items() if k != "zone.bin"}),
         "truncated-height": ("Первые 32 байта height.bin",

@@ -412,6 +412,19 @@ namespace FoxLife
                 for (int i = 1; i < obj.i.Length; i++)
                     Require(Index(obj.i[i], d.strings.Count) && !string.IsNullOrEmpty(d.strings[obj.i[i]]),
                         $"Неверное имя части запечённой постройки в месте №{site}.");
+                if (obj.components != null) foreach (var c in obj.components)
+                {
+                    Require(c != null && (c.kind == "BridgeMark" || c.kind == "Light" || c.kind == "Turn") &&
+                        Index(c.part, obj.i.Length - 1) && c.p?.Length == 3 && c.r?.Length == 4 &&
+                        c.v != null && (c.parent < 0 || c.parent < obj.components.Count),
+                        $"Неверный функциональный компонент модели в месте №{site}.");
+                    Floats(c.p, 3, c.kind); Floats(c.r, 4, c.kind); Floats(c.v, c.kind == "Light" ? 6 : c.kind == "BridgeMark" ? 2 : 1, c.kind);
+                    Require(c.parent == -1 || c.parent == -2 || Index(c.parent, obj.components.IndexOf(c)),
+                        $"Неверная иерархия функциональных компонентов в месте №{site}.");
+                    if (c.kind == "BridgeMark") Require(c.v[0] > 0 && c.v[1] > 0, "Неверные размеры метки моста.");
+                    if (c.kind == "Light") Require((c.type == (int)LightType.Point || c.type == (int)LightType.Spot) && c.v[0] > 0 && c.v[1] >= 0 &&
+                        (c.type != (int)LightType.Spot || c.v[2] > 0 && c.v[2] <= 179), "Неверные параметры запечённого света.");
+                }
                 return;
             }
             if (obj.k == BakedHouse)

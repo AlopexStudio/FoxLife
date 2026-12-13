@@ -1,5 +1,6 @@
 ﻿using System.Collections;
 using System.IO;
+using System.Linq;
 using UnityEngine;
 
 namespace FoxLife
@@ -1268,6 +1269,27 @@ namespace FoxLife
             }
             // остров: вид сверху и зоны (земля и растения подгружаются вокруг камеры)
             yield return IslandTour();
+            var marks = BridgeMark.All.FindAll(m => m != null && m.length > 0 && m.width > 0);
+            bool bridgeWalkable = marks.Exists(m => m.Covers(m.transform.position.x, m.transform.position.z, 0.2f) &&
+                Town.OnBridge(m.transform.position.x, m.transform.position.z));
+            Expect("baked.bridge-walkability", marks.Count > 0 && bridgeWalkable,
+                $"Восстановлено меток мостов {marks.Count}; центр настила распознан проходом.");
+            var turn = FindObjectsByType<Landmarks.Turn>(FindObjectsSortMode.None)
+                .FirstOrDefault(t => t.speed == 36f);
+            var point = turn != null ? turn.GetComponent<Light>() : null;
+            var spot = turn != null ? turn.GetComponentsInChildren<Light>().FirstOrDefault(l => l.type == LightType.Spot) : null;
+            bool lighthouseOk = turn != null && point != null && spot != null && spot != point &&
+                turn.transform == point.transform && spot.transform.parent == turn.transform && point.type == LightType.Point &&
+                Mathf.Abs(point.range - 30f) < 0.01f && Mathf.Abs(point.intensity - 3f * Props.LightK) < 0.01f &&
+                spot.type == LightType.Spot && Mathf.Abs(spot.range - 160f) < 0.01f &&
+                Mathf.Abs(spot.spotAngle - 14f) < 0.01f && Mathf.Abs(spot.intensity - 30f * Props.LightK) < 0.01f &&
+                Mathf.Abs(Quaternion.Angle(spot.transform.localRotation, Quaternion.Euler(4f, 0, 0))) < 0.1f &&
+                Props.LampLights.Contains(point) && Props.LampLights.Contains(spot);
+            Expect("baked.lighthouse-components", lighthouseOk,
+                lighthouseOk ? "Фонарь и прожектор восстановлены с вращающимся родителем и регистрацией освещения." : "Не восстановлена иерархия или параметры маяка.");
+            bool crystalLight = Props.LampLights.Exists(l => l != null && l.type == LightType.Point &&
+                Mathf.Abs(l.range - 10f) < 0.01f && Mathf.Abs(l.intensity - 1.4f * Props.LightK) < 0.01f);
+            Expect("baked.crystal-light", crystalLight, "Точечное освещение кристаллов зарегистрировано в Props.LampLights.");
             // времена года и свет: весна, лето, осень, зима; закат, туман, снегопад
             {
                 float m0 = g.minutes;

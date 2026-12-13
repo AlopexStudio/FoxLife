@@ -35,6 +35,8 @@ def check(before, after):
         check_56(old_dir, new_dir, old, new)
     elif (old["version"], new["version"]) == (6, 7):
         check_67(old_dir, new_dir, old, new)
+    elif (old["version"], new["version"]) == (7, 8):
+        check_78(old_dir, new_dir, old, new)
     else:
         raise AssertionError(f"Неподдерживаемый переход форматов: {old['version']} → {new['version']}.")
 
@@ -178,6 +180,32 @@ def report(old_dir, new_dir, records, types, added_models):
           f"Слой: {old_bytes} → {new_bytes} Б ({new_bytes - old_bytes:+} Б).")
 
 
+def check_78(old_dir, new_dir, old, new):
+    check_common(old, new)
+    old_parts, new_parts = model_groups(old_dir), model_groups(new_dir)
+    old_binary, new_binary = raw_parts(old_dir), raw_parts(new_dir)
+    for site, record in enumerate(old["sites"]):
+        for oi, obj in enumerate(record["objs"]):
+            if obj["k"] not in {"BakedHouse", "BakedModel"}:
+                continue
+            key = site, oi
+            assert new_parts.get(key) == old_parts[key], key
+            count = obj["i"][1] if obj["k"] == "BakedHouse" else len(obj["i"]) - 1
+            a, b = obj["i"][0], new["sites"][site]["objs"][oi]["i"][0]
+            assert old_binary[a:a + count] == new_binary[b:b + count], key
+    converted = [(site, oi, obj["k"]) for site, row in enumerate(old["sites"])
+                 for oi, obj in enumerate(row["objs"]) if obj["k"] in {"Bridge", "Lighthouse", "Crystals"}]
+    for site, oi, kind in converted:
+        obj = new["sites"][site]["objs"][oi]
+        assert obj["k"] == "BakedModel", (site, oi, kind)
+        if kind in {"Bridge", "Lighthouse"}:
+            assert obj.get("components"), (site, oi, kind)
+        expected = {"Bridge": {"BridgeMark"}, "Lighthouse": {"Light", "Turn"}, "Crystals": {"Light"}}
+        assert {c["kind"] for c in (obj.get("components") or [])} <= expected[kind]
+    assert converted, "Миграция не перенесла ни один поддерживаемый рецепт."
+    print(f"Формат 7 → 8: {len(converted)} записей с компонентами; прежние модели скопированы побайтно.")
+
+
 def check_changed_count(before, unity, project, scratch):
     old_dir = resolve_world(before)
     source = read_manifest(old_dir)
@@ -204,9 +232,14 @@ def check_changed_count(before, unity, project, scratch):
     subprocess.run(command, check=True)
     migrated_dir = resolve_world(map_root)
     migrated = read_manifest(migrated_dir)
-    assert migrated["version"] == 7
+    assert migrated["version"] == 8
     assert sum(obj["k"] == "Garden" for site in migrated["sites"] for obj in site["objs"]) == 0
-    assert len(list(models(migrated_dir))) == 553
+    expected_parts = sum(len(group) for group in model_groups(old_dir).values()) + sum(
+        (2 if obj["k"] == "Garden" else 1)
+        for site in source["sites"] for obj in site["objs"]
+        if obj["k"] in {"Garden", "Bridge", "Lighthouse", "Crystals", *STATIC_057, *STATIC_058}
+    )
+    assert len(list(models(migrated_dir))) == expected_parts
     old_groups, new_groups = model_groups(old_dir), model_groups(migrated_dir)
     preserved_models = 0
     for si, site in enumerate(source["sites"]):
@@ -231,7 +264,7 @@ def check_changed_count(before, unity, project, scratch):
             old_first = obj["i"][0]
             new_first = migrated["sites"][si]["objs"][oi]["i"][0]
             assert old_binary[old_first:old_first + count] == new_binary[new_first:new_first + count]
-    print(f"Изменённое количество прошло запекание: 23 огорода, 553 модели; "
+    print(f"Изменённое количество прошло запекание: 23 огорода, {expected_parts} модели; "
           f"прежние части BakedModel сохранены ({preserved_models}).")
 
 

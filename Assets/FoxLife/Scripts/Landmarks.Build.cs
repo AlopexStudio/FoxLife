@@ -422,10 +422,10 @@ namespace FoxLife
         {
             if (Rec("Bridge", p, yaw, length, width, kind)) return;
             if (kind < 3) { SmallBridge(p, yaw, length, width, kind); return; }
-            float bank = Mathf.Max(1.2f, Mathf.Round(Mathf.Max(G(p + Dir(yaw) * length * 0.5f), G(p - Dir(yaw) * length * 0.5f)) * 4f) / 4f);
+            float bank = Mathf.Max(1.2f, Mathf.Round(Mathf.Max(ModelHeight(p + Dir(yaw) * length * 0.5f), ModelHeight(p - Dir(yaw) * length * 0.5f)) * 4f) / 4f);
             float L = length * 0.5f;
             // концы моста — пандусами до земли за бровкой берега (иначе между настилом и улицей остаётся уступ)
-            float gA = G(p - Dir(yaw) * (L + 1f)) - bank, gB = G(p + Dir(yaw) * (L + 1f)) - bank;
+            float gA = ModelHeight(p - Dir(yaw) * (L + 1f)) - bank, gB = ModelHeight(p + Dir(yaw) * (L + 1f)) - bank;
             float rA = Mathf.Clamp(Mathf.Abs(gA) / 0.3f, 1f, 4f), rB = Mathf.Clamp(Mathf.Abs(gB) / 0.3f, 1f, 4f);
             var v = new Vox(V(-width / 2 - 0.5f, -bank - 2.5f, -L - rA - 0.5f), V(width / 2 + 0.5f, 4f, L + rB + 0.5f), 0.25f, 3);
             Func<float, float> deck = z => 1.2f * (1f - (z / L) * (z / L));
@@ -452,8 +452,13 @@ namespace FoxLife
         }
 
         /// <summary>По мосту можно пройти (сетка проходимости долины и лисички): метка с длиной, шириной и высотой настила.</summary>
-        static void Walkable(GameObject go, float deckY, float length, float width)
+        void Walkable(GameObject go, float deckY, float length, float width)
         {
+            if (captureMesh != null)
+            {
+                DescribeComponent("BridgeMark", null, -2, V(0, deckY - captureLastPosition.y - 0.11f, 0), Quaternion.identity, new[] { length, width });
+                return;
+            }
             if (go == null) return;
             var m = new GameObject("настил"); m.transform.SetParent(go.transform, false);
             m.transform.position = new Vector3(go.transform.position.x, deckY - 0.11f, go.transform.position.z);
@@ -463,7 +468,7 @@ namespace FoxLife
         /// <summary>Малые мосты: бревно, деревянный мостик, каменный мостик (настил почти ровный — по нему ходят пешком).</summary>
         void SmallBridge(Vector2 p, float yaw, float length, float width, int kind)
         {
-            float gA = G(p - Dir(yaw) * length * 0.5f), gB = G(p + Dir(yaw) * length * 0.5f);
+            float gA = ModelHeight(p - Dir(yaw) * length * 0.5f), gB = ModelHeight(p + Dir(yaw) * length * 0.5f);
             float bank = Mathf.Max(0.3f, Mathf.Round(Mathf.Max(gA, gB) * 4f) / 4f);
             float L = length * 0.5f, hw = width * 0.5f;
             var v = new Vox(V(-hw - 0.6f, -2.5f, -L - 0.6f), V(hw + 0.6f, 2.5f, L + 0.6f), kind == 2 ? 0.25f : 0.125f, 5 + kind);
@@ -569,7 +574,7 @@ namespace FoxLife
         public void Lighthouse(Vector2 p)
         {
             if (Rec("Lighthouse", p)) return;
-            float y0 = Ground(p, 6f, 6f, 0, out float low), found = y0 - low + 1f;
+            float y0 = Ground(p, 6f, 6f, 0, out float low, captureHeight), found = y0 - low + 1f;
             var red = H("#C94A3F");
             var v = new Vox(V(-4.5f, -found - 0.5f, -4.5f), V(4.5f, 30f, 4.5f), 0.25f, 23);
             v.Cyl(V(0, -found, 0), 4f, found + 1.2f, q => ((Mathf.FloorToInt(q.y * 2f) + Mathf.FloorToInt((q.x + q.z) * 1.4f)) & 1) == 0 ? Stone : StoneDark);
@@ -588,6 +593,14 @@ namespace FoxLife
             v.Cyl(V(0, 23.3f, 0), 2.1f, 2.2f, red, 0.15f);
             v.Ball(V(0, 25.6f, 0), 0.35f, Gold);
             var go = Mesh(v, "Маяк", V(p.x, y0, p.y), 0);
+            if (captureMesh != null)
+            {
+                int lampIndex = capturedDescriptorCount;
+                DescribeComponent("Light", null, -2, V(0, 22f, 0), Quaternion.identity, new[] { 30f, 3f, 0f, 1f, 0.88f, 0.6f }, (int)LightType.Point);
+                DescribeComponent("Light", null, lampIndex, Vector3.zero, Quaternion.Euler(4f, 0, 0), new[] { 160f, 30f, 14f, 1f, 0.92f, 0.7f }, (int)LightType.Spot);
+                DescribeComponent("Turn", null, lampIndex, Vector3.zero, Quaternion.identity, new[] { 36f });
+                return;
+            }
             if (go == null) return;
             // свет: тёплый фонарь и вращающийся луч (включаются вечером вместе с фонарями)
             var lamp = new GameObject("огонь маяка");
@@ -947,7 +960,7 @@ namespace FoxLife
         public void Crystals(Vector2 p, int seed, float size)
         {
             if (Rec("Crystals", p, seed, size)) return;
-            float y0 = Mathf.Round(G(p) * 4f) / 4f;
+            float y0 = Mathf.Round(ModelHeight(p) * 4f) / 4f;
             var palette = new[] { H("#8FE3F0"), H("#B48CF0"), H("#F5A3D6"), H("#A8F0D8") };
             var baseC = Pick(palette, seed, 1);
             float ext = 4f * size;
@@ -964,7 +977,10 @@ namespace FoxLife
                 v.Seg(b0, tip, (i == 0 ? 0.9f : 0.45f + Hs(seed, i, 7) * 0.3f) * size, q => Vox.Glow(Color.Lerp(c, Color.white, Mathf.Clamp01(((q - b0).magnitude / len) - 0.5f)), 0.55f), 0.06f);
             }
             var go = Mesh(v, "Кристаллы", V(p.x, y0, p.y), Hs(seed, 8, 8) * 360f);
-            if (go != null && size > 1.2f)
+            if (size > 1.2f && captureMesh != null)
+                DescribeComponent("Light", null, -2, V(0, 2.5f, 0), Quaternion.identity,
+                    new[] { 10f, 1.4f, 0f, baseC.r, baseC.g, baseC.b }, (int)LightType.Point);
+            else if (go != null && size > 1.2f)
             {
                 var lg = new GameObject("свет кристаллов");
                 lg.transform.SetParent(go.transform, false);

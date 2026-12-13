@@ -21,7 +21,7 @@ namespace FoxLife
         {
             "House" or "ClockTower" or "DomeHall" or "Fountain" or "Pier" or "Boardwalk" or "Barn" or
             "HayBales" or "GiantBlossom" or "Gazebo" or "Observatory" or "Ruins" or "TreeHouse" or
-            "RopeBridge" or "MushroomHouse" or "Burrow" or "CaveArch" or "Garden" or "Beehives" or
+            "Bridge" or "Lighthouse" or "Crystals" or "RopeBridge" or "MushroomHouse" or "Burrow" or "CaveArch" or "Garden" or "Beehives" or
             "WoodPile" or "StoneCircle" or "Chapel" or "WizardTower" or "Signpost" or "Stairs" or
             "TramStop" or "Spring" => true,
             _ => false
@@ -217,6 +217,7 @@ namespace FoxLife
                     int depth = Landmarks.DepthSlot(manifest.sites[site].kind, site);
                     bool house = obj.k == "House";
                     var names = new List<int>(3) { first };
+                    obj.components = new List<ComponentRec>();
                     landmarks.CaptureStaticModel(obj, height, (vox, name, pos, yaw, shadows) =>
                     {
                         var stats = WritePart(output, vox, pos, yaw, depth, shadows, out long checkedTicks);
@@ -232,7 +233,10 @@ namespace FoxLife
                             stringIndices.Add(name, index);
                         }
                         names.Add(index);
-                    }, tramLines);
+                    }, (kind, part, parent, pos, rot, values, type) => obj.components.Add(new ComponentRec {
+                        kind = kind, part = part, parent = parent, type = type,
+                        p = new[] { pos.x, pos.y, pos.z }, r = new[] { rot.x, rot.y, rot.z, rot.w }, v = values
+                    }), tramLines);
                     int count = parts - first;
                     Require(house ? count >= 1 && count <= 2 : count == (obj.k == "Barn" || obj.k == "Garden" ? 2 : 1),
                         $"Рецепт «{obj.k}», место №{site}, дал неожиданное число моделей: {count}.");

@@ -149,20 +149,27 @@ namespace FoxLife
 
         Func<float, float, float> captureHeight;
         Action<Vox, string, Vector3, float, bool> captureMesh;
+        Action<string, int, int, Vector3, Quaternion, float[], int> captureComponent;
+        int capturePartCount;
+        Vector3 captureLastPosition;
         IList<WorldGraph.TramLine> captureTrams;
 
         float ModelHeight(Vector2 p) => captureHeight == null ? G(p) : captureHeight(p.x, p.y);
 
         internal void CaptureStaticModel(WorldFile.ObjRec recipe, Func<float, float, float> height,
-            Action<Vox, string, Vector3, float, bool> mesh, IList<WorldGraph.TramLine> tramLines = null)
+            Action<Vox, string, Vector3, float, bool> mesh, Action<string, int, int, Vector3, Quaternion, float[], int> component,
+            IList<WorldGraph.TramLine> tramLines = null)
         {
             if (!WorldFile.IsStaticRecipe(recipe.k) || captureMesh != null || recTo != null)
                 throw new InvalidOperationException($"Нельзя снять геометрию рецепта «{recipe.k}».");
             captureHeight = height;
             captureMesh = mesh;
+            captureComponent = component;
+            capturePartCount = 0;
+            capturedDescriptorCount = 0;
             captureTrams = tramLines;
             try { PlayRecipe(recipe, null); }
-            finally { captureMesh = null; captureHeight = null; captureTrams = null; }
+            finally { captureMesh = null; captureComponent = null; captureHeight = null; captureTrams = null; }
         }
 
         int restoredParts, peakPartArrayBytes;
@@ -171,6 +178,7 @@ namespace FoxLife
         void PlayBaked(WorldFile.ObjRec obj, IList<string> strings)
         {
             int first = obj.i[0], count = WorldFile.PartCount(obj);
+            var made = new GameObject[count];
             for (int partIndex = 0; partIndex < count; partIndex++)
             {
                 int i = first + partIndex;
@@ -180,13 +188,66 @@ namespace FoxLife
                 long decoded = System.Diagnostics.Stopwatch.GetTimestamp();
                 decodeArrayBytes += part.arrayBytes;
                 peakPartArrayBytes = Math.Max(peakPartArrayBytes, part.arrayBytes);
-                if (part.vox.Mesh(LayerMat(part.depth * 0.25f), root, name, part.pos, part.yaw, part.shadows) == null)
+                made[partIndex] = part.vox.Mesh(LayerMat(part.depth * 0.25f), root, name, part.pos, part.yaw, part.shadows);
+                if (made[partIndex] == null)
                     throw new InvalidOperationException($"Запечённая модель №{i} не дала меш.");
                 decodeTicks += decoded - begin;
                 meshTicks += System.Diagnostics.Stopwatch.GetTimestamp() - decoded;
                 restoredParts++;
             }
+            if (obj.components == null) return;
+            var componentObjects = new GameObject[obj.components.Count];
+            for (int componentIndex = 0; componentIndex < obj.components.Count; componentIndex++)
+            {
+                var c = obj.components[componentIndex];
+                if (c == null || c.part < 0 || c.part >= made.Length) continue;
+                var host = made[c.part];
+                GameObject target;
+                if (c.parent >= 0)
+                {
+                    if (c.parent >= componentObjects.Length || componentObjects[c.parent] == null) continue;
+                    if (c.kind == "Turn") target = componentObjects[c.parent];
+                    else
+                    {
+                        target = new GameObject(c.kind); target.transform.SetParent(componentObjects[c.parent].transform, false);
+                        target.transform.localPosition = ToV(c.p); target.transform.localRotation = ToQ(c.r);
+                    }
+                }
+                else { target = new GameObject(c.kind); target.transform.SetParent(host.transform, false); target.transform.localPosition = ToV(c.p); target.transform.localRotation = ToQ(c.r); }
+                componentObjects[componentIndex] = target;
+                if (c.kind == "BridgeMark")
+                {
+                    var mark = target.AddComponent<BridgeMark>(); mark.length = c.v[0]; mark.width = c.v[1];
+                }
+                else if (c.kind == "Light")
+                {
+                    var light = target.AddComponent<Light>(); light.type = (LightType)c.type;
+                    light.range = c.v[0]; light.intensity = c.v[1] * Props.LightK; light.spotAngle = c.v[2];
+                    light.color = new Color(c.v[3], c.v[4], c.v[5]); light.enabled = false; Props.LampLights.Add(light);
+                }
+                else if (c.kind == "Turn") target.AddComponent<Turn>().speed = c.v[0];
+            }
         }
+
+        int capturedDescriptorCount;
+        void DescribeComponent(string kind, GameObject host, int parent, Vector3 localPosition, Quaternion localRotation, float[] values, int type = 0)
+        {
+            if (captureMesh != null)
+            {
+                captureComponent?.Invoke(kind, capturePartCount - 1, parent, localPosition, localRotation, values, type);
+                capturedDescriptorCount++;
+                return;
+            }
+            var target = host;
+            if (parent == -2 || kind == "Light") { target = new GameObject(kind); target.transform.SetParent(host.transform, false); }
+            target.transform.localPosition = localPosition; target.transform.localRotation = localRotation;
+            if (kind == "BridgeMark") { var m = target.AddComponent<BridgeMark>(); m.length = values[0]; m.width = values[1]; }
+            else if (kind == "Light") { var l = target.AddComponent<Light>(); l.type = (LightType)type; l.range = values[0]; l.intensity = values[1] * Props.LightK; l.spotAngle = values[2]; l.color = new Color(values[3], values[4], values[5]); l.enabled = false; Props.LampLights.Add(l); }
+            else if (kind == "Turn") target.AddComponent<Turn>().speed = values[0];
+        }
+
+        static Vector3 ToV(float[] a) => new Vector3(a[0], a[1], a[2]);
+        static Quaternion ToQ(float[] a) => new Quaternion(a[0], a[1], a[2], a[3]);
 
         // ---------- обёртки: городские мелочи из Props и движущиеся корабли и шары ----------
 
