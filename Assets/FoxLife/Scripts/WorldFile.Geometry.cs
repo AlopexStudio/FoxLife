@@ -137,6 +137,12 @@ namespace FoxLife
                 parts[i] = part;
             }
             var meshes = Array.Empty<PolygonMesh>();
+            bool hasBakedRails = false;
+            foreach (var site in manifest.sites)
+                foreach (var obj in site.objs)
+                    if (obj.k == BakedRail) hasBakedRails = true;
+            Require(!hasBakedRails || version == GeometryVersion,
+                "Запечённым рельсам нужна полигональная секция геометрии.");
             if (version == GeometryVersion)
             {
                 int meshCount = reader.ReadInt32();
@@ -149,7 +155,6 @@ namespace FoxLife
                     foreach (var obj in site.objs)
                         if (obj.k == BakedRail)
                         {
-                            Require(version == GeometryVersion, "Запечённым рельсам нужна полигональная секция геометрии.");
                             Require(obj.i != null && obj.i.Length >= 3, "Неверная ссылка на полигональный меш.");
                             Require(obj.i[0] == expectedMesh++, "Неверная ссылка на полигональный меш.");
                             Require(obj.i[0] < meshes.Length, "Полигональный меш отсутствует.");
