@@ -424,11 +424,11 @@ namespace FoxLife
                         $"Неверное имя части запечённой постройки в месте №{site}.");
                 if (obj.components != null) foreach (var c in obj.components)
                 {
-                    Require(c != null && (c.kind == "BridgeMark" || c.kind == "Light" || c.kind == "Turn") &&
+                    Require(c != null && (c.kind == "BridgeMark" || c.kind == "Light" || c.kind == "Turn" || c.kind == "Bob" || c.kind == "ModelChild") &&
                         Index(c.part, obj.i.Length - 1) && c.p?.Length == 3 && c.r?.Length == 4 &&
                         c.v != null && (c.parent < 0 || c.parent < obj.components.Count),
                         $"Неверный функциональный компонент модели в месте №{site}.");
-                    Floats(c.p, 3, c.kind); Floats(c.r, 4, c.kind); Floats(c.v, c.kind == "Light" ? 6 : c.kind == "BridgeMark" ? 2 : 1, c.kind);
+                    Floats(c.p, 3, c.kind); Floats(c.r, 4, c.kind); Floats(c.v, c.kind == "Light" ? 6 : c.kind == "BridgeMark" ? 2 : c.kind == "Bob" ? 4 : 1, c.kind);
                     float q2 = c.r[0] * c.r[0] + c.r[1] * c.r[1] + c.r[2] * c.r[2] + c.r[3] * c.r[3];
                     Require(Mathf.Abs(q2 - 1f) < 0.001f, "Кватернион функционального компонента не нормирован.");
                     Require(c.parent == -1 || c.parent == -2 || Index(c.parent, obj.components.IndexOf(c)),
@@ -442,6 +442,9 @@ namespace FoxLife
                     if (c.kind == "BridgeMark")
                         Require(c.parent == -2 || c.parent == -1, "Метка моста должна быть дочерней к геометрии модели.");
                     if (c.kind == "BridgeMark") Require(c.v[0] > 0 && c.v[1] > 0, "Неверные размеры метки моста.");
+                    if (c.kind == "Bob") Require((c.parent == -1 || c.parent == -2) && c.v[0] >= 0 && c.v[1] >= 0 && c.v[2] >= 0, "Неверные параметры покачивания.");
+                    if (c.kind == "ModelChild") Require(c.parent == -2 && c.v[0] >= 0 && c.v[0] < obj.i.Length - 1 && c.v[0] != c.part,
+                        "Неверная дочерняя часть модели.");
                     if (c.kind == "Light") Require((c.type == (int)LightType.Point || c.type == (int)LightType.Spot) && c.v[0] > 0 && c.v[1] >= 0 &&
                         (c.type != (int)LightType.Spot || c.v[2] > 0 && c.v[2] <= 179), "Неверные параметры запечённого света.");
                 }

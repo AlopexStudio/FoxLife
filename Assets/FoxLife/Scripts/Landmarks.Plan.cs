@@ -98,7 +98,10 @@ namespace FoxLife
             Mesh(v, "Башня воздушных шаров", V(p.x, y0, p.y), 0);
             if (!withBalloon) return;
             var b = Balloon(V(p.x, y0 + 14.4f, p.y), 5);
-            if (b != null) b.AddComponent<Bob>().Set(0.35f, 0.5f, 1.5f, 5);
+            if (captureMesh != null)
+                DescribeComponent("Bob", null, -2, Vector3.zero, Quaternion.identity,
+                    new[] { 0.35f, 0.5f, 1.5f, 8.5f });
+            else if (b != null) b.AddComponent<Bob>().Set(0.35f, 0.5f, 1.5f, 5);
         }
 
         // ================= гавань столицы =================

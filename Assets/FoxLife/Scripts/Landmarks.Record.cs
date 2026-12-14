@@ -153,6 +153,7 @@ namespace FoxLife
         Action<List<Vector3>, List<Vector3>, List<Color32>, List<int>> capturePolygonMesh;
         Action<string, int, int, Vector3, Quaternion, float[], int> captureComponent;
         int capturePartCount;
+        int captureComponentPartOverride = -1;
         Vector3 captureLastPosition;
         IList<WorldGraph.TramLine> captureTrams;
 
@@ -212,6 +213,16 @@ namespace FoxLife
             {
                 var c = obj.components[componentIndex];
                 if (c == null || c.part < 0 || c.part >= made.Length) continue;
+                if (c.kind == "ModelChild")
+                {
+                    int child = c.v != null && c.v.Length == 1 ? Mathf.RoundToInt(c.v[0]) : -1;
+                    if (child < 0 || child >= made.Length) throw new InvalidOperationException("Неверная дочерняя часть модели.");
+                    made[child].transform.SetParent(made[c.part].transform, false);
+                    made[child].transform.localPosition = ToV(c.p);
+                    made[child].transform.localRotation = ToQ(c.r);
+                    componentObjects[componentIndex] = made[child];
+                    continue;
+                }
                 var host = made[c.part];
                 GameObject target;
                 if (c.parent >= 0)
@@ -237,6 +248,7 @@ namespace FoxLife
                     light.color = new Color(c.v[3], c.v[4], c.v[5]); light.enabled = false; Props.LampLights.Add(light);
                 }
                 else if (c.kind == "Turn") target.AddComponent<Turn>().speed = c.v[0];
+                else if (c.kind == "Bob") target.AddComponent<Bob>().Set(c.v[0], c.v[1], c.v[2], c.v[3]);
             }
         }
 
@@ -268,7 +280,8 @@ namespace FoxLife
         {
             if (captureMesh != null)
             {
-                captureComponent?.Invoke(kind, capturePartCount - 1, parent, localPosition, localRotation, values, type);
+                captureComponent?.Invoke(kind, captureComponentPartOverride >= 0 ? captureComponentPartOverride : capturePartCount - 1,
+                    parent, localPosition, localRotation, values, type);
                 capturedDescriptorCount++;
                 return;
             }
@@ -278,6 +291,7 @@ namespace FoxLife
             if (kind == "BridgeMark") { var m = target.AddComponent<BridgeMark>(); m.length = values[0]; m.width = values[1]; }
             else if (kind == "Light") { var l = target.AddComponent<Light>(); l.type = (LightType)type; l.range = values[0]; l.intensity = values[1] * Props.LightK; l.spotAngle = values[2]; l.color = new Color(values[3], values[4], values[5]); l.enabled = false; Props.LampLights.Add(l); }
             else if (kind == "Turn") target.AddComponent<Turn>().speed = values[0];
+            else if (kind == "Bob") target.AddComponent<Bob>().Set(values[0], values[1], values[2], values[3]);
         }
 
         static Vector3 ToV(float[] a) => new Vector3(a[0], a[1], a[2]);

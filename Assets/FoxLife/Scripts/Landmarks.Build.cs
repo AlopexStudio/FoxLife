@@ -1032,6 +1032,18 @@ namespace FoxLife
             var w = new Vox(V(-1.2f, -fall, -1.2f), V(1.2f, 0.75f, 1.2f + r * 0.4f), 0.5f, seed + 1);
             w.Box(V(-0.9f, -0.5f, 0f), V(0.9f, 0.6f, r * 0.4f), q => Vox.Glow(H("#9FD8F2"), 0.2f));
             w.Box(V(-0.9f, -fall, -0.6f), V(0.9f, 0f, 0.5f), q => Vox.Glow(Hs(Mathf.FloorToInt(q.x * 2), Mathf.FloorToInt(q.y * 0.7f), 1) < 0.35f ? H("#F4FBFF") : H("#A9DDF4"), 0.25f), 0.06f);
+            if (captureMesh != null)
+            {
+                int waterPart = capturePartCount;
+                captureMesh(w, "водопад", Vector3.zero, 0, false);
+                capturePartCount++;
+                captureComponentPartOverride = 0;
+                DescribeComponent("ModelChild", null, -2, V(edge.x, 0.25f, edge.y),
+                    Quaternion.Euler(0, Mathf.Atan2(-edge.x, -edge.y) * Mathf.Rad2Deg, 0), new[] { (float)waterPart });
+                captureComponentPartOverride = -1;
+            }
+            else
+            {
             var wgo = w.Mesh(mat, go.transform, "водопад", Vector3.zero, 0, false);
             if (wgo != null)
             {
@@ -1039,7 +1051,15 @@ namespace FoxLife
                 wgo.transform.localPosition = wo;
                 wgo.transform.localRotation = Quaternion.Euler(0, Mathf.Atan2(-edge.x, -edge.y) * Mathf.Rad2Deg, 0);
             }
-            go.AddComponent<Bob>().Set(0.8f, 0.12f, 0.6f, seed);
+            }
+            if (captureMesh != null)
+            {
+                captureComponentPartOverride = 0;
+                DescribeComponent("Bob", null, -2, Vector3.zero, Quaternion.identity,
+                    new[] { 0.8f, 0.12f, 0.6f, seed * 1.7f });
+                captureComponentPartOverride = -1;
+            }
+            else go.AddComponent<Bob>().Set(0.8f, 0.12f, 0.6f, seed);
         }
 
         // ---------- воздушный шар ----------
@@ -1105,7 +1125,8 @@ namespace FoxLife
         public class Bob : MonoBehaviour
         {
             float amp = 0.15f, speed = 1f, roll = 2f, phase; Vector3 basePos; Quaternion baseRot;
-            public void Set(float amp, float speed, float roll, int seed) { this.amp = amp; this.speed = speed; this.roll = roll; phase = seed * 1.7f; basePos = transform.position; baseRot = transform.rotation; }
+            public void Set(float amp, float speed, float roll, int seed) => Set(amp, speed, roll, seed * 1.7f);
+            public void Set(float amp, float speed, float roll, float phase) { this.amp = amp; this.speed = speed; this.roll = roll; this.phase = phase; basePos = transform.position; baseRot = transform.rotation; }
             void Start() { if (basePos == Vector3.zero) { basePos = transform.position; baseRot = transform.rotation; } }
             void Update()
             {

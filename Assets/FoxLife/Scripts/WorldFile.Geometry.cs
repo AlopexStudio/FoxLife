@@ -25,7 +25,7 @@ namespace FoxLife
             "HayBales" or "GiantBlossom" or "Gazebo" or "Observatory" or "Ruins" or "TreeHouse" or
             "Bridge" or "Lighthouse" or "Crystals" or "RopeBridge" or "MushroomHouse" or "Burrow" or "CaveArch" or "Garden" or "Beehives" or
             "WoodPile" or "StoneCircle" or "Chapel" or "WizardTower" or "Signpost" or "Stairs" or
-            "TramStop" or "Spring" => true,
+              "TramStop" or "Spring" or "SkyIslet" or "BalloonTower" => true,
             _ => false
         };
 

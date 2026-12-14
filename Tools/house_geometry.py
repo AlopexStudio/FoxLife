@@ -17,8 +17,8 @@ PART = struct.Struct("<3H2B8fiHHi")
 
 def models(directory):
     manifest = json.loads((directory / "world.json").read_bytes())
-    if manifest["version"] not in (5, 6, 7, 8, 9):
-        raise ValueError("Для просмотра нужна карта формата 5–9.")
+    if manifest["version"] not in (5, 6, 7, 8, 9, 10):
+        raise ValueError("Для просмотра нужна карта формата 5–10.")
     names = []
     mesh_refs = []
     for site, record in enumerate(manifest["sites"]):
@@ -29,7 +29,7 @@ def models(directory):
             for ci, component in enumerate(components):
                 kind = component.get("kind")
                 values = component.get("v")
-                expected = {"BridgeMark": 2, "Light": 6, "Turn": 1}.get(kind)
+                expected = {"BridgeMark": 2, "Light": 6, "Turn": 1, "Bob": 4, "ModelChild": 1}.get(kind)
                 if (expected is None or not isinstance(values, list) or len(values) != expected or
                     not isinstance(component.get("part"), int) or component["part"] < 0 or
                     not isinstance(component.get("parent"), int) or
@@ -50,6 +50,8 @@ def models(directory):
                     raise ValueError(f"Неверные параметры света в месте {site}.")
                 if kind == "BridgeMark" and min(values) <= 0:
                     raise ValueError(f"Неверные размеры моста в месте {site}.")
+                if kind == "Bob" and min(values[:3]) < 0:
+                    raise ValueError(f"Неверные параметры покачивания в месте {site}.")
             if obj["k"] == "House":
                 raise ValueError(f"Место {site} содержит рецепт дома.")
             if obj["k"] == "BakedHouse":

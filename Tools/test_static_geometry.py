@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import struct
 import subprocess
+import zlib
 
 from house_geometry import models
 from house_geometry import HEADER as GEOMETRY_HEADER, PART as PART_HEADER
@@ -40,6 +41,8 @@ def check(before, after):
         check_78(old_dir, new_dir, old, new)
     elif (old["version"], new["version"]) == (8, 9):
         check_89(old_dir, new_dir, old, new)
+    elif (old["version"], new["version"]) == (9, 10):
+        check_910(old_dir, new_dir, old, new)
     else:
         raise AssertionError(f"Неподдерживаемый переход форматов: {old['version']} → {new['version']}.")
 
@@ -109,6 +112,61 @@ def polygon_meshes(directory):
         offset = end
     assert offset == len(data)
     return records
+
+
+def polygon_arrays(directory):
+    """Разбирает распакованные массивы меша: позиции, нормали, RGBA и треугольники."""
+    records = polygon_meshes(directory)
+    arrays = []
+    for vertices, indices, raw_size, _digest, packed_record in records:
+        packed_size = len(packed_record) - 48
+        raw = zlib.decompress(packed_record[48:48 + packed_size], wbits=-15) if packed_size else b""
+        assert len(raw) == raw_size
+        vertex_data = raw[:vertices * 28]
+        points, normals, colors = [], [], []
+        for x, y, z, nx, ny, nz, r, g, b, a in struct.iter_unpack("<6f4B", vertex_data):
+            points.append((x, y, z)); normals.append((nx, ny, nz)); colors.append((r, g, b, a))
+        triangle_data = raw[vertices * 28:]
+        triangles = tuple(x[0] for x in struct.iter_unpack("<i", triangle_data))
+        assert len(triangles) == indices
+        arrays.append((tuple(points), tuple(normals), tuple(colors), triangles))
+    return arrays
+
+
+def check_910(old_dir, new_dir, old, new):
+    check_common(old, new)
+    converted = [(si, oi, obj["k"]) for si, site in enumerate(old["sites"])
+                 for oi, obj in enumerate(site["objs"]) if obj["k"] in {"SkyIslet", "BalloonTower"}]
+    assert Counter(kind for _, _, kind in converted) == {"SkyIslet": 3, "BalloonTower": 6}
+    assert len(polygon_arrays(old_dir)) == len(polygon_arrays(new_dir)) == 18
+    old_meshes, new_meshes = polygon_arrays(old_dir), polygon_arrays(new_dir)
+    assert old_meshes == new_meshes, "Полигональные меши изменились после миграции"
+    old_parts, new_parts = raw_parts(old_dir), raw_parts(new_dir)
+    for si, site in enumerate(old["sites"]):
+        for oi, obj in enumerate(site["objs"]):
+            dst = new["sites"][si]["objs"][oi]
+            if obj["k"] == "BakedRail":
+                assert dst["k"] == "BakedRail" and dst["i"][0] >= 0
+                n = obj["i"][2]
+                assert old_parts[obj["i"][1]:obj["i"][1] + n] == new_parts[dst["i"][1]:dst["i"][1] + n]
+                assert old_meshes[obj["i"][0]] == new_meshes[dst["i"][0]]
+            elif obj["k"] in {"BakedHouse", "BakedModel"}:
+                n = obj["i"][1] if obj["k"] == "BakedHouse" else len(obj["i"]) - 1
+                assert old_parts[obj["i"][0]:obj["i"][0] + n] == new_parts[dst["i"][0]:dst["i"][0] + n]
+    for si, oi, kind in converted:
+        obj = new["sites"][si]["objs"][oi]
+        assert obj["k"] == "BakedModel" and not obj["f"]
+        names = [new["strings"][i] for i in obj["i"][1:]]
+        assert names == (["Летающий остров", "водопад"] if kind == "SkyIslet" else ["Башня воздушных шаров"])
+        components = obj.get("components") or []
+        if kind == "SkyIslet":
+            assert {c["kind"] for c in components} == {"ModelChild", "Bob"}
+        else:
+            assert not components
+    assert len(old_parts) == 580
+    assert len(new_parts) == 592
+    print("Формат 9 → 10: перенесены 3 SkyIslet и 6 BalloonTower; 580 прежних Vox-моделей,")
+    print("18 полигональных мешей и все их распакованные массивы сохранены.")
 
 
 def check_56(old_dir, new_dir, old, new):
@@ -303,12 +361,13 @@ def check_changed_count(before, unity, project, scratch):
     subprocess.run(command, check=True)
     migrated_dir = resolve_world(map_root)
     migrated = read_manifest(migrated_dir)
-    assert migrated["version"] == 9
+    assert migrated["version"] == 10
     assert sum(obj["k"] == "Garden" for site in migrated["sites"] for obj in site["objs"]) == 0
     expected_parts = sum(len(group) for group in model_groups(old_dir).values()) + sum(
-        (2 if obj["k"] == "Garden" else 1)
+        (2 if obj["k"] in {"Garden", "SkyIslet"} or obj["k"] == "BalloonTower" and obj["i"][0] else 1)
         for site in source["sites"] for obj in site["objs"]
-        if obj["k"] in {"Garden", "Bridge", "Lighthouse", "Crystals", *STATIC_057, *STATIC_058}
+        if obj["k"] in {"Garden", "Bridge", "Lighthouse", "Crystals", *STATIC_057, *STATIC_058,
+                         "SkyIslet", "BalloonTower"}
     ) + sum(obj["i"][2] for site in migrated["sites"] for obj in site["objs"] if obj["k"] == "BakedRail")
     assert len(list(models(migrated_dir))) == expected_parts
     old_groups, new_groups = model_groups(old_dir), model_groups(migrated_dir)
@@ -335,6 +394,17 @@ def check_changed_count(before, unity, project, scratch):
             old_first = obj["i"][0]
             new_first = migrated["sites"][si]["objs"][oi]["i"][0]
             assert old_binary[old_first:old_first + count] == new_binary[new_first:new_first + count]
+    before_repeat_parts = raw_parts(migrated_dir)
+    before_repeat_meshes = polygon_arrays(migrated_dir)
+    repeat_log = scratch / "repeat-migration.log"
+    repeat_command = command[:-1] + [str(repeat_log)]
+    subprocess.run(repeat_command, check=True)
+    repeated_dir = resolve_world(map_root)
+    repeated = read_manifest(repeated_dir)
+    assert repeated["version"] == 10
+    assert raw_parts(repeated_dir) == before_repeat_parts
+    assert polygon_arrays(repeated_dir) == before_repeat_meshes
+    print(f"Повторная миграция сохранила все Vox-модели и распакованные полигональные массивы ({len(before_repeat_meshes)} мешей).")
     print(f"Изменённое количество прошло запекание: 23 огорода, {expected_parts} модели; "
           f"прежние части BakedModel сохранены ({preserved_models}).")
 
