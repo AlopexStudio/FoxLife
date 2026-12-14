@@ -406,7 +406,7 @@ namespace FoxLife
                 $"Неизвестный вид постройки в месте №{site}.");
             if (obj.k == BakedRail)
             {
-                Require(d.version == Version && obj.i?.Length >= 3 && obj.i[0] >= 0 && obj.i[1] >= 0 &&
+                Require(d.version >= 9 && d.version <= Version && obj.i?.Length >= 3 && obj.i[0] >= 0 && obj.i[1] >= 0 &&
                     obj.i[2] >= 0 && obj.i.Length == 3 + obj.i[2] && obj.f != null && obj.f.Length == 0 &&
                     (obj.components == null || obj.components.Count == 0), $"Неверная запись запечённых рельсов в месте №{site}.");
                 for (int i = 3; i < obj.i.Length; i++)

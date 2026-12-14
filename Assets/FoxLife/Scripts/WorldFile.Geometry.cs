@@ -149,6 +149,8 @@ namespace FoxLife
                     foreach (var obj in site.objs)
                         if (obj.k == BakedRail)
                         {
+                            Require(version == GeometryVersion, "Запечённым рельсам нужна полигональная секция геометрии.");
+                            Require(obj.i != null && obj.i.Length >= 3, "Неверная ссылка на полигональный меш.");
                             Require(obj.i[0] == expectedMesh++, "Неверная ссылка на полигональный меш.");
                             Require(obj.i[0] < meshes.Length, "Полигональный меш отсутствует.");
                         }
@@ -282,11 +284,24 @@ namespace FoxLife
                 for (int site = 0; site < manifest.sites.Count; site++)
                     foreach (var obj in manifest.sites[site].objs)
                     {
-                        if (obj.k == BakedHouse || obj.k == BakedModel)
+                        if (obj.k == BakedHouse || obj.k == BakedModel || obj.k == BakedRail)
                         {
-                            int first = obj.i[0];
-                            obj.i[0] = parts;
-                            for (int i = first; i < first + PartCount(obj); i++)
+                            int first = obj.k == BakedRail ? obj.i[1] : obj.i[0];
+                            int count = obj.k == BakedRail ? obj.i[2] : PartCount(obj);
+                            if (obj.k == BakedRail)
+                            {
+                                int oldMesh = obj.i[0];
+                                Require(oldMesh >= 0 && oldMesh < previous.meshes.Length,
+                                    "У запечённых рельсов отсутствует полигональный меш.");
+                                obj.i[0] = polygonRecords.Count;
+                                var mesh = previous.meshes[oldMesh];
+                                polygonRecords.Add(WritePolygonMesh(new List<Vector3>(mesh.vertices),
+                                    new List<Vector3>(mesh.normals), new List<Color32>(mesh.colors),
+                                    new List<int>(mesh.triangles)));
+                                obj.i[1] = parts;
+                            }
+                            else obj.i[0] = parts;
+                            for (int i = first; i < first + count; i++)
                             {
                                 // Сохраняем заголовок и сжатые байты без повторного запекания.
                                 Part part = previous.parts[i];
@@ -294,6 +309,7 @@ namespace FoxLife
                                 parts++;
                                 copied++;
                             }
+                            if (obj.k == BakedRail) obj.i[2] = count;
                         }
                         else if (IsStaticRecipe(obj.k) || obj.k == "Rails" || obj.k == "RailLoop") Capture(site, obj);
                     }
