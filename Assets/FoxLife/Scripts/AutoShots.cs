@@ -1277,11 +1277,13 @@ namespace FoxLife
             if (testedIslet != null)
             {
                 var waterfall = testedIslet.transform.Find("водопад");
-                Vector3 islandBefore = testedIslet.transform.position, fallBefore = waterfall.position;
+                Vector3 islandBefore = testedIslet.transform.position, localBefore = waterfall.localPosition;
+                Quaternion rotationBefore = waterfall.localRotation;
                 yield return new WaitForSeconds(1.5f);
                 Vector3 islandDelta = testedIslet.transform.position - islandBefore;
-                Vector3 fallDelta = waterfall.position - fallBefore;
-                waterfallMoves = islandDelta.sqrMagnitude > 0.000001f && Vector3.Distance(islandDelta, fallDelta) < 0.001f;
+                waterfallMoves = waterfall.parent == testedIslet.transform && islandDelta.sqrMagnitude > 0.000001f &&
+                    Vector3.Distance(localBefore, waterfall.localPosition) < 0.00001f &&
+                    Quaternion.Angle(rotationBefore, waterfall.localRotation) < 0.001f;
             }
             Expect("baked.sky-islet-waterfall-motion", testedIslet != null && waterfallMoves,
                 $"Проверены остров и дочерний водопад: движение острова {waterfallMoves}, островов с Bob {floatingIslets.Length}.");
