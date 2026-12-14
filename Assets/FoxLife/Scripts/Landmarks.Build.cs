@@ -1025,7 +1025,7 @@ namespace FoxLife
                 v.Ball(V(0, 1.6f, 0), 0.5f, Vox.Glow(H("#9FE3D6"), 1f));
             }
             var go = Mesh(v, "Летающий остров", c, Hs(seed, 6, 6) * 360f);
-            if (go == null) return;
+            if (go == null && captureMesh == null) return;
             // водопад с края: столб воды до моря, внизу — облачко брызг
             var edge = Dir(Hs(seed, 7, 7) * 360f) * (r * 0.62f);
             float fall = c.y + 0.5f;
