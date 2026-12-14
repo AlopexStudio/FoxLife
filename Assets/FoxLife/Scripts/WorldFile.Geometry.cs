@@ -359,7 +359,9 @@ namespace FoxLife
                         polygonRecords.Add(WritePolygonMesh(vertices, normals, colors, triangles));
                     });
                     int count = parts - first;
-                    Require(rails ? polygonIndex >= 0 : house ? count >= 1 && count <= 2 : count == (obj.k == "Barn" || obj.k == "Garden" ? 2 : 1),
+                    int expectedParts = obj.k == "SkyIslet" || obj.k == "Barn" || obj.k == "Garden" ||
+                        obj.k == "BalloonTower" && obj.i.Length > 0 && obj.i[0] != 0 ? 2 : 1;
+                    Require(rails ? polygonIndex >= 0 : house ? count >= 1 && count <= 2 : count == expectedParts,
                         $"Рецепт «{obj.k}», место №{site}, дал неожиданное число моделей: {count}.");
                     if (rails)
                     {
