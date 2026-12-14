@@ -1269,6 +1269,22 @@ namespace FoxLife
             }
             // остров: вид сверху и зоны (земля и растения подгружаются вокруг камеры)
             yield return IslandTour();
+            var floatingIslets = FindObjectsByType<Landmarks.Bob>(FindObjectsSortMode.None)
+                .Where(b => b != null && b.gameObject.name == "Летающий остров" && b.GetComponentInChildren<MeshRenderer>() != null)
+                .ToArray();
+            var testedIslet = floatingIslets.FirstOrDefault(b => b.transform.Find("водопад") != null);
+            bool waterfallMoves = false;
+            if (testedIslet != null)
+            {
+                var waterfall = testedIslet.transform.Find("водопад");
+                Vector3 islandBefore = testedIslet.transform.position, fallBefore = waterfall.position;
+                yield return new WaitForSeconds(1.5f);
+                Vector3 islandDelta = testedIslet.transform.position - islandBefore;
+                Vector3 fallDelta = waterfall.position - fallBefore;
+                waterfallMoves = islandDelta.sqrMagnitude > 0.000001f && Vector3.Distance(islandDelta, fallDelta) < 0.001f;
+            }
+            Expect("baked.sky-islet-waterfall-motion", testedIslet != null && waterfallMoves,
+                $"Проверены остров и дочерний водопад: движение острова {waterfallMoves}, островов с Bob {floatingIslets.Length}.");
             var marks = BridgeMark.All.FindAll(m => m != null && m.Live && m.length > 0 && m.width > 0);
             bool bridgeWalkable = marks.Count > 0;
             foreach (var mark in marks)

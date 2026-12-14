@@ -41,7 +41,7 @@ namespace FoxLife
             "build.footpath", "build.quick-entry", "build.eyedropper",
             "rug.mount", "rug.support", "rug.preference", "rug.walls-down", "rug.walls-up",
             "walls.up", "walls.auto", "walls.down", "save.second-slot", "save.valley-reload",
-            "baked.bridge-walkability", "baked.lighthouse-components", "baked.crystal-light"
+            "baked.sky-islet-waterfall-motion", "baked.bridge-walkability", "baked.lighthouse-components", "baked.crystal-light"
         };
 
         RunReport report;

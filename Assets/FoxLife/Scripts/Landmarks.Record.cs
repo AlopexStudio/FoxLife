@@ -213,6 +213,12 @@ namespace FoxLife
             {
                 var c = obj.components[componentIndex];
                 if (c == null || c.part < 0 || c.part >= made.Length) continue;
+                if (c.kind == "Bob")
+                {
+                    componentObjects[componentIndex] = made[c.part];
+                    made[c.part].AddComponent<Bob>().Set(c.v[0], c.v[1], c.v[2], c.v[3]);
+                    continue;
+                }
                 if (c.kind == "ModelChild")
                 {
                     int child = c.v != null && c.v.Length == 1 ? Mathf.RoundToInt(c.v[0]) : -1;
