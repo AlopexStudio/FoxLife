@@ -119,8 +119,7 @@ def polygon_arrays(directory):
     records = polygon_meshes(directory)
     arrays = []
     for vertices, indices, raw_size, _digest, packed_record in records:
-        packed_size = len(packed_record) - 48
-        raw = zlib.decompress(packed_record[48:48 + packed_size], wbits=-15) if packed_size else b""
+        raw = zlib.decompress(packed_record, wbits=-15) if packed_record else b""
         assert len(raw) == raw_size
         vertex_data = raw[:vertices * 28]
         points, normals, colors = [], [], []

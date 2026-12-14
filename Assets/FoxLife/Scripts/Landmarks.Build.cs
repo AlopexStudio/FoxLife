@@ -1035,8 +1035,7 @@ namespace FoxLife
             if (captureMesh != null)
             {
                 int waterPart = capturePartCount;
-                captureMesh(w, "водопад", Vector3.zero, 0, false);
-                capturePartCount++;
+                Mesh(w, "водопад", Vector3.zero, 0, false);
                 captureComponentPartOverride = 0;
                 DescribeComponent("ModelChild", null, -2, V(edge.x, 0.25f, edge.y),
                     Quaternion.Euler(0, Mathf.Atan2(-edge.x, -edge.y) * Mathf.Rad2Deg, 0), new[] { (float)waterPart });
