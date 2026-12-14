@@ -443,7 +443,8 @@ namespace FoxLife
                         Require(c.parent == -2 || c.parent == -1, "Метка моста должна быть дочерней к геометрии модели.");
                     if (c.kind == "BridgeMark") Require(c.v[0] > 0 && c.v[1] > 0, "Неверные размеры метки моста.");
                     if (c.kind == "Bob") Require((c.parent == -1 || c.parent == -2) && c.v[0] >= 0 && c.v[1] >= 0 && c.v[2] >= 0, "Неверные параметры покачивания.");
-                    if (c.kind == "ModelChild") Require(c.parent == -2 && c.v[0] >= 0 && c.v[0] < obj.i.Length - 1 && c.v[0] != c.part,
+                    if (c.kind == "ModelChild") Require(c.parent == -2 && c.v[0] >= 0 &&
+                        c.v[0] < obj.i.Length - 1 && c.v[0] != c.part,
                         "Неверная дочерняя часть модели.");
                     if (c.kind == "Light") Require((c.type == (int)LightType.Point || c.type == (int)LightType.Spot) && c.v[0] > 0 && c.v[1] >= 0 &&
                         (c.type != (int)LightType.Spot || c.v[2] > 0 && c.v[2] <= 179), "Неверные параметры запечённого света.");

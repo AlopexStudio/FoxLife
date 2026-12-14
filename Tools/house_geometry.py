@@ -52,6 +52,11 @@ def models(directory):
                     raise ValueError(f"Неверные размеры моста в месте {site}.")
                 if kind == "Bob" and min(values[:3]) < 0:
                     raise ValueError(f"Неверные параметры покачивания в месте {site}.")
+                if kind == "Bob" and component["parent"] not in (-1, -2):
+                    raise ValueError(f"Неверный родитель Bob в месте {site}.")
+                if kind == "ModelChild" and (component["parent"] != -2 or values[0] != int(values[0]) or
+                    values[0] < 0 or values[0] == component["part"]):
+                    raise ValueError(f"Неверная дочерняя часть модели в месте {site}.")
             if obj["k"] == "House":
                 raise ValueError(f"Место {site} содержит рецепт дома.")
             if obj["k"] == "BakedHouse":
@@ -86,6 +91,9 @@ def models(directory):
                 raise ValueError(f"Неверная ссылка в месте {site}.")
             if obj["k"] == "BakedModel" and any(c["part"] >= len(parts) for c in (obj.get("components") or [])):
                 raise ValueError(f"Компонент ссылается на отсутствующую часть модели в месте {site}.")
+            if obj["k"] == "BakedModel" and any(c["kind"] == "ModelChild" and c["v"][0] >= len(parts)
+                                                   for c in (obj.get("components") or [])):
+                raise ValueError(f"Дочерняя часть выходит за пределы модели в месте {site}.")
             names.extend((site, i, part, name) for part, name in enumerate(parts))
 
     data = (directory / GEOMETRY_FILE).read_bytes()

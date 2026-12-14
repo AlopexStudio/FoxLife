@@ -5,9 +5,11 @@ from collections import Counter, defaultdict
 import copy
 import hashlib
 import json
+import math
 from pathlib import Path
 import struct
 import subprocess
+import shutil
 import zlib
 
 from house_geometry import models
@@ -152,14 +154,23 @@ def check_910(old_dir, new_dir, old, new):
             elif obj["k"] in {"BakedHouse", "BakedModel"}:
                 n = obj["i"][1] if obj["k"] == "BakedHouse" else len(obj["i"]) - 1
                 assert old_parts[obj["i"][0]:obj["i"][0] + n] == new_parts[dst["i"][0]:dst["i"][0] + n]
+                assert dst["k"] == obj["k"] and dst.get("components") == obj.get("components")
     for si, oi, kind in converted:
         obj = new["sites"][si]["objs"][oi]
+        if kind == "BalloonTower":
+            assert old["sites"][si]["objs"][oi]["i"][0] == 0, "Исходная башня карты неожиданно содержит шар"
         assert obj["k"] == "BakedModel" and not obj["f"]
         names = [new["strings"][i] for i in obj["i"][1:]]
         assert names == (["Летающий остров", "водопад"] if kind == "SkyIslet" else ["Башня воздушных шаров"])
         components = obj.get("components") or []
         if kind == "SkyIslet":
             assert {c["kind"] for c in components} == {"ModelChild", "Bob"}
+            child = next(c for c in components if c["kind"] == "ModelChild")
+            bob = next(c for c in components if c["kind"] == "Bob")
+            assert child["part"] == 0 and child["parent"] == -2 and child["v"] == [1]
+            assert bob["part"] == 0 and all(math.isclose(a, b, abs_tol=1e-6)
+                                             for a, b in zip(bob["v"][:3], [0.8, 0.12, 0.6]))
+            assert math.isclose(bob["v"][3], old["sites"][si]["objs"][oi]["i"][0] * 1.7, abs_tol=0.001)
         else:
             assert not components
     assert len(old_parts) == 580
@@ -408,12 +419,43 @@ def check_changed_count(before, unity, project, scratch):
           f"прежние части BakedModel сохранены ({preserved_models}).")
 
 
+def check_repeat_migration(source, unity, project, scratch):
+    source_dir = resolve_world(source)
+    shutil.copytree(source, scratch)
+    before_dir = resolve_world(scratch)
+    before, manifest = raw_parts(before_dir), read_manifest(before_dir)
+    meshes = polygon_arrays(before_dir)
+    log = scratch.parent / (scratch.name + "-repeat.log")
+    command = [str(unity), "-batchmode", "-quit", "-projectPath", str(project),
+               "-executeMethod", "FoxLifeSetup.UpgradeWorldGeometryAtPath",
+               "-foxgeometry-root", str(scratch), "-logFile", str(log)]
+    result = subprocess.run(command, check=False)
+    if result.returncode != 0 or not log.exists():
+        raise AssertionError(f"Повторная миграция Unity завершилась с кодом {result.returncode}; журнал {log}")
+    text = log.read_text(encoding="utf-8", errors="replace")
+    assert "тестовая геометрия опубликована" in text and "Exception:" not in text and "error CS" not in text
+    after_dir = resolve_world(scratch)
+    after_manifest = read_manifest(after_dir)
+    assert manifest["version"] == after_manifest["version"] == 10
+    assert manifest["strings"] == after_manifest["strings"]
+    for old_site, new_site in zip(manifest["sites"], after_manifest["sites"]):
+        for old_obj, new_obj in zip(old_site["objs"], new_site["objs"]):
+            assert old_obj.get("components") == new_obj.get("components")
+            if old_obj["k"] == "BakedRail":
+                assert old_obj["i"] == new_obj["i"]
+    assert before == raw_parts(after_dir), "Повторная миграция изменила Vox-модели"
+    assert meshes == polygon_arrays(after_dir), "Повторная миграция изменила массивы полигональной геометрии"
+    print(f"Повторная миграция сохранила {len(before)} Vox-моделей и {len(meshes)} полигональных мешей.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path, help="Корень исходной карты с active.txt")
     parser.add_argument("after", type=Path, help="Корень новой карты с active.txt")
     parser.add_argument("--changed-count-test", action="store_true",
                         help="Добавить один рецепт в копию исходной карты и проверить реальную миграцию")
+    parser.add_argument("--repeat-migration-test", action="store_true",
+                        help="Повторно мигрировать копию карты формата 10 и сравнить всю геометрию")
     parser.add_argument("--unity", type=Path, default=Path("D:/Unity/6000.5.5f1/Editor/Unity.exe"))
     parser.add_argument("--project", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--scratch", type=Path, default=Path("D:/FoxLife-geometry-test"),
@@ -425,3 +467,7 @@ if __name__ == "__main__":
             parser.error(f"Временная папка должна быть новой: {args.scratch}")
         args.scratch.mkdir(parents=True)
         check_changed_count(args.before, args.unity, args.project, args.scratch)
+    if args.repeat_migration_test:
+        if args.scratch.exists():
+            parser.error(f"Временная папка должна быть новой: {args.scratch}")
+        check_repeat_migration(args.after, args.unity, args.project, args.scratch)
