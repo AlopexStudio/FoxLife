@@ -31,6 +31,7 @@ namespace FoxLife
         }
 
         public static PatternDef Get(int i) => All[Mathf.Clamp(i, 0, All.Count - 1)];
+        public static int Count => All.Count;
 
         public static int IndexOf(string name)
         {

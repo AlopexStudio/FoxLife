@@ -41,6 +41,8 @@ namespace FoxLife
             "build.footpath", "build.quick-entry", "build.eyedropper",
             "rug.mount", "rug.support", "rug.preference", "rug.walls-down", "rug.walls-up",
             "walls.up", "walls.auto", "walls.down", "save.second-slot", "save.valley-reload",
+            "baked.editable-props-no-recipes", "baked.editable-props-no-recipes-stayed",
+            "baked.editable-prop-counts", "baked.editable-prop-style-isolation",
             "baked.sky-islet-waterfall-motion", "baked.bridge-walkability", "baked.lighthouse-components", "baked.crystal-light"
         };
 

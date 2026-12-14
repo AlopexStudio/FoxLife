@@ -402,8 +402,21 @@ namespace FoxLife
 
         static void ValidateObject(WorldJson d, ObjRec obj, int site)
         {
-            Require(obj != null && obj.k != null && (obj.k == BakedModel || obj.k == BakedRail || objectShapes.ContainsKey(obj.k)),
+            Require(obj != null && obj.k != null && (obj.k == BakedModel || obj.k == BakedRail || obj.k == BakedEditable || objectShapes.ContainsKey(obj.k)),
                 $"Неизвестный вид постройки в месте №{site}.");
+            if (obj.k == BakedEditable)
+            {
+                Require(d.version >= 11 && obj.i?.Length == 1 && obj.i[0] >= 0 && obj.f?.Length == 4 &&
+                    (obj.displayName == "Колодец" || obj.displayName == "Зонтик") && obj.styles?.Length > 0 &&
+                    (obj.styles.Length == 2 || obj.styles.Length == 4) && obj.patterns?.Length == obj.styles.Length &&
+                    obj.styleData?.Length == obj.styles.Length * 10 && (obj.components == null || obj.components.Count == 0),
+                    $"Неверная запись редактируемой модели в месте №{site}.");
+                Floats(obj.f, 4, obj.k); Floats(obj.styleData, obj.styles.Length * 10, obj.k);
+                for (int i = 0; i < obj.styles.Length; i++)
+                    Require(Index(obj.styles[i], d.strings.Count) && !string.IsNullOrEmpty(d.strings[obj.styles[i]]) &&
+                        Index(obj.patterns[i], Patterns.Count), "Неверная ссылка на стиль редактируемой части.");
+                return;
+            }
             if (obj.k == BakedRail)
             {
                 Require(d.version >= 9 && d.version <= Version && obj.i?.Length >= 3 && obj.i[0] >= 0 && obj.i[1] >= 0 &&
@@ -422,8 +435,32 @@ namespace FoxLife
                 for (int i = 1; i < obj.i.Length; i++)
                     Require(Index(obj.i[i], d.strings.Count) && !string.IsNullOrEmpty(d.strings[obj.i[i]]),
                         $"Неверное имя части запечённой постройки в месте №{site}.");
-                if (obj.components != null) foreach (var c in obj.components)
+                if (obj.components != null)
                 {
+                    var modelChildParents = new Dictionary<int, int>();
+                    foreach (var child in obj.components)
+                    {
+                        if (child == null || child.kind != "ModelChild") continue;
+                        Require(child.v?.Length == 1 && float.IsFinite(child.v[0]) && child.v[0] == Mathf.Floor(child.v[0]),
+                            "Индекс дочерней части модели должен быть целым числом.");
+                        int target = checked((int)child.v[0]);
+                        Require(target >= 0 && target < obj.i.Length - 1 && target != child.part,
+                            "Неверная дочерняя часть модели.");
+                        Require(!modelChildParents.ContainsKey(target), "У части модели больше одного родителя.");
+                        modelChildParents.Add(target, child.part);
+                    }
+                    foreach (var edge in modelChildParents)
+                    {
+                        var seenParts = new HashSet<int>();
+                        int part = edge.Key;
+                        while (modelChildParents.TryGetValue(part, out int parent))
+                        {
+                            Require(seenParts.Add(part), "Циклическая связь дочерних частей модели.");
+                            part = parent;
+                        }
+                    }
+                    foreach (var c in obj.components)
+                    {
                     Require(c != null && (c.kind == "BridgeMark" || c.kind == "Light" || c.kind == "Turn" || c.kind == "Bob" || c.kind == "ModelChild") &&
                         Index(c.part, obj.i.Length - 1) && c.p?.Length == 3 && c.r?.Length == 4 &&
                         c.v != null && (c.parent < 0 || c.parent < obj.components.Count),
@@ -448,6 +485,7 @@ namespace FoxLife
                         "Неверная дочерняя часть модели.");
                     if (c.kind == "Light") Require((c.type == (int)LightType.Point || c.type == (int)LightType.Spot) && c.v[0] > 0 && c.v[1] >= 0 &&
                         (c.type != (int)LightType.Spot || c.v[2] > 0 && c.v[2] <= 179), "Неверные параметры запечённого света.");
+                    }
                 }
                 return;
             }

@@ -75,8 +75,8 @@ def write_maps(root, files, legacy):
         return compressor.compress(data) + compressor.flush()
 
     document = json.loads(files["world.json"].decode("utf-8-sig"))
-    if document["version"] not in (7, 8, 9, 10):
-        raise ValueError("Для фикстур требуется опубликованная карта формата 7, 8 или 9.")
+    if document["version"] not in (7, 8, 9, 10, 11):
+        raise ValueError("Для фикстур требуется опубликованная карта формата 7–11.")
     complete = manifest(files.copy(), document)
     no_trees = json.loads(files["town.foxtown"].decode("utf-8-sig"))
     no_trees.update(trees=[], flowers=[])
@@ -124,6 +124,12 @@ def write_maps(root, files, legacy):
                                      change_manifest(sites=mutate_components(document, "quaternion"))),
         "bad-component-parent-part": ("Родитель компонента принадлежит другой части модели",
                                       change_manifest(sites=mutate_components(document, "parent"))),
+        "bad-model-child-fraction": ("Индекс дочерней части модели должен быть целым числом",
+                                      change_manifest(sites=mutate_components(document, "fraction"))),
+        "bad-model-child-multiple-parent": ("У части модели больше одного родителя",
+                                             change_manifest(sites=mutate_components(document, "multiple"))),
+        "bad-model-child-cycle": ("Циклическая связь дочерних частей модели",
+                                  change_manifest(sites=mutate_components(document, "cycle"))),
         "bad-geometry-reference": ("Повторная ссылка на модель при корректном манифесте",
                                    change_manifest(sites=wrong_geometry_reference(document))),
         "house-recipe": (f"Рецепт обычного дома в карте формата {document['version']}",
@@ -168,7 +174,7 @@ def wrong_geometry_reference(document, recipe=False):
 def mutate_polygon(data, kind):
     result = bytearray(data)
     _, version, _, voxel_count = struct.unpack_from("<4sHHi", result)
-    if version != 2:
+    if version < 2:
         raise ValueError("Проверка полигонального меша требует geometry.bin v2.")
     offset = 12
     part = struct.Struct("<3H2B8fiHHi")
@@ -211,6 +217,23 @@ def mutate_components(document, kind):
     if kind == "quaternion":
         target = next(obj for site in sites for obj in site["objs"] if obj["k"] == "BakedModel" and obj.get("components"))
         target["components"][0]["r"] = [0, 0, 0, 0]
+        return sites
+    if kind in {"fraction", "multiple", "cycle"}:
+        target = next(obj for site in sites for obj in site["objs"]
+                      if obj["k"] == "BakedModel" and len(obj["i"]) >= 3)
+        if kind == "fraction":
+            target["components"] = [{"kind": "ModelChild", "part": 0, "parent": -2,
+                "p": [0, 0, 0], "r": [0, 0, 0, 1], "v": [1.5], "type": 0}]
+        elif kind == "multiple":
+            target["components"] = [{"kind": "ModelChild", "part": 0, "parent": -2,
+                "p": [0, 0, 0], "r": [0, 0, 0, 1], "v": [1], "type": 0},
+                {"kind": "ModelChild", "part": 0, "parent": -2,
+                "p": [0, 0, 0], "r": [0, 0, 0, 1], "v": [1], "type": 0}]
+        else:
+            target["components"] = [{"kind": "ModelChild", "part": 0, "parent": -2,
+                "p": [0, 0, 0], "r": [0, 0, 0, 1], "v": [1], "type": 0},
+                {"kind": "ModelChild", "part": 1, "parent": -2,
+                "p": [0, 0, 0], "r": [0, 0, 0, 1], "v": [0], "type": 0}]
         return sites
     target = next(obj for site in sites for obj in site["objs"]
                   if obj["k"] == "BakedModel" and len(obj["i"]) >= 3)

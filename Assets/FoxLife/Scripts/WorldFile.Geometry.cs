@@ -10,7 +10,7 @@ namespace FoxLife
     {
         public const string GeometryFile = "geometry.bin";
         const uint GeometryMagic = 0x584F5646; // FVOX
-        const ushort GeometryVersion = 2;
+        const ushort GeometryVersion = 3;
         const ushort LegacyGeometryVersion = 1;
         const byte VoxelColor = 1;
         const int PartHeaderSize = 52;
@@ -18,6 +18,7 @@ namespace FoxLife
         internal const string BakedHouse = "BakedHouse";
         internal const string BakedModel = "BakedModel";
         internal const string BakedRail = "BakedRail";
+        internal const string BakedEditable = "BakedEditable";
 
         internal static bool IsStaticRecipe(string kind) => kind switch
         {
@@ -25,7 +26,7 @@ namespace FoxLife
             "HayBales" or "GiantBlossom" or "Gazebo" or "Observatory" or "Ruins" or "TreeHouse" or
             "Bridge" or "Lighthouse" or "Crystals" or "RopeBridge" or "MushroomHouse" or "Burrow" or "CaveArch" or "Garden" or "Beehives" or
             "WoodPile" or "StoneCircle" or "Chapel" or "WizardTower" or "Signpost" or "Stairs" or
-              "TramStop" or "Spring" or "SkyIslet" or "BalloonTower" => true,
+              "TramStop" or "Spring" or "SkyIslet" or "BalloonTower" or "PWell" or "PParasol" => true,
             _ => false
         };
 
@@ -54,11 +55,14 @@ namespace FoxLife
                 (part.flags & 1) != 0, part.RawSize + part.Cells * 5);
         }
 
+        internal static Voxelizer.BakedGrid ReadEditableGrid(int index) => geometry.grids[index];
+
         sealed class Geometry
         {
             public byte[] bytes;
             public Part[] parts;
             public PolygonMesh[] meshes;
+            public Voxelizer.BakedGrid[] grids;
         }
 
         sealed class PolygonMesh
@@ -111,7 +115,7 @@ namespace FoxLife
             using var reader = new BinaryReader(input);
             Require(reader.ReadUInt32() == GeometryMagic, "Неизвестный формат запечённой геометрии.");
             ushort version = reader.ReadUInt16();
-            Require((version == LegacyGeometryVersion || version == GeometryVersion) && reader.ReadUInt16() == 0,
+            Require((version >= LegacyGeometryVersion && version <= GeometryVersion) && reader.ReadUInt16() == 0,
                 "Неизвестный формат запечённой геометрии.");
             int count = reader.ReadInt32();
             Require(count >= 0 && count <= (bytes.Length - 12) / PartHeaderSize, "Неверное число моделей в слое.");
@@ -141,9 +145,9 @@ namespace FoxLife
             foreach (var site in manifest.sites)
                 foreach (var obj in site.objs)
                     if (obj.k == BakedRail) hasBakedRails = true;
-            Require(!hasBakedRails || version == GeometryVersion,
+            Require(!hasBakedRails || version >= 2,
                 "Запечённым рельсам нужна полигональная секция геометрии.");
-            if (version == GeometryVersion)
+            if (version >= 2)
             {
                 int meshCount = reader.ReadInt32();
                 Require(meshCount >= 0 && meshCount <= (input.Length - input.Position) / 44,
@@ -161,9 +165,52 @@ namespace FoxLife
                         }
                 Require(expectedMesh == meshes.Length, "Число полигональных мешей не совпадает с манифестом.");
             }
+            var grids = Array.Empty<Voxelizer.BakedGrid>();
+            if (version >= 3)
+            {
+                int gridCount = reader.ReadInt32();
+                Require(gridCount >= 0 && gridCount <= (input.Length - input.Position) / 36,
+                    "Неверное число редактируемых сеток.");
+                grids = new Voxelizer.BakedGrid[gridCount];
+                for (int i = 0; i < gridCount; i++) grids[i] = ReadBakedGrid(reader);
+                int expectedGrid = 0;
+                foreach (var site in manifest.sites)
+                    foreach (var obj in site.objs)
+                        if (obj.k == BakedEditable)
+                        {
+                            Require(obj.i?.Length == 1 && obj.i[0] == expectedGrid++ && obj.i[0] < grids.Length,
+                                "Неверная ссылка на редактируемую сетку.");
+                            var grid = grids[obj.i[0]];
+                            Require(obj.styles != null && obj.patterns != null && obj.styles.Length > 0 &&
+                                obj.patterns.Length == obj.styles.Length && obj.styleData?.Length == obj.styles.Length * 10,
+                                "Неверные стили редактируемой модели.");
+                            foreach (byte cell in grid.cells) Require(cell <= obj.styles.Length,
+                                "Воксель ссылается на отсутствующую редактируемую часть.");
+                        }
+                Require(expectedGrid == grids.Length, "Число редактируемых сеток не совпадает с манифестом.");
+            }
+            else
+                foreach (var site in manifest.sites) foreach (var obj in site.objs)
+                    Require(obj.k != BakedEditable, "Редактируемой модели нужна секция сеток геометрии.");
             Require(input.Position == input.Length, "Лишние данные после запечённой геометрии.");
-            return new Geometry { bytes = bytes, parts = parts, meshes = meshes };
+            return new Geometry { bytes = bytes, parts = parts, meshes = meshes, grids = grids };
         }
+
+        static Voxelizer.BakedGrid ReadBakedGrid(BinaryReader reader)
+        {
+            int nx = reader.ReadInt32(), ny = reader.ReadInt32(), nz = reader.ReadInt32();
+            float size = reader.ReadSingle(); Vector3 origin = ReadVector(reader);
+            int raw = reader.ReadInt32(), packed = reader.ReadInt32();
+            long cells = (long)nx * ny * nz;
+            Require(nx > 0 && ny > 0 && nz > 0 && cells <= 6_000_000 && raw == cells &&
+                float.IsFinite(size) && size > 0 && size <= 1 && Finite(origin) && packed > 0 &&
+                packed <= reader.BaseStream.Length - reader.BaseStream.Position, "Неверный заголовок редактируемой сетки.");
+            int offset = (int)reader.BaseStream.Position;
+            byte[] data = InflateExact(ReadWholeGeometry(reader, packed), raw);
+            return new Voxelizer.BakedGrid { nx = nx, ny = ny, nz = nz, size = size, origin = origin, cells = data };
+        }
+
+        static byte[] ReadWholeGeometry(BinaryReader reader, int size) => reader.ReadBytes(size);
 
         static PolygonMesh ReadPolygonMesh(BinaryReader reader)
         {
@@ -276,6 +323,7 @@ namespace FoxLife
             int captured = 0, newParts = 0, copied = 0, parts = 0;
             long cells = 0, filled = 0, verifyTicks = 0;
             var polygonRecords = new List<byte[]>();
+            var gridRecords = new List<byte[]>();
             var stringIndices = new Dictionary<string, int>(StringComparer.Ordinal);
             for (int i = 0; i < manifest.strings.Count; i++) stringIndices.TryAdd(manifest.strings[i], i);
             writer.Write(GeometryFile, stream =>
@@ -316,10 +364,20 @@ namespace FoxLife
                             }
                             if (obj.k == BakedRail) obj.i[2] = count;
                         }
+                        else if (obj.k == BakedEditable)
+                        {
+                            int oldGrid = obj.i[0];
+                            Require(previous?.grids != null && obj.i?.Length == 1 && oldGrid >= 0 && oldGrid < previous.grids.Length,
+                                "Не удалось сохранить прежнюю редактируемую сетку.");
+                            gridRecords.Add(WriteBakedGrid(previous.grids[oldGrid]));
+                            obj.i[0] = gridRecords.Count - 1;
+                        }
                         else if (IsStaticRecipe(obj.k) || obj.k == "Rails" || obj.k == "RailLoop") Capture(site, obj);
                     }
                 output.Write(polygonRecords.Count);
                 foreach (byte[] record in polygonRecords) output.Write(record);
+                output.Write(gridRecords.Count);
+                foreach (byte[] record in gridRecords) output.Write(record);
                 output.Flush();
                 stream.Position = 8;
                 output.Write(parts);
@@ -332,6 +390,9 @@ namespace FoxLife
                     int polygonIndex = -1;
                     var bakedPortalNames = new List<string>();
                     var names = new List<int>(3) { first };
+                    bool editable = obj.k == "PWell" || obj.k == "PParasol";
+                    int gridIndex = -1;
+                    float[] editableTransform = null;
                     obj.components = new List<ComponentRec>();
                     landmarks.CaptureStaticModel(obj, height, (vox, name, pos, yaw, shadows) =>
                     {
@@ -357,11 +418,31 @@ namespace FoxLife
                         Require(rails && polygonIndex < 0, $"Рецепт «{obj.k}» создал неожиданный полигональный меш.");
                         polygonIndex = polygonRecords.Count;
                         polygonRecords.Add(WritePolygonMesh(vertices, normals, colors, triangles));
-                    });
+                    }, editable ? (styleable, grid) =>
+                    {
+                        Require(styleable != null && gridIndex < 0, $"Рецепт «{obj.k}» создал неверную редактируемую сетку.");
+                        gridRecords.Add(WriteBakedGrid(grid)); gridIndex = gridRecords.Count - 1;
+                        obj.displayName = styleable.displayName;
+                        editableTransform = new[] { styleable.transform.position.x, styleable.transform.position.y,
+                            styleable.transform.position.z, styleable.transform.eulerAngles.y };
+                        obj.styles = new int[styleable.parts.Count]; obj.patterns = new int[styleable.parts.Count];
+                        obj.styleData = new float[styleable.parts.Count * 10];
+                        for (int pi = 0; pi < styleable.parts.Count; pi++)
+                        {
+                            var part = styleable.parts[pi];
+                            if (!stringIndices.TryGetValue(part.name, out int nameIndex))
+                            { nameIndex = manifest.strings.Count; manifest.strings.Add(part.name); stringIndices.Add(part.name, nameIndex); }
+                            obj.styles[pi] = nameIndex; obj.patterns[pi] = part.style.pattern;
+                            int si = pi * 10; var s = part.style;
+                            obj.styleData[si] = s.c1.r; obj.styleData[si + 1] = s.c1.g; obj.styleData[si + 2] = s.c1.b; obj.styleData[si + 3] = s.c1.a;
+                            obj.styleData[si + 4] = s.c2.r; obj.styleData[si + 5] = s.c2.g; obj.styleData[si + 6] = s.c2.b; obj.styleData[si + 7] = s.c2.a;
+                            obj.styleData[si + 8] = s.scale; obj.styleData[si + 9] = s.gloss;
+                        }
+                    } : null, manifest.strings);
                     int count = parts - first;
                     int expectedParts = obj.k == "SkyIslet" || obj.k == "Barn" || obj.k == "Garden" ||
                         obj.k == "BalloonTower" && obj.i.Length > 0 && obj.i[0] != 0 ? 2 : 1;
-                    Require(rails ? polygonIndex >= 0 : house ? count >= 1 && count <= 2 : count == expectedParts,
+                    Require(rails ? polygonIndex >= 0 : editable ? gridIndex >= 0 && count == 0 : house ? count >= 1 && count <= 2 : count == expectedParts,
                         $"Рецепт «{obj.k}», место №{site}, дал неожиданное число моделей: {count}.");
                     if (rails)
                     {
@@ -374,6 +455,10 @@ namespace FoxLife
                             refs[3 + i] = index;
                         }
                         obj.k = BakedRail; obj.f = Array.Empty<float>(); obj.i = refs;
+                    }
+                    else if (editable)
+                    {
+                        obj.k = BakedEditable; obj.i = new[] { gridIndex }; obj.f = editableTransform;
                     }
                     else
                     {
@@ -389,6 +474,18 @@ namespace FoxLife
             log($"ВОКСЕЛИ запечено: записей {captured}, новых частей {newParts}, прежних частей {copied}, " +
                 $"в новых частях клеток {cells}, занято {filled}, точная сверка {verifyTicks * 1000.0 / Stopwatch.Frequency:0.0} мс. " +
                 $"Всего воксельных частей {parts}, полигональных мешей {polygonRecords.Count}, слой {bytes} Б.");
+        }
+
+        static byte[] WriteBakedGrid(Voxelizer.BakedGrid grid)
+        {
+            Require(grid != null && grid.cells != null && grid.cells.Length == (long)grid.nx * grid.ny * grid.nz &&
+                grid.cells.Length <= 6_000_000 && grid.size > 0 && grid.size <= 1 && Finite(grid.origin),
+                "Неверная сетка редактируемой модели.");
+            byte[] packed = Deflate(grid.cells);
+            using var record = new MemoryStream(); using var writer = new BinaryWriter(record);
+            writer.Write(grid.nx); writer.Write(grid.ny); writer.Write(grid.nz); writer.Write(grid.size); WriteVector(writer, grid.origin);
+            writer.Write(grid.cells.Length); writer.Write(packed.Length); writer.Write(packed); writer.Flush();
+            return record.ToArray();
         }
 
         static byte[] WritePolygonMesh(List<Vector3> vertices, List<Vector3> normals, List<Color32> colors, List<int> triangles)

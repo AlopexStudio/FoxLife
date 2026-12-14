@@ -14,6 +14,7 @@ namespace FoxLife
     public partial class Landmarks
     {
         static List<WorldFile.ObjRec> recTo;
+        internal static int EditableMapRecipeCalls;
 
         static bool Rec(string kind, params object[] a)
         {
@@ -78,9 +79,10 @@ namespace FoxLife
         /// <summary>Собрать постройку по записи карты.</summary>
         public void Play(WorldFile.ObjRec o, IList<string> strings)
         {
-            if (o.k == WorldFile.BakedHouse || o.k == WorldFile.BakedModel || o.k == WorldFile.BakedRail)
+            if (o.k == WorldFile.BakedHouse || o.k == WorldFile.BakedModel || o.k == WorldFile.BakedRail || o.k == WorldFile.BakedEditable)
             {
                 if (o.k == WorldFile.BakedRail) { PlayBakedRail(o, strings); return; }
+                if (o.k == WorldFile.BakedEditable) { PlayBakedEditable(o, strings); return; }
                 PlayBaked(o, strings);
                 return;
             }
@@ -138,7 +140,7 @@ namespace FoxLife
                 case "BalloonTower": BalloonTower(r.V2(), r.B()); break;
                 case "PMarketStall": PMarketStall(r.V3(), r.F(), r.I()); break;
                 case "PStreetLamp": PStreetLamp(r.V3(), r.F()); break;
-                case "PParasol": PParasol(r.V3(), strings[r.I()]); break;
+                case "PParasol": PParasol(r.V3(), (strings ?? recStrings)[r.I()]); break;
                 case "PWell": PWell(r.V3(), r.F()); break;
                 case "PFoxStatue": PFoxStatue(r.V3(), r.F(), r.B()); break;
                 case "ShipBob": ShipBob(r.V3(), r.F(), r.I(), r.B(), r.F(), r.F(), r.F()); break;
@@ -162,7 +164,8 @@ namespace FoxLife
         internal void CaptureStaticModel(WorldFile.ObjRec recipe, Func<float, float, float> height,
             Action<Vox, string, Vector3, float, bool> mesh, Action<string, int, int, Vector3, Quaternion, float[], int> component,
             IList<WorldGraph.TramLine> tramLines = null,
-            Action<List<Vector3>, List<Vector3>, List<Color32>, List<int>> polygonMesh = null)
+            Action<List<Vector3>, List<Vector3>, List<Color32>, List<int>> polygonMesh = null,
+            Action<Styleable, Voxelizer.BakedGrid> editableGrid = null, IList<string> recipeStrings = null)
         {
             if ((!WorldFile.IsStaticRecipe(recipe.k) && recipe.k != "Rails" && recipe.k != "RailLoop") || captureMesh != null || recTo != null)
                 throw new InvalidOperationException($"Нельзя снять геометрию рецепта «{recipe.k}».");
@@ -170,11 +173,12 @@ namespace FoxLife
             captureMesh = mesh;
             captureComponent = component;
             capturePolygonMesh = polygonMesh;
+            Voxelizer.GridCaptured = editableGrid;
             capturePartCount = 0;
             capturedDescriptorCount = 0;
             captureTrams = tramLines;
-            try { PlayRecipe(recipe, null); }
-            finally { captureMesh = null; capturePolygonMesh = null; captureComponent = null; captureHeight = null; captureTrams = null; }
+            try { PlayRecipe(recipe, recipeStrings); }
+            finally { captureMesh = null; capturePolygonMesh = null; captureComponent = null; captureHeight = null; captureTrams = null; Voxelizer.GridCaptured = null; }
         }
 
         bool CapturePolygonMesh(List<Vector3> vertices, List<Vector3> normals, List<Color32> colors, List<int> triangles)
@@ -186,6 +190,25 @@ namespace FoxLife
 
         int restoredParts, peakPartArrayBytes;
         long decodeTicks, meshTicks, decodeArrayBytes;
+
+        void PlayBakedEditable(WorldFile.ObjRec obj, IList<string> strings)
+        {
+            string name = obj.displayName;
+            var go = new GameObject(name); go.transform.SetParent(root, false);
+            go.transform.position = new Vector3(obj.f[0], obj.f[1], obj.f[2]);
+            go.transform.rotation = Quaternion.Euler(0, obj.f[3], 0);
+            var style = go.AddComponent<Styleable>(); style.displayName = name; style.kind = SurfaceKind.Outdoor; style.fromBakedEditable = true;
+            for (int i = 0; i < obj.styles.Length; i++)
+            {
+                int k = i * 10; var d = new StyleData { pattern = obj.patterns[i],
+                    c1 = new Color(obj.styleData[k], obj.styleData[k + 1], obj.styleData[k + 2], obj.styleData[k + 3]),
+                    c2 = new Color(obj.styleData[k + 4], obj.styleData[k + 5], obj.styleData[k + 6], obj.styleData[k + 7]),
+                    scale = obj.styleData[k + 8], gloss = obj.styleData[k + 9] };
+                style.AddPart(strings[obj.styles[i]], d);
+            }
+            Voxelizer.RestoreGrid(style, WorldFile.ReadEditableGrid(obj.i[0]));
+            restoredParts++;
+        }
 
         void PlayBaked(WorldFile.ObjRec obj, IList<string> strings)
         {
@@ -307,8 +330,8 @@ namespace FoxLife
 
         public void PMarketStall(Vector3 pos, float yaw, int seed) { if (Rec("PMarketStall", pos, yaw, seed)) return; Props.MarketStall(root, pos, yaw, seed); }
         public void PStreetLamp(Vector3 pos, float yaw) { if (Rec("PStreetLamp", pos, yaw)) return; Props.StreetLamp(root, pos, yaw); }
-        public void PParasol(Vector3 pos, string color) { if (Rec("PParasol", pos, color)) return; Props.Parasol(root, pos, color); }
-        public void PWell(Vector3 pos, float yaw) { if (Rec("PWell", pos, yaw)) return; Props.Well(root, pos, yaw); }
+        public void PParasol(Vector3 pos, string color) { if (Rec("PParasol", pos, color)) return; if (WorldFile.Loaded) EditableMapRecipeCalls++; Props.Parasol(root, pos, color); }
+        public void PWell(Vector3 pos, float yaw) { if (Rec("PWell", pos, yaw)) return; if (WorldFile.Loaded) EditableMapRecipeCalls++; Props.Well(root, pos, yaw); }
         public void PFoxStatue(Vector3 pos, float yaw, bool reading) { if (Rec("PFoxStatue", pos, yaw, reading)) return; Props.FoxStatue(root, pos, yaw, reading); }
 
         /// <summary>Лодка у причала: покачивается на месте.</summary>

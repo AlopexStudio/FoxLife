@@ -11,6 +11,17 @@ namespace FoxLife
     /// </summary>
     public static class Voxelizer
     {
+        public sealed class BakedGrid
+        {
+            public float size;
+            public Vector3 origin;
+            public int nx, ny, nz;
+            public byte[] cells;
+        }
+
+        /// <summary>Перехват сетки редактируемой постройки при запекании карты.</summary>
+        internal static System.Action<Styleable, BakedGrid> GridCaptured;
+        static readonly Dictionary<string, Mesh[]> bakedGridMeshes = new Dictionary<string, Mesh[]>();
         /// <summary>
         /// Грани чуть шире вокселя (в своей плоскости): большие склеенные грани соседствуют с мелкими, и на таких
         /// Т-образных стыках видеокарта оставляет микрощели — сквозь них просвечивали светлые точки, а свечение
@@ -169,6 +180,9 @@ namespace FoxLife
                 p.r.forceRenderingOff = true; // фигура остаётся только каркасом для кликов
             }
 
+            GridCaptured?.Invoke(space.GetComponent<Styleable>(), new BakedGrid
+            { size = vox, origin = o, nx = nx, ny = ny, nz = nz, cells = (byte[])cells.Clone() });
+
             // проёмы: вырезаем вокселы, занятые окнами и дверями
             if (subtract != null)
                 foreach (var r in subtract)
@@ -191,6 +205,54 @@ namespace FoxLife
             if (mesh == null) return null;
             if (cacheKey != null) cache[cacheKey] = mesh;
             return MakeVoxelObject(space, mesh, mats, vox, parentOverride);
+        }
+
+        /// <summary>Восстановить редактируемую воксельную сетку без рецептов фигур и повторной вокселизации.</summary>
+        public static void RestoreGrid(Styleable style, BakedGrid grid)
+        {
+            if (style == null || grid == null || grid.cells == null) throw new System.ArgumentNullException();
+            string key = GridKey(grid, style.parts.Count);
+            if (!bakedGridMeshes.TryGetValue(key, out var meshes) || meshes == null)
+            {
+                var combined = BuildMesh(grid.cells, grid.nx, grid.ny, grid.nz, grid.size, grid.origin, style.parts.Count);
+                if (combined == null) throw new System.InvalidOperationException("Запечённая редактируемая модель пуста.");
+                meshes = new Mesh[style.parts.Count];
+                for (int i = 0; i < meshes.Length; i++)
+                {
+                    var part = new Mesh { name = "Запечённая часть" };
+                    part.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                    part.vertices = combined.vertices; part.normals = combined.normals; part.colors = combined.colors;
+                    part.SetTriangles(combined.GetTriangles(i), 0); part.RecalculateBounds();
+                    meshes[i] = part;
+                }
+                bakedGridMeshes[key] = meshes;
+            }
+            for (int i = 0; i < meshes.Length; i++)
+            {
+                var part = new GameObject(style.parts[i].name);
+                part.transform.SetParent(style.transform, false);
+                var filter = part.AddComponent<MeshFilter>(); filter.sharedMesh = meshes[i];
+                var renderer = part.AddComponent<MeshRenderer>(); renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.TwoSided;
+                style.Register(renderer, i);
+                if (style.parts[i].mat.HasProperty("_Voxel"))
+                { style.parts[i].mat.SetFloat("_Voxel", grid.size); style.parts[i].mat.SetFloat("_UseAO", 1f); }
+                if (meshes[i].triangles.Length >= 3)
+                { var collider = part.AddComponent<MeshCollider>(); collider.sharedMesh = meshes[i]; }
+            }
+        }
+
+        static string GridKey(BakedGrid grid, int partCount)
+        {
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            var head = new List<byte>();
+            head.AddRange(System.BitConverter.GetBytes(grid.size)); head.AddRange(System.BitConverter.GetBytes(grid.origin.x));
+            head.AddRange(System.BitConverter.GetBytes(grid.origin.y)); head.AddRange(System.BitConverter.GetBytes(grid.origin.z));
+            head.AddRange(System.BitConverter.GetBytes(grid.nx)); head.AddRange(System.BitConverter.GetBytes(grid.ny));
+            head.AddRange(System.BitConverter.GetBytes(grid.nz)); head.AddRange(System.BitConverter.GetBytes(partCount));
+            byte[] header = head.ToArray();
+            var bytes = new byte[header.Length + grid.cells.Length]; System.Buffer.BlockCopy(header, 0, bytes, 0, header.Length);
+            System.Buffer.BlockCopy(grid.cells, 0, bytes, header.Length, grid.cells.Length);
+            return System.Convert.ToBase64String(sha.ComputeHash(bytes));
         }
 
         static GameObject MakeVoxelObject(Transform space, Mesh mesh, List<Material> mats, float vox, Transform parentOverride)

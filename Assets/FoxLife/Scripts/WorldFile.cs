@@ -25,7 +25,7 @@ namespace FoxLife
     /// </summary>
     public static partial class WorldFile
     {
-        public const int Version = 10;
+        public const int Version = 11;
         public const int Region = 256;                  // столбиков в куске земли (64 м)
         public const int CX = Island.W * 4, CZ = Island.H * 4; // столбиков 25 см
         public const int RX = (CX + Region - 1) / Region, RZ = (CZ + Region - 1) / Region;
@@ -33,7 +33,7 @@ namespace FoxLife
 
         // ================= данные =================
 
-        [Serializable] public class ObjRec { public string k; public float[] f; public int[] i; public List<ComponentRec> components; }
+        [Serializable] public class ObjRec { public string k, displayName; public float[] f; public int[] i; public int[] styles, patterns; public float[] styleData; public List<ComponentRec> components; }
         // Поддерживаемые игровые компоненты описаны явно; индексы частей относятся к BakedModel.
         [Serializable] public class ComponentRec { public string kind; public int part, parent = -1; public float[] p, r, v; public int type; }
         [Serializable] public class SiteRec { public string kind; public float x, z, r, yaw, bx, bz; public bool way; public int home = -1; public List<ObjRec> objs; }
@@ -159,7 +159,7 @@ namespace FoxLife
         public static float LoadMs { get; private set; }
 
         /// <summary>Любое обращение к миру до успешной проверки — ошибка, кроме явного запекания.</summary>
-        public static bool Loaded => BakeMode ? false : Data != null;
+        public static bool Loaded => BakeMode ? false : data != null;
         public static WorldJson Data => data ?? throw new InvalidOperationException("Карта мира не проверена.");
 
         internal static void Load()

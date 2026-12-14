@@ -1075,7 +1075,9 @@ namespace FoxLife
             v.Box(V(-0.8f, 0f, -0.8f), V(0.8f, 1f, 0.8f), q => q.y > 0.75f ? WoodDark : H("#B88A52"));
             foreach (var sx in new[] { -0.7f, 0.7f }) foreach (var sz in new[] { -0.7f, 0.7f }) v.Seg(V(sx, 1f, sz), V(sx * 1.3f, 2.6f, sz * 1.3f), 0.07f, H("#6B5446"));
             v.Ball(V(0, 1.6f, 0), 0.25f, Lamp);
-            var go = v.Mesh(mat, root, "Воздушный шар", pos, 0, false);
+            // Во время запекания шар башни должен проходить через общий перехватчик меша.
+            // В обычной игре Mesh по-прежнему создаёт динамический объект транспорта.
+            var go = Mesh(v, "Воздушный шар", pos, 0, false);
             return go;
         }
 

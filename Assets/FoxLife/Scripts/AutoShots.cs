@@ -514,6 +514,9 @@ namespace FoxLife
             g.NewGame();
             yield return new WaitForSeconds(0.3f);
             while (g.loading) yield return null;
+            int editableMapRecipeCallsAfterLoad = Landmarks.EditableMapRecipeCalls;
+            Expect("baked.editable-props-no-recipes", editableMapRecipeCallsAfterLoad == 0,
+                $"При загрузке не запускались рецепты колодцев и зонтиков (вызовов {editableMapRecipeCallsAfterLoad}).");
             yield return new WaitForSeconds(2f);
             yield return Shot("0c_town");
             g.ui.townLot = 0;
@@ -1269,24 +1272,51 @@ namespace FoxLife
             }
             // остров: вид сверху и зоны (земля и растения подгружаются вокруг камеры)
             yield return IslandTour();
+            var editableProps = FindObjectsByType<Styleable>(FindObjectsSortMode.None)
+                .Where(s => s != null && s.fromBakedEditable).ToArray();
+            var wells = editableProps.Where(s => s.displayName == "Колодец").ToArray();
+            var parasols = editableProps.Where(s => s.displayName == "Зонтик").ToArray();
+            Expect("baked.editable-prop-counts", wells.Length == 11 && parasols.Length == 1,
+                $"Запечено редактируемых объектов: колодцев {wells.Length}/11, зонтиков {parasols.Length}/1.");
+            Expect("baked.editable-props-no-recipes-stayed", Landmarks.EditableMapRecipeCalls == editableMapRecipeCallsAfterLoad,
+                $"После загрузки не запускались рецепты колодцев и зонтиков ({Landmarks.EditableMapRecipeCalls} вызовов).");
+            bool isolatedStyle = wells.Length >= 2 && wells[0].parts.Count > 0 && wells[1].parts.Count > 0;
+            if (isolatedStyle)
+            {
+                var otherStyle = wells[1].Get(0).Clone();
+                var material = wells[1].parts[0].mat;
+                var firstStyle = wells[0].Get(0).Clone();
+                Styleable.notify = false;
+                var changed = firstStyle.Clone(); changed.c1 = new Color(0.13f, 0.47f, 0.79f, 1f);
+                wells[0].SetStyle(0, changed);
+                isolatedStyle = wells[1].parts[0].mat == material && wells[1].Get(0).c1 == otherStyle.c1 &&
+                    wells[1].Get(0).pattern == otherStyle.pattern && wells[1].Get(0).scale == otherStyle.scale;
+                wells[0].SetStyle(0, firstStyle);
+                Styleable.notify = true;
+            }
+            Expect("baked.editable-prop-style-isolation", isolatedStyle,
+                "Перекраска одного колодца не меняет материал и стиль другого.");
             var floatingIslets = FindObjectsByType<Landmarks.Bob>(FindObjectsSortMode.None)
                 .Where(b => b != null && b.gameObject.name == "Летающий остров" && b.GetComponentInChildren<MeshRenderer>() != null)
                 .ToArray();
-            var testedIslet = floatingIslets.FirstOrDefault(b => b.transform.Find("водопад") != null);
-            bool waterfallMoves = false;
-            if (testedIslet != null)
+            int testedWaterfalls = 0;
+            int movingWaterfalls = 0;
+            foreach (var testedIslet in floatingIslets)
             {
                 var waterfall = testedIslet.transform.Find("водопад");
+                if (waterfall == null) continue;
+                testedWaterfalls++;
                 Vector3 islandBefore = testedIslet.transform.position, localBefore = waterfall.localPosition;
                 Quaternion rotationBefore = waterfall.localRotation;
                 yield return new WaitForSeconds(1.5f);
                 Vector3 islandDelta = testedIslet.transform.position - islandBefore;
-                waterfallMoves = waterfall.parent == testedIslet.transform && islandDelta.sqrMagnitude > 0.000001f &&
+                bool waterfallMoves = waterfall.parent == testedIslet.transform && islandDelta.sqrMagnitude > 0.000001f &&
                     Vector3.Distance(localBefore, waterfall.localPosition) < 0.00001f &&
                     Quaternion.Angle(rotationBefore, waterfall.localRotation) < 0.001f;
+                if (waterfallMoves) movingWaterfalls++;
             }
-            Expect("baked.sky-islet-waterfall-motion", testedIslet != null && waterfallMoves,
-                $"Проверены остров и дочерний водопад: движение острова {waterfallMoves}, островов с Bob {floatingIslets.Length}.");
+            Expect("baked.sky-islet-waterfall-motion", testedWaterfalls == floatingIslets.Length && movingWaterfalls == testedWaterfalls,
+                $"Проверены водопады всех летающих островов: движутся {movingWaterfalls} из {testedWaterfalls}, островов с Bob {floatingIslets.Length}.");
             var marks = BridgeMark.All.FindAll(m => m != null && m.Live && m.length > 0 && m.width > 0);
             bool bridgeWalkable = marks.Count > 0;
             foreach (var mark in marks)

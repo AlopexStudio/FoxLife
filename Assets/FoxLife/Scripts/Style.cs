@@ -50,6 +50,7 @@ namespace FoxLife
         public string displayName;
         public SurfaceKind kind = SurfaceKind.Object;
         public bool hidden;   // служебная поверхность: не подсвечивается и не красится
+        [System.NonSerialized] public bool fromBakedEditable;
         public float depthLayer; // добавка к слою глубины (одежда: чем «внешнее», тем выше)
         [System.NonSerialized] public int primCount;
         public readonly List<StylePart> parts = new List<StylePart>();

@@ -45,6 +45,8 @@ def check(before, after):
         check_89(old_dir, new_dir, old, new)
     elif (old["version"], new["version"]) == (9, 10):
         check_910(old_dir, new_dir, old, new)
+    elif (old["version"], new["version"]) == (10, 11):
+        check_1011(old_dir, new_dir, old, new)
     else:
         raise AssertionError(f"Неподдерживаемый переход форматов: {old['version']} → {new['version']}.")
 
@@ -75,19 +77,25 @@ def model_groups(directory):
 def raw_parts(directory):
     data = (directory / GEOMETRY_FILE).read_bytes()
     _, version, _, count = GEOMETRY_HEADER.unpack_from(data)
-    assert version in (1, 2)
+    assert version in (1, 2, 3)
     offset, chunks = GEOMETRY_HEADER.size, []
     for _ in range(count):
         packed = PART_HEADER.unpack_from(data, offset)[-1]
         end = offset + PART_HEADER.size + packed
         chunks.append(data[offset:end])
         offset = end
-    if version == 2:
+    if version >= 2:
         mesh_count, = struct.unpack_from("<i", data, offset)
         offset += 4
         for _ in range(mesh_count):
             _, _, _, packed = struct.unpack_from("<4i", data, offset)
             offset += 48 + packed
+    if version >= 3:
+        grid_count, = struct.unpack_from("<i", data, offset)
+        offset += 4
+        for _ in range(grid_count):
+            *_, packed = struct.unpack_from("<3if3f2i", data, offset)
+            offset += 36 + packed
     assert offset == len(data)
     return chunks
 
@@ -112,8 +120,40 @@ def polygon_meshes(directory):
         end = offset + 48 + packed_size
         records.append((vertices, indices, raw_size, data[offset + 16:offset + 48], data[offset + 48:end]))
         offset = end
+    if version >= 3:
+        grid_count, = struct.unpack_from("<i", data, offset)
+        offset += 4
+        for _ in range(grid_count):
+            *_, packed = struct.unpack_from("<3if3f2i", data, offset)
+            offset += 36 + packed
     assert offset == len(data)
     return records
+
+
+def raw_grids(directory):
+    data = (directory / GEOMETRY_FILE).read_bytes()
+    _, version, _, count = GEOMETRY_HEADER.unpack_from(data)
+    if version < 3:
+        return []
+    offset = GEOMETRY_HEADER.size
+    for _ in range(count):
+        packed = PART_HEADER.unpack_from(data, offset)[-1]
+        offset += PART_HEADER.size + packed
+    meshes, = struct.unpack_from("<i", data, offset)
+    offset += 4
+    for _ in range(meshes):
+        *_, packed = struct.unpack_from("<4i", data, offset)
+        offset += 48 + packed
+    grid_count, = struct.unpack_from("<i", data, offset)
+    offset += 4
+    result = []
+    for _ in range(grid_count):
+        nx, ny, nz, size, ox, oy, oz, raw_size, packed = struct.unpack_from("<3if3f2i", data, offset)
+        end = offset + 36 + packed
+        result.append((nx, ny, nz, size, ox, oy, oz, raw_size, data[offset + 36:end]))
+        offset = end
+    assert offset == len(data)
+    return result
 
 
 def polygon_arrays(directory):
@@ -177,6 +217,31 @@ def check_910(old_dir, new_dir, old, new):
     assert len(new_parts) == 592
     print("Формат 9 → 10: перенесены 3 SkyIslet и 6 BalloonTower; 580 прежних Vox-моделей,")
     print("18 полигональных мешей и все их распакованные массивы сохранены.")
+
+
+def check_1011(old_dir, new_dir, old, new):
+    check_common(old, new)
+    converted = [(si, oi, obj) for si, site in enumerate(old["sites"])
+                 for oi, obj in enumerate(site["objs"]) if obj["k"] in {"PWell", "PParasol"}]
+    assert Counter(obj["k"] for _, _, obj in converted) == {"PWell": 11, "PParasol": 1}
+    grids = raw_grids(new_dir)
+    assert len(grids) == 12
+    for index, (si, oi, src) in enumerate(converted):
+        dst = new["sites"][si]["objs"][oi]
+        assert dst["k"] == "BakedEditable" and dst["i"] == [index]
+        assert dst["displayName"] == ("Колодец" if src["k"] == "PWell" else "Зонтик")
+        assert len(dst["styles"]) == len(dst["patterns"]) == (4 if src["k"] == "PWell" else 2)
+        assert len(dst["styleData"]) == len(dst["styles"]) * 10
+        assert dst.get("components") in (None, [])
+        assert dst["f"][:3] == src["f"][:3]
+        nx, ny, nz, size, ox, oy, oz, raw_size, packed = grids[index]
+        cells = zlib.decompress(packed, wbits=-15)
+        assert raw_size == nx * ny * nz == len(cells) and any(cells)
+        assert 0 < size <= 1 and len(cells) <= 6_000_000
+    assert raw_parts(old_dir) == raw_parts(new_dir), "Прежняя воксельная геометрия изменилась"
+    assert polygon_arrays(old_dir) == polygon_arrays(new_dir), "Прежние полигональные модели изменились"
+    print("Формат 10 → 11: запечены 11 колодцев и 1 зонтик; прежние Vox-модели и полигоны сохранены.")
+    print("Сохранены индексные сетки, трансформации, названия и параметры стилей всех 12 объектов.")
 
 
 def check_56(old_dir, new_dir, old, new):
@@ -353,6 +418,10 @@ def check_changed_count(before, unity, project, scratch):
     source_bytes = {path.name: path.read_bytes() for path in old_dir.iterdir() if path.is_file()}
     mutated = copy.deepcopy(source)
     mutated["sites"][garden_site]["objs"].append(copy.deepcopy(garden))
+    balloon_site = garden_site
+    balloon = {"k": "BalloonTower", "f": [mutated["sites"][balloon_site]["x"],
+                                             mutated["sites"][balloon_site]["z"]], "i": [1]}
+    mutated["sites"][balloon_site]["objs"].append(balloon)
     world_bytes = (json.dumps(mutated, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
     generation = hashlib.sha256(world_bytes).hexdigest()
     map_root = scratch / "changed-count-map"
@@ -371,8 +440,15 @@ def check_changed_count(before, unity, project, scratch):
     subprocess.run(command, check=True)
     migrated_dir = resolve_world(map_root)
     migrated = read_manifest(migrated_dir)
-    assert migrated["version"] == 10
+    assert migrated["version"] == 11
     assert sum(obj["k"] == "Garden" for site in migrated["sites"] for obj in site["objs"]) == 0
+    balloon_index = len(mutated["sites"][balloon_site]["objs"]) - 1
+    baked_balloon = migrated["sites"][balloon_site]["objs"][balloon_index]
+    assert baked_balloon["k"] == "BakedModel" and len(baked_balloon["i"]) == 3
+    assert [part[0]["name"] for part in model_groups(migrated_dir)[balloon_site, balloon_index]] == [
+        "Башня воздушных шаров", "Воздушный шар"]
+    bob = [c for c in baked_balloon["components"] if c["kind"] == "Bob"]
+    assert len(bob) == 1 and bob[0]["part"] == 1
     expected_parts = sum(len(group) for group in model_groups(old_dir).values()) + sum(
         (2 if obj["k"] in {"Garden", "SkyIslet"} or obj["k"] == "BalloonTower" and obj["i"][0] else 1)
         for site in source["sites"] for obj in site["objs"]
@@ -406,14 +482,16 @@ def check_changed_count(before, unity, project, scratch):
             assert old_binary[old_first:old_first + count] == new_binary[new_first:new_first + count]
     before_repeat_parts = raw_parts(migrated_dir)
     before_repeat_meshes = polygon_arrays(migrated_dir)
+    before_repeat_grids = raw_grids(migrated_dir)
     repeat_log = scratch / "repeat-migration.log"
     repeat_command = command[:-1] + [str(repeat_log)]
     subprocess.run(repeat_command, check=True)
     repeated_dir = resolve_world(map_root)
     repeated = read_manifest(repeated_dir)
-    assert repeated["version"] == 10
+    assert repeated["version"] == 11
     assert raw_parts(repeated_dir) == before_repeat_parts
     assert polygon_arrays(repeated_dir) == before_repeat_meshes
+    assert raw_grids(repeated_dir) == before_repeat_grids
     print(f"Повторная миграция сохранила все Vox-модели и распакованные полигональные массивы ({len(before_repeat_meshes)} мешей).")
     print(f"Изменённое количество прошло запекание: 23 огорода, {expected_parts} модели; "
           f"прежние части BakedModel сохранены ({preserved_models}).")
@@ -425,6 +503,7 @@ def check_repeat_migration(source, unity, project, scratch):
     before_dir = resolve_world(scratch)
     before, manifest = raw_parts(before_dir), read_manifest(before_dir)
     meshes = polygon_arrays(before_dir)
+    grids = raw_grids(before_dir)
     log = scratch.parent / (scratch.name + "-repeat.log")
     command = [str(unity), "-batchmode", "-quit", "-projectPath", str(project),
                "-executeMethod", "FoxLifeSetup.UpgradeWorldGeometryAtPath",
@@ -436,7 +515,7 @@ def check_repeat_migration(source, unity, project, scratch):
     assert "тестовая геометрия опубликована" in text and "Exception:" not in text and "error CS" not in text
     after_dir = resolve_world(scratch)
     after_manifest = read_manifest(after_dir)
-    assert manifest["version"] == after_manifest["version"] == 10
+    assert manifest["version"] == after_manifest["version"] == 11
     assert manifest["strings"] == after_manifest["strings"]
     for old_site, new_site in zip(manifest["sites"], after_manifest["sites"]):
         for old_obj, new_obj in zip(old_site["objs"], new_site["objs"]):
@@ -445,7 +524,57 @@ def check_repeat_migration(source, unity, project, scratch):
                 assert old_obj["i"] == new_obj["i"]
     assert before == raw_parts(after_dir), "Повторная миграция изменила Vox-модели"
     assert meshes == polygon_arrays(after_dir), "Повторная миграция изменила массивы полигональной геометрии"
+    assert grids == raw_grids(after_dir), "Повторная миграция изменила редактируемые сетки"
     print(f"Повторная миграция сохранила {len(before)} Vox-моделей и {len(meshes)} полигональных мешей.")
+
+
+def check_balloon_with_balloon(source, unity, project, scratch):
+    source_dir = resolve_world(source)
+    shutil.copytree(source, scratch)
+    manifest = read_manifest(source_dir)
+    if manifest["version"] != 10:
+        raise ValueError("Проверка BalloonTower требует исходную карту формата 10.")
+    tower = next((si, oi, obj) for si, site in enumerate(manifest["sites"])
+                 for oi, obj in enumerate(site["objs"])
+                 if obj["k"] == "BakedModel" and
+                 [manifest["strings"][i] for i in obj["i"][1:]] == ["Башня воздушных шаров"])
+    parts = raw_parts(source_dir)
+    part = PART_HEADER.unpack_from(parts[tower[2]["i"][0]])
+    pos_x, _pos_y, pos_z = part[9:12]
+    mutated = copy.deepcopy(manifest)
+    recipe = {"k": "BalloonTower", "f": [pos_x, pos_z], "i": [1]}
+    mutated["sites"][tower[0]]["objs"].append(recipe)
+    world_bytes = (json.dumps(mutated, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    generation = hashlib.sha256(world_bytes).hexdigest()
+    generation_dir = scratch / "generations" / generation
+    generation_dir.mkdir(parents=True)
+    for path in source_dir.iterdir():
+        if path.is_file() and path.name not in {"active.txt", "world.json"}:
+            shutil.copyfile(path, generation_dir / path.name)
+    (generation_dir / "world.json").write_bytes(world_bytes)
+    (scratch / "active.txt").write_text(generation + "\n", encoding="ascii", newline="\n")
+    log = scratch.parent / (scratch.name + "-migration.log")
+    command = [str(unity), "-batchmode", "-quit", "-projectPath", str(project),
+               "-executeMethod", "FoxLifeSetup.UpgradeWorldGeometryAtPath",
+               "-foxgeometry-root", str(scratch), "-logFile", str(log)]
+    subprocess.run(command, check=True)
+    migrated_dir = resolve_world(scratch)
+    result = read_manifest(migrated_dir)
+    baked = result["sites"][tower[0]]["objs"][-1]
+    assert baked["k"] == "BakedModel" and len(baked["i"]) == 3
+    assert [result["strings"][i] for i in baked["i"][1:]] == ["Башня воздушных шаров", "Воздушный шар"]
+    bob = [component for component in baked.get("components", []) if component["kind"] == "Bob"]
+    assert len(bob) == 1 and bob[0]["part"] == 1
+    assert len(raw_parts(migrated_dir)) == len(parts) + 2
+    for si, site in enumerate(manifest["sites"]):
+        for oi, obj in enumerate(site["objs"]):
+            if obj["k"] not in {"BakedHouse", "BakedModel"}:
+                continue
+            copied = result["sites"][si]["objs"][oi]
+            count = obj["i"][1] if obj["k"] == "BakedHouse" else len(obj["i"]) - 1
+            assert parts[obj["i"][0]:obj["i"][0] + count] == raw_parts(migrated_dir)[
+                copied["i"][0]:copied["i"][0] + count]
+    print("BalloonTower withBalloon=true запечён двумя частями; Bob назначен шару, прежние модели совпали побайтно.")
 
 
 if __name__ == "__main__":
@@ -455,7 +584,9 @@ if __name__ == "__main__":
     parser.add_argument("--changed-count-test", action="store_true",
                         help="Добавить один рецепт в копию исходной карты и проверить реальную миграцию")
     parser.add_argument("--repeat-migration-test", action="store_true",
-                        help="Повторно мигрировать копию карты формата 10 и сравнить всю геометрию")
+                        help="Повторно мигрировать копию карты формата 11 и сравнить всю геометрию")
+    parser.add_argument("--balloon-with-balloon-test", action="store_true",
+                        help="Добавить BalloonTower с шаром в копию карты 10 и проверить её запекание")
     parser.add_argument("--unity", type=Path, default=Path("D:/Unity/6000.5.5f1/Editor/Unity.exe"))
     parser.add_argument("--project", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--scratch", type=Path, default=Path("D:/FoxLife-geometry-test"),
@@ -471,3 +602,7 @@ if __name__ == "__main__":
         if args.scratch.exists():
             parser.error(f"Временная папка должна быть новой: {args.scratch}")
         check_repeat_migration(args.after, args.unity, args.project, args.scratch)
+    if args.balloon_with_balloon_test:
+        if args.scratch.exists():
+            parser.error(f"Временная папка должна быть новой: {args.scratch}")
+        check_balloon_with_balloon(args.before, args.unity, args.project, args.scratch)

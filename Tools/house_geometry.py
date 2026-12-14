@@ -17,8 +17,8 @@ PART = struct.Struct("<3H2B8fiHHi")
 
 def models(directory):
     manifest = json.loads((directory / "world.json").read_bytes())
-    if manifest["version"] not in (5, 6, 7, 8, 9, 10):
-        raise ValueError("Для просмотра нужна карта формата 5–10.")
+    if manifest["version"] not in (5, 6, 7, 8, 9, 10, 11):
+        raise ValueError("Для просмотра нужна карта формата 5–11.")
     names = []
     mesh_refs = []
     for site, record in enumerate(manifest["sites"]):
@@ -94,11 +94,28 @@ def models(directory):
             if obj["k"] == "BakedModel" and any(c["kind"] == "ModelChild" and c["v"][0] >= len(parts)
                                                    for c in (obj.get("components") or [])):
                 raise ValueError(f"Дочерняя часть выходит за пределы модели в месте {site}.")
+            if obj["k"] == "BakedModel":
+                parents = {}
+                for component in obj.get("components") or []:
+                    if component["kind"] != "ModelChild":
+                        continue
+                    child = component["v"][0]
+                    if child in parents:
+                        raise ValueError(f"У части {child} больше одного родителя в месте {site}.")
+                    parents[child] = component["part"]
+                for child in parents:
+                    seen = set()
+                    part = child
+                    while part in parents:
+                        if part in seen:
+                            raise ValueError(f"Циклическая связь дочерних частей в месте {site}.")
+                        seen.add(part)
+                        part = parents[part]
             names.extend((site, i, part, name) for part, name in enumerate(parts))
 
     data = (directory / GEOMETRY_FILE).read_bytes()
     magic, version, reserved, count = HEADER.unpack_from(data)
-    if (magic, version, reserved, count) not in ((b"FVOX", 1, 0, len(names)), (b"FVOX", 2, 0, len(names))):
+    if (magic, version, reserved, count) not in tuple((b"FVOX", v, 0, len(names)) for v in (1, 2, 3)):
         raise ValueError("Неверный заголовок слоя геометрии.")
     offset = HEADER.size
     for site, obj, part, name in names:
@@ -139,7 +156,7 @@ def models(directory):
             "shadows": bool(flags & 1), "depth_bias": (flags >> 1) / 4,
             "palette": palette, "packed": packed, "filled": filled,
         }, mask, colors
-    if version == 2:
+    if version >= 2:
         if len(data) - offset < 4:
             raise ValueError("Не указан размер слоя полигональных мешей.")
         mesh_count, = struct.unpack_from("<i", data, offset)
@@ -171,6 +188,42 @@ def models(directory):
             mesh_indices = raw[vertices * 28:]
             if any(index < 0 or index >= vertices for (index,) in struct.iter_unpack("<i", mesh_indices)):
                 raise ValueError(f"Индекс за границами полигонального меша {mesh_index}.")
+    if version >= 3:
+        if len(data) - offset < 4:
+            raise ValueError("Не указан размер слоя редактируемых сеток.")
+        grid_count, = struct.unpack_from("<i", data, offset)
+        offset += 4
+        editable = [(si, oi, obj) for si, site in enumerate(manifest["sites"])
+                    for oi, obj in enumerate(site["objs"]) if obj["k"] == "BakedEditable"]
+        if grid_count != len(editable):
+            raise ValueError("Число редактируемых сеток не совпадает с манифестом.")
+        grid_summary = []
+        for expected_index, (si, oi, obj) in enumerate(editable):
+            if obj.get("i") != [expected_index]:
+                raise ValueError(f"Неверная ссылка на редактируемую сетку в месте {si}.")
+            if len(data) - offset < 36:
+                raise ValueError("Оборван заголовок редактируемой сетки.")
+            nx, ny, nz, size, ox, oy, oz, raw_size, packed_size = struct.unpack_from("<3if3f2i", data, offset)
+            offset += 36
+            cells = nx * ny * nz
+            if (not (0 < nx and 0 < ny and 0 < nz and cells <= 6_000_000 and raw_size == cells and
+                    math.isfinite(size) and 0 < size <= 1 and all(map(math.isfinite, (ox, oy, oz))) and
+                    packed_size > 0 and packed_size <= len(data) - offset)):
+                raise ValueError(f"Неверная сетка редактируемой модели в месте {si}.")
+            decoder = zlib.decompressobj(wbits=-15)
+            raw = decoder.decompress(data[offset:offset + packed_size], raw_size + 1)
+            offset += packed_size
+            if len(raw) != raw_size or not decoder.eof or decoder.unused_data or any(v > len(obj["styles"]) for v in raw):
+                raise ValueError(f"Повреждённая сетка или ссылка на стиль в месте {si}.")
+            grid_summary.append({"site": si, "object": oi, "name": obj["displayName"],
+                                 "shape": (nx, ny, nz), "voxel_m": size, "origin": (ox, oy, oz),
+                                 "filled": sum(value != 0 for value in raw), "parts": len(obj["styles"])})
+        print(f"Редактируемые сетки: {grid_count}; заполненные клетки "
+              f"{sum(model['filled'] for model in grid_summary):,}.")
+        for model in grid_summary:
+            print(f"  место {model['site']} объект {model['object']}: {model['name']}, "
+                  f"{model['shape']} × {model['voxel_m']:g} м, "
+                  f"{model['filled']:,} клеток, частей {model['parts']}")
     if offset != len(data):
         raise ValueError("Лишние байты в слое геометрии.")
 

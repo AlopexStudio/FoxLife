@@ -93,6 +93,9 @@ public static class FoxLifeLogicTests
                 Reject("bad-polygon-mesh-index", WorldFile.GeometryFile, "Индекс полигонального меша");
                 Reject("bad-component-quaternion", "world.json", "Кватернион функционального компонента");
                 Reject("bad-component-parent-part", "world.json", "принадлежит другой части модели");
+                Reject("bad-model-child-fraction", "world.json", "Индекс дочерней части модели должен быть целым");
+                Reject("bad-model-child-multiple-parent", "world.json", "больше одного родителя");
+                Reject("bad-model-child-cycle", "world.json", "Циклическая связь дочерних частей модели");
                 Reject("house-recipe", "world.json", "Рецепт статической постройки");
                 FoxLifePublicationTests.Register(args[fixturesArg + 1], Test);
 
