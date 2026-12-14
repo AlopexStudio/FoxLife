@@ -79,7 +79,7 @@ namespace FoxLife
         public void BalloonTower(Vector2 p, bool withBalloon)
         {
             if (Rec("BalloonTower", p, withBalloon)) return;
-            float y0 = Ground(p, 6f, 6f, 0, out float low), found = y0 - low + 0.5f;
+            float y0 = Ground(p, 6f, 6f, 0, out float low, captureHeight), found = y0 - low + 0.5f;
             var v = new Vox(V(-3.5f, -found - 0.5f, -3.5f), V(3.5f, 17f, 3.5f), 0.25f, 81);
             v.Box(V(-3f, -found, -3f), V(3f, 0.5f, 3f), Stone);
             foreach (var sx in new[] { -1f, 1f }) foreach (var sz in new[] { -1f, 1f })
