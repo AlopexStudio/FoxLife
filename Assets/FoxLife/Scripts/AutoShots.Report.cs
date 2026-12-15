@@ -43,6 +43,7 @@ namespace FoxLife
             "walls.up", "walls.auto", "walls.down", "save.second-slot", "save.valley-reload",
             "baked.editable-props-no-recipes", "baked.editable-props-no-recipes-stayed",
             "baked.editable-prop-counts", "baked.editable-prop-style-isolation",
+            "voxelizer.style-part-index-order", "baked.editable-prop-ray-selection",
             "baked.sky-islet-waterfall-motion", "baked.bridge-walkability", "baked.lighthouse-components", "baked.crystal-light"
         };
 

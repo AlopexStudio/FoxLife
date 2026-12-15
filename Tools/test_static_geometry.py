@@ -238,10 +238,88 @@ def check_1011(old_dir, new_dir, old, new):
         cells = zlib.decompress(packed, wbits=-15)
         assert raw_size == nx * ny * nz == len(cells) and any(cells)
         assert 0 < size <= 1 and len(cells) <= 6_000_000
+        expected = {"PWell": {1: 1, 2: 4, 3: 2, 4: 3}, "PParasol": {1: 2, 2: 1}}[src["k"]]
+        assert all(value == 0 or value in expected for value in cells)
+        assert {value for value in cells if value} == set(expected.values()), (src["k"], index)
     assert raw_parts(old_dir) == raw_parts(new_dir), "Прежняя воксельная геометрия изменилась"
     assert polygon_arrays(old_dir) == polygon_arrays(new_dir), "Прежние полигональные модели изменились"
     print("Формат 10 → 11: запечены 11 колодцев и 1 зонтик; прежние Vox-модели и полигоны сохранены.")
     print("Сохранены индексные сетки, трансформации, названия и параметры стилей всех 12 объектов.")
+
+
+def repair_published_editable_indices(root):
+    """Исправляет только индексы частей 12 сеток в опубликованном поколении формата 11."""
+    directory = resolve_world(root)
+    manifest = read_manifest(directory)
+    if manifest["version"] != 11:
+        raise ValueError("Исправление индексов требует карту формата 11.")
+    records = [(obj.get("displayName"), obj) for site in manifest["sites"] for obj in site["objs"]
+               if obj["k"] == "BakedEditable"]
+    if len(records) != 12:
+        raise ValueError(f"Ожидалось 12 редактируемых сеток, найдено {len(records)}.")
+    path = directory / GEOMETRY_FILE
+    data = bytearray(path.read_bytes())
+    _, version, _, part_count = GEOMETRY_HEADER.unpack_from(data)
+    if version != 3:
+        raise ValueError("Ожидалась геометрия формата 3.")
+    offset = GEOMETRY_HEADER.size
+    for _ in range(part_count):
+        packed = PART_HEADER.unpack_from(data, offset)[-1]
+        offset += PART_HEADER.size + packed
+    mesh_count, = struct.unpack_from("<i", data, offset)
+    offset += 4
+    for _ in range(mesh_count):
+        *_, packed = struct.unpack_from("<4i", data, offset)
+        offset += 48 + packed
+    grid_count, = struct.unpack_from("<i", data, offset)
+    offset += 4
+    if grid_count != len(records):
+        raise ValueError("Число сеток не совпадает с манифестом.")
+    originals = []
+    for kind, _obj in records:
+        nx, ny, nz, size, ox, oy, oz, raw_size, packed_size = struct.unpack_from("<3if3f2i", data, offset)
+        payload_at = offset + 36
+        packed = bytes(data[payload_at:payload_at + packed_size])
+        cells = bytearray(zlib.decompress(packed, wbits=-15))
+        if raw_size != nx * ny * nz or len(cells) != raw_size:
+            raise ValueError("Неверный размер сетки редактируемой модели.")
+        originals.append(((nx, ny, nz, size, ox, oy, oz, raw_size), bytes(cells)))
+        mapping = ({1: 1, 2: 4, 3: 2, 4: 3} if kind == "Колодец" else {1: 2, 2: 1})
+        if any(value and value not in mapping for value in cells):
+            raise ValueError(f"Неизвестный индекс материала у {kind}.")
+        cells = bytearray(mapping.get(value, value) for value in cells)
+        replacement = zlib.compress(cells, level=9, wbits=-15)
+        data[offset + 32:offset + 36] = struct.pack("<i", len(replacement))
+        data[payload_at:payload_at + packed_size] = replacement
+        offset = payload_at + len(replacement)
+    if offset != len(data):
+        raise ValueError("Лишние байты в слое геометрии.")
+    new_geometry = bytes(data)
+    old_layers = {name: hashlib.sha256((directory / name).read_bytes()).digest()
+                  for name in ("height.bin", "zone.bin", "ground.bin", "plants.bin", "build.bin",
+                               "town.foxtown", "town_items.json")}
+    manifest["sha256"]["geometry"] = hashlib.sha256(new_geometry).hexdigest()
+    world_bytes = (json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    generation = hashlib.sha256(world_bytes).hexdigest()
+    target = Path(root) / "generations" / generation
+    target.mkdir(parents=True, exist_ok=False)
+    for source_file in directory.iterdir():
+        if source_file.is_file() and source_file.name not in {"world.json", GEOMETRY_FILE}:
+            shutil.copyfile(source_file, target / source_file.name)
+    (target / GEOMETRY_FILE).write_bytes(new_geometry)
+    (target / "world.json").write_bytes(world_bytes)
+    for name, digest in old_layers.items():
+        assert hashlib.sha256((target / name).read_bytes()).digest() == digest
+    repaired_grids = raw_grids(target)
+    assert len(repaired_grids) == len(originals) == 12
+    for before, after in zip(originals, repaired_grids):
+        metadata, before_cells = before
+        assert after[:8] == metadata
+        after_cells = zlib.decompress(after[8], wbits=-15)
+        assert len(after_cells) == len(before_cells) and all((a == 0) == (b == 0)
+                                                              for a, b in zip(before_cells, after_cells))
+    (Path(root) / "active.txt").write_text(generation + "\n", encoding="ascii", newline="\n")
+    print("Исправлены индексы частей в 12 сетках; размеры, происхождение, геометрия и остальные слои сохранены.")
 
 
 def check_56(old_dir, new_dir, old, new):
@@ -587,11 +665,15 @@ if __name__ == "__main__":
                         help="Повторно мигрировать копию карты формата 11 и сравнить всю геометрию")
     parser.add_argument("--balloon-with-balloon-test", action="store_true",
                         help="Добавить BalloonTower с шаром в копию карты 10 и проверить её запекание")
+    parser.add_argument("--repair-published-editable-indices", action="store_true",
+                        help="Опубликовать новое поколение, меняя только индексы частей 12 сеток")
     parser.add_argument("--unity", type=Path, default=Path("D:/Unity/6000.5.5f1/Editor/Unity.exe"))
     parser.add_argument("--project", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--scratch", type=Path, default=Path("D:/FoxLife-geometry-test"),
                         help="Новая временная папка (по умолчанию на D:)")
     args = parser.parse_args()
+    if args.repair_published_editable_indices:
+        repair_published_editable_indices(args.after)
     check(args.before, args.after)
     if args.changed_count_test:
         if args.scratch.exists():

@@ -1,4 +1,5 @@
 ﻿using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
@@ -1272,6 +1273,35 @@ namespace FoxLife
             }
             // остров: вид сверху и зоны (земля и растения подгружаются вокруг камеры)
             yield return IslandTour();
+            bool stylePartIndices = false;
+            var indexFixture = new GameObject("Проверка порядка частей стиля");
+            try
+            {
+                var style = indexFixture.AddComponent<Styleable>(); style.displayName = "Проверка";
+                style.AddPart("Первая", StyleData.Make("Гладкий", "#FF0000"));
+                style.AddPart("Вторая", StyleData.Make("Гладкий", "#00FF00"));
+                // Сначала создаём часть 2, затем часть 1; вычитание удаляет часть 1 до захвата.
+                var second = Shapes.Box(style, 1, style.transform, new Vector3(1, 0, 0), Vector3.one * 0.5f);
+                var first = Shapes.Box(style, 0, style.transform, new Vector3(-1, 0, 0), Vector3.one * 0.5f);
+                var cutter = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                cutter.transform.SetParent(style.transform, false); cutter.transform.localPosition = new Vector3(-1, 0, 0);
+                cutter.transform.localScale = Vector3.one;
+                Voxelizer.BakedGrid captured = null;
+                Voxelizer.GridCaptured = (owner, grid) => { if (owner == style) captured = grid; };
+                try
+                {
+                    Voxelizer.BakeRenderers(style.transform,
+                        new List<Renderer> { second.GetComponent<Renderer>(), first.GetComponent<Renderer>() }, 0.125f,
+                        null, new List<Renderer> { cutter.GetComponent<Renderer>() });
+                }
+                finally { Voxelizer.GridCaptured = null; }
+                stylePartIndices = captured != null && captured.cells.Length > 0 &&
+                    captured.cells.All(cell => cell == 0 || cell == 2) && captured.cells.Contains((byte)2) &&
+                    !captured.cells.Contains((byte)1);
+            }
+            finally { Destroy(indexFixture); }
+            Expect("voxelizer.style-part-index-order", stylePartIndices,
+                "Материалы примитивов записаны по индексам Styleable.parts; захват учитывает вычитание геометрии.");
             var editableProps = FindObjectsByType<Styleable>(FindObjectsSortMode.None)
                 .Where(s => s != null && s.fromBakedEditable).ToArray();
             var wells = editableProps.Where(s => s.displayName == "Колодец").ToArray();
@@ -1296,6 +1326,21 @@ namespace FoxLife
             }
             Expect("baked.editable-prop-style-isolation", isolatedStyle,
                 "Перекраска одного колодца не меняет материал и стиль другого.");
+            int raySelectedParts = 0;
+            foreach (var editable in editableProps)
+                foreach (var partCollider in editable.GetComponentsInChildren<MeshCollider>())
+                {
+                    var styleRef = partCollider.GetComponent<StyleRef>();
+                    if (styleRef == null || styleRef.owner != editable) continue;
+                    var bounds = partCollider.bounds;
+                    var direction = Vector3.up;
+                    var ray = new Ray(bounds.center + direction * (bounds.extents.magnitude + 0.25f), -direction);
+                    if (partCollider.Raycast(ray, out var hit, bounds.extents.magnitude * 2f + 0.5f) &&
+                        hit.collider == partCollider && styleRef.part >= 0 && styleRef.part < editable.parts.Count)
+                        raySelectedParts++;
+                }
+            Expect("baked.editable-prop-ray-selection", raySelectedParts > 0,
+                $"Луч на коллайдер восстановленной части находит её StyleRef ({raySelectedParts} деталей).");
             var floatingIslets = FindObjectsByType<Landmarks.Bob>(FindObjectsSortMode.None)
                 .Where(b => b != null && b.gameObject.name == "Летающий остров" && b.GetComponentInChildren<MeshRenderer>() != null)
                 .ToArray();

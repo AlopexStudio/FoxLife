@@ -121,6 +121,10 @@ namespace FoxLife
         {
             var prims = new List<Prim>();
             var mats = new List<Material>();
+            var style = space.GetComponent<Styleable>();
+            bool useStyleParts = style != null && GridCaptured != null;
+            if (useStyleParts)
+                for (int i = 0; i < style.parts.Count; i++) mats.Add(style.parts[i].mat);
             var spaceInv = space.worldToLocalMatrix;
             Bounds total = default;
             bool any = false;
@@ -142,8 +146,19 @@ namespace FoxLife
                 var size = Vector3.Scale(lb.size, axisLen);
                 var infl = new Vector3(Mathf.Max(1f, vox * 1.05f / Mathf.Max(size.x, 1e-5f)), Mathf.Max(1f, vox * 1.05f / Mathf.Max(size.y, 1e-5f)), Mathf.Max(1f, vox * 1.05f / Mathf.Max(size.z, 1e-5f)));
                 b.Expand(vox);
-                int part = mats.IndexOf(r.sharedMaterial);
-                if (part < 0) { mats.Add(r.sharedMaterial); part = mats.Count - 1; }
+                int part;
+                if (useStyleParts)
+                {
+                    var styleRef = r.GetComponent<StyleRef>();
+                    if (styleRef == null || styleRef.owner != style || styleRef.part < 0 || styleRef.part >= style.parts.Count)
+                        throw new System.InvalidOperationException("Не удалось сопоставить материал примитива с частью стиля.");
+                    part = styleRef.part;
+                }
+                else
+                {
+                    part = mats.IndexOf(r.sharedMaterial);
+                    if (part < 0) { mats.Add(r.sharedMaterial); part = mats.Count - 1; }
+                }
                 prims.Add(new Prim { r = r, kind = kind, toLocal = m.inverse, inflate = infl, bounds = b, part = part });
                 if (!any) { total = b; any = true; } else total.Encapsulate(b);
             }
@@ -180,9 +195,6 @@ namespace FoxLife
                 p.r.forceRenderingOff = true; // фигура остаётся только каркасом для кликов
             }
 
-            GridCaptured?.Invoke(space.GetComponent<Styleable>(), new BakedGrid
-            { size = vox, origin = o, nx = nx, ny = ny, nz = nz, cells = (byte[])cells.Clone() });
-
             // проёмы: вырезаем вокселы, занятые окнами и дверями
             if (subtract != null)
                 foreach (var r in subtract)
@@ -200,6 +212,11 @@ namespace FoxLife
                                 if (Inside(kind, q * 0.999f)) cells[idx] = 0;
                             }
                 }
+
+            // Сохраняем итоговую сетку: индексы совпадают с порядком Styleable.parts,
+            // а вычтенные проёмы уже удалены.
+            GridCaptured?.Invoke(useStyleParts ? style : null, new BakedGrid
+            { size = vox, origin = o, nx = nx, ny = ny, nz = nz, cells = (byte[])cells.Clone() });
 
             mesh = BuildMesh(cells, nx, ny, nz, vox, o, mats.Count);
             if (mesh == null) return null;
