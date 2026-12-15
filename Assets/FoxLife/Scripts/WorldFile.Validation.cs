@@ -402,8 +402,64 @@ namespace FoxLife
 
         static void ValidateObject(WorldJson d, ObjRec obj, int site)
         {
-            Require(obj != null && obj.k != null && (obj.k == BakedModel || obj.k == BakedRail || obj.k == BakedEditable || objectShapes.ContainsKey(obj.k)),
+            Require(obj != null && obj.k != null && (obj.k == BakedModel || obj.k == BakedRail || obj.k == BakedEditable ||
+                obj.k == BakedComposite || objectShapes.ContainsKey(obj.k)),
                 $"Неизвестный вид постройки в месте №{site}.");
+            if (obj.k == BakedComposite)
+            {
+                Require(d.version >= 13 && d.version <= Version && obj.i?.Length >= 4 && obj.i[0] >= 0 &&
+                    obj.i[1] >= 0 && obj.i[2] > 0 && obj.i.Length == 3 + obj.i[2] + obj.i[1] &&
+                    obj.f?.Length == 7 && !string.IsNullOrEmpty(obj.displayName) &&
+                    obj.styles?.Length > 0 && obj.styles.Length <= byte.MaxValue &&
+                    obj.patterns?.Length == obj.styles.Length && obj.styleData?.Length == obj.styles.Length * 10,
+                    $"Неверная запись составной постройки в месте №{site}.");
+                Floats(obj.f, 7, obj.k); Floats(obj.styleData, obj.styles.Length * 10, obj.k);
+                Require(obj.f[4] > 0 && obj.f[5] > 0 && obj.f[6] > 0, "Неверный масштаб составной постройки.");
+                for (int i = 0; i < obj.styles.Length; i++)
+                    Require(Index(obj.styles[i], d.strings.Count) && !string.IsNullOrEmpty(d.strings[obj.styles[i]]) &&
+                        Index(obj.patterns[i], Patterns.Count), "Неверная ссылка на стиль составной постройки.");
+                for (int i = 0; i < obj.i[2]; i++) Require(obj.i[3 + i] >= 0,
+                    "Составная постройка ссылается на отсутствующую индексную сетку.");
+                for (int i = 0; i < obj.i[1]; i++)
+                    Require(Index(obj.i[3 + obj.i[2] + i], d.strings.Count) &&
+                        !string.IsNullOrEmpty(d.strings[obj.i[3 + obj.i[2] + i]]),
+                        "Составная постройка ссылается на отсутствующее имя Vox-модели.");
+                var grids = new HashSet<int>();
+                var spinners = new HashSet<int>();
+                Require(obj.components != null, "У составной постройки отсутствуют описания сеток.");
+                for (int ci = 0; ci < obj.components.Count; ci++)
+                {
+                    var c = obj.components[ci];
+                    Require(c != null && c.p?.Length == 3 && c.r?.Length == 4 && c.v != null &&
+                        (c.kind == "Grid" || c.kind == "Spinner" || c.kind == "Light"),
+                        $"Неверный функциональный компонент составной постройки в месте №{site}.");
+                    Floats(c.p, 3, c.kind); Floats(c.r, 4, c.kind);
+                    float q2 = c.r[0] * c.r[0] + c.r[1] * c.r[1] + c.r[2] * c.r[2] + c.r[3] * c.r[3];
+                    Require(Mathf.Abs(q2 - 1f) < 0.001f, "Кватернион компонента составной постройки не нормирован.");
+                    if (c.kind == "Grid")
+                    {
+                        Require(Index(c.part, obj.i[2]) && c.parent == -2 && c.v.Length == 0 && grids.Add(c.part),
+                            "Неверное описание индексной сетки составной постройки.");
+                    }
+                    else if (c.kind == "Spinner")
+                    {
+                        Require(Index(c.part, obj.i[2]) && c.parent >= 0 && c.parent < ci &&
+                            obj.components[c.parent] != null && obj.components[c.parent].kind == "Grid" &&
+                            obj.components[c.parent].part == c.part && c.v.Length == 1 && float.IsFinite(c.v[0]) &&
+                            c.v[0] != 0 && spinners.Add(c.part), "Неверное вращение индексной сетки.");
+                    }
+                    else
+                    {
+                        Require(Index(c.part, obj.i[1]) && c.parent == -2 && c.v.Length == 6 &&
+                            (c.type == (int)LightType.Point || c.type == (int)LightType.Spot) && c.v[0] > 0 && c.v[1] >= 0 &&
+                            (c.type != (int)LightType.Spot || c.v[2] > 0 && c.v[2] <= 179),
+                            "Неверные параметры света составной постройки.");
+                        Floats(c.v, 6, c.kind);
+                    }
+                }
+                Require(grids.Count == obj.i[2], "Число сеток не совпадает с описаниями составной постройки.");
+                return;
+            }
             if (obj.k == BakedEditable)
             {
                 Require(d.version >= 11 && obj.i?.Length == 1 && obj.i[0] >= 0 && obj.f?.Length == 4 &&

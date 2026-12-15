@@ -21,6 +21,7 @@ namespace FoxLife
 
         /// <summary>Перехват сетки редактируемой постройки при запекании карты.</summary>
         internal static System.Action<Styleable, BakedGrid> GridCaptured;
+        internal static System.Action<Styleable, BakedGrid, Transform> GridSpaceCaptured;
         static readonly Dictionary<string, Mesh[]> bakedGridMeshes = new Dictionary<string, Mesh[]>();
         /// <summary>
         /// Грани чуть шире вокселя (в своей плоскости): большие склеенные грани соседствуют с мелкими, и на таких
@@ -122,7 +123,21 @@ namespace FoxLife
             var prims = new List<Prim>();
             var mats = new List<Material>();
             var style = space.GetComponent<Styleable>();
-            bool useStyleParts = style != null && GridCaptured != null;
+            bool captureGrid = GridCaptured != null || GridSpaceCaptured != null;
+            if (captureGrid)
+            {
+                Styleable owner = null;
+                foreach (var renderer in renderers)
+                {
+                    var reference = renderer != null ? renderer.GetComponent<StyleRef>() : null;
+                    if (reference == null || reference.owner == null) continue;
+                    if (owner == null) owner = reference.owner;
+                    else if (owner != reference.owner)
+                        throw new System.InvalidOperationException("Одна индексная сетка не может объединять разные Styleable.");
+                }
+                if (owner != null) style = owner;
+            }
+            bool useStyleParts = style != null && captureGrid;
             if (useStyleParts)
             {
                 if (style.parts.Count > byte.MaxValue)
@@ -219,8 +234,10 @@ namespace FoxLife
 
             // Сохраняем итоговую сетку: индексы совпадают с порядком Styleable.parts,
             // а вычтенные проёмы уже удалены.
-            GridCaptured?.Invoke(useStyleParts ? style : null, new BakedGrid
-            { size = vox, origin = o, nx = nx, ny = ny, nz = nz, cells = (byte[])cells.Clone() });
+            var bakedGrid = new BakedGrid
+            { size = vox, origin = o, nx = nx, ny = ny, nz = nz, cells = (byte[])cells.Clone() };
+            GridCaptured?.Invoke(useStyleParts ? style : null, bakedGrid);
+            GridSpaceCaptured?.Invoke(useStyleParts ? style : null, bakedGrid, space);
 
             mesh = BuildMesh(cells, nx, ny, nz, vox, o, mats.Count);
             if (mesh == null) return null;
@@ -229,7 +246,7 @@ namespace FoxLife
         }
 
         /// <summary>Восстановить редактируемую воксельную сетку без рецептов фигур и повторной вокселизации.</summary>
-        public static void RestoreGrid(Styleable style, BakedGrid grid)
+        public static void RestoreGrid(Styleable style, BakedGrid grid, Transform parent = null)
         {
             if (style == null || grid == null || grid.cells == null) throw new System.ArgumentNullException();
             if (grid.nx <= 0 || grid.ny <= 0 || grid.nz <= 0 || grid.size <= 0 ||
@@ -257,7 +274,7 @@ namespace FoxLife
             for (int i = 0; i < meshes.Length; i++)
             {
                 var part = new GameObject(style.parts[i].name);
-                part.transform.SetParent(style.transform, false);
+                part.transform.SetParent(parent != null ? parent : style.transform, false);
                 var filter = part.AddComponent<MeshFilter>(); filter.sharedMesh = meshes[i];
                 var renderer = part.AddComponent<MeshRenderer>(); renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.TwoSided;
                 style.Register(renderer, i);

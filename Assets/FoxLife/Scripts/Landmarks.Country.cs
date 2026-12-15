@@ -259,7 +259,7 @@ namespace FoxLife
         public void Campsite(Vector2 p, int seed)
         {
             if (Rec("Campsite", p, seed)) return;
-            float y0 = Mathf.Round(G(p) * 4f) / 4f;
+            float y0 = Mathf.Round(ModelHeight(p) * 4f) / 4f;
             var v = new Vox(V(-3f, -0.5f, -3f), V(3f, 1.2f, 3f), 0.125f, seed);
             for (int i = 0; i < 8; i++) { var a = Dir(i * 45f) * 0.75f; v.Ball(V(a.x, 0.05f, a.y), 0.22f, StoneDark); }
             v.Seg(V(-0.5f, 0.15f, -0.2f), V(0.5f, 0.15f, 0.2f), 0.09f, H("#6E4A2E")); v.Seg(V(-0.3f, 0.15f, 0.5f), V(0.3f, 0.15f, -0.5f), 0.09f, H("#6E4A2E"));
@@ -277,9 +277,12 @@ namespace FoxLife
                 l.type = LightType.Point; l.range = 9f; l.intensity = 1.6f * Props.LightK; l.color = new Color(1f, 0.7f, 0.4f); l.enabled = false;
                 Props.LampLights.Add(l);
             }
+            else if (captureMesh != null)
+                DescribeComponent("Light", null, -2, V(0, 0.8f, 0), Quaternion.identity,
+                    new[] { 9f, 1.6f, 0f, 1f, 0.7f, 0.4f }, (int)LightType.Point);
             var tp = p + Dir(Hs(seed, 2, 2) * 360f) * 4f;
             var cols = new[] { "#E8504A", "#5FB3C9", "#F6D365", "#7FC97F" };
-            Props.Tent(root, V(tp.x, Mathf.Round(G(tp) * 4f) / 4f, tp.y), FaceYaw((p - tp).normalized), cols[seed % cols.Length]);
+            Props.Tent(root, V(tp.x, Mathf.Round(ModelHeight(tp) * 4f) / 4f, tp.y), FaceYaw((p - tp).normalized), cols[seed % cols.Length]);
         }
 
         public void Chapel(Vector2 p, float yaw)

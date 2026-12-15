@@ -17,8 +17,8 @@ PART = struct.Struct("<3H2B8fiHHi")
 
 def models(directory):
     manifest = json.loads((directory / "world.json").read_bytes())
-    if manifest["version"] not in (5, 6, 7, 8, 9, 10, 11, 12):
-        raise ValueError("Для просмотра нужна карта формата 5–12.")
+    if manifest["version"] not in (5, 6, 7, 8, 9, 10, 11, 12, 13):
+        raise ValueError("Для просмотра нужна карта формата 5–13.")
     names = []
     mesh_refs = []
     for site, record in enumerate(manifest["sites"]):
@@ -29,7 +29,8 @@ def models(directory):
             for ci, component in enumerate(components):
                 kind = component.get("kind")
                 values = component.get("v")
-                expected = {"BridgeMark": 2, "Light": 6, "Turn": 1, "Bob": 4, "ModelChild": 1}.get(kind)
+                expected = {"BridgeMark": 2, "Light": 6, "Turn": 1, "Bob": 4,
+                            "ModelChild": 1, "Grid": 0, "Spinner": 1}.get(kind)
                 if (expected is None or not isinstance(values, list) or len(values) != expected or
                     not isinstance(component.get("part"), int) or component["part"] < 0 or
                     not isinstance(component.get("parent"), int) or
@@ -45,6 +46,13 @@ def models(directory):
                     components[component["parent"]].get("kind") != "Light" or
                     components[component["parent"]].get("type") != 2):
                     raise ValueError(f"Turn не привязан к точечному свету в месте {site}.")
+                if kind == "Grid" and (obj["k"] != "BakedComposite" or component["parent"] != -2 or
+                    values or len(obj.get("i", [])) < 3 or component["part"] >= obj["i"][2]):
+                    raise ValueError(f"Неверная индексная сетка в месте {site}.")
+                if kind == "Spinner" and (obj["k"] != "BakedComposite" or component["parent"] < 0 or
+                    components[component["parent"]].get("kind") != "Grid" or
+                    components[component["parent"]].get("part") != component["part"] or values[0] == 0):
+                    raise ValueError(f"Неверное вращение сетки в месте {site}.")
                 if kind == "Light" and (component.get("type") not in (0, 2) or values[0] <= 0 or
                     component["type"] == 0 and not 0 < values[2] <= 179):
                     raise ValueError(f"Неверные параметры света в месте {site}.")
@@ -71,6 +79,25 @@ def models(directory):
                     index < 0 or index >= len(strings) or not strings[index] for index in indices
                 ):
                     raise ValueError(f"Неверные имена частей в месте {site}.")
+                parts = [strings[index] for index in indices]
+            elif obj["k"] == "BakedComposite":
+                if (manifest["version"] < 13 or len(obj.get("i", [])) < 3 or obj["i"][1] < 0 or
+                    obj["i"][2] <= 0 or len(obj["i"]) != 3 + obj["i"][2] + obj["i"][1]):
+                    raise ValueError(f"Неверная запись составной постройки в месте {site}.")
+                first, voxel_count, grid_count = obj["i"][:3]
+                indices = obj["i"][3 + grid_count:]
+                strings = manifest["strings"]
+                if (voxel_count < 0 or grid_count <= 0 or voxel_count != len(indices) or
+                    any(index < 0 or index >= len(strings) or not strings[index] for index in indices) or
+                    len(obj.get("f", [])) != 7 or len(obj.get("styles", [])) == 0 or
+                    len(obj.get("patterns", [])) != len(obj["styles"]) or
+                    len(obj.get("styleData", [])) != 10 * len(obj["styles"])):
+                    raise ValueError(f"Неверные части или стиль составной постройки в месте {site}.")
+                grid_components = [c for c in components if c["kind"] == "Grid"]
+                if sorted(c["part"] for c in grid_components) != list(range(grid_count)):
+                    raise ValueError(f"Составной объект не описывает все индексные сетки в месте {site}.")
+                if any(c["kind"] == "Light" and c["part"] >= voxel_count for c in components):
+                    raise ValueError(f"Свет ссылается на отсутствующую Vox-модель в месте {site}.")
                 parts = [strings[index] for index in indices]
             elif obj["k"] == "BakedRail":
                 if (manifest["version"] < 9 or len(obj["i"]) < 3 or len(obj["i"]) != 3 + obj["i"][2] or
@@ -193,13 +220,19 @@ def models(directory):
             raise ValueError("Не указан размер слоя редактируемых сеток.")
         grid_count, = struct.unpack_from("<i", data, offset)
         offset += 4
-        editable = [(si, oi, obj) for si, site in enumerate(manifest["sites"])
-                    for oi, obj in enumerate(site["objs"]) if obj["k"] == "BakedEditable"]
+        editable = []
+        for si, site in enumerate(manifest["sites"]):
+            for oi, obj in enumerate(site["objs"]):
+                if obj["k"] == "BakedEditable":
+                    editable.append((si, oi, obj, 0))
+                elif obj["k"] == "BakedComposite":
+                    editable.extend((si, oi, obj, slot) for slot in range(obj["i"][2]))
         if grid_count != len(editable):
             raise ValueError("Число редактируемых сеток не совпадает с манифестом.")
         grid_summary = []
-        for expected_index, (si, oi, obj) in enumerate(editable):
-            if obj.get("i") != [expected_index]:
+        for expected_index, (si, oi, obj, slot) in enumerate(editable):
+            grid_index = obj["i"][0] if obj["k"] == "BakedEditable" else obj["i"][3 + slot]
+            if grid_index != expected_index:
                 raise ValueError(f"Неверная ссылка на редактируемую сетку в месте {si}.")
             if len(data) - offset < 36:
                 raise ValueError("Оборван заголовок редактируемой сетки.")
@@ -215,13 +248,13 @@ def models(directory):
             offset += packed_size
             if len(raw) != raw_size or not decoder.eof or decoder.unused_data or any(v > len(obj["styles"]) for v in raw):
                 raise ValueError(f"Повреждённая сетка или ссылка на стиль в месте {si}.")
-            grid_summary.append({"site": si, "object": oi, "name": obj["displayName"],
+            grid_summary.append({"site": si, "object": oi, "slot": slot, "name": obj["displayName"],
                                  "shape": (nx, ny, nz), "voxel_m": size, "origin": (ox, oy, oz),
                                  "filled": sum(value != 0 for value in raw), "parts": len(obj["styles"])})
         print(f"Редактируемые сетки: {grid_count}; заполненные клетки "
               f"{sum(model['filled'] for model in grid_summary):,}.")
         for model in grid_summary:
-            print(f"  место {model['site']} объект {model['object']}: {model['name']}, "
+            print(f"  место {model['site']} объект {model['object']} сетка {model['slot']}: {model['name']}, "
                   f"{model['shape']} × {model['voxel_m']:g} м, "
                   f"{model['filled']:,} клеток, частей {model['parts']}")
     if offset != len(data):

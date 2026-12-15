@@ -75,7 +75,7 @@ def write_maps(root, files, legacy):
         return compressor.compress(data) + compressor.flush()
 
     document = json.loads(files["world.json"].decode("utf-8-sig"))
-    if document["version"] not in (7, 8, 9, 10, 11, 12):
+    if document["version"] not in (7, 8, 9, 10, 11, 12, 13):
         raise ValueError("Для фикстур требуется опубликованная карта формата 7–12.")
     complete = manifest(files.copy(), document)
     no_trees = json.loads(files["town.foxtown"].decode("utf-8-sig"))

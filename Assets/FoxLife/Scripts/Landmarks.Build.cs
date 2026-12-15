@@ -682,9 +682,14 @@ namespace FoxLife
         public void Windmill(Vector2 p, float yaw)
         {
             if (Rec("Windmill", p, yaw)) return;
-            float y0 = Ground(p, 7f, 7f, yaw, out _);
+            float y0 = Ground(p, 7f, 7f, yaw, out _, captureHeight);
             var st = Props.Windmill(root, V(p.x, y0 - 0.3f, p.y), yaw);
             st.transform.localScale = Vector3.one * 1.35f;
+            if (captureMesh != null)
+            {
+                var spinner = st.GetComponentInChildren<Spinner>(true);
+                if (spinner != null) DescribeSpinner(spinner.transform, spinner.speed);
+            }
         }
 
         // ---------- великая сакура и беседка ----------

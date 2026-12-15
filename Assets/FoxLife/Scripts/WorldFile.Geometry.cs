@@ -19,6 +19,7 @@ namespace FoxLife
         internal const string BakedModel = "BakedModel";
         internal const string BakedRail = "BakedRail";
         internal const string BakedEditable = "BakedEditable";
+        internal const string BakedComposite = "BakedComposite";
 
         internal static bool IsStaticRecipe(string kind) => kind switch
         {
@@ -26,7 +27,8 @@ namespace FoxLife
             "HayBales" or "GiantBlossom" or "Gazebo" or "Observatory" or "Ruins" or "TreeHouse" or
             "Bridge" or "Lighthouse" or "Crystals" or "RopeBridge" or "MushroomHouse" or "Burrow" or "CaveArch" or "Garden" or "Beehives" or
             "WoodPile" or "StoneCircle" or "Chapel" or "WizardTower" or "Signpost" or "Stairs" or
-              "TramStop" or "Spring" or "SkyIslet" or "BalloonTower" or "PWell" or "PParasol" or "PStreetLamp" or "PMarketStall" => true,
+              "TramStop" or "Spring" or "SkyIslet" or "BalloonTower" or "PWell" or "PParasol" or "PStreetLamp" or "PMarketStall" or
+              "Windmill" or "Campsite" => true,
             _ => false
         };
 
@@ -122,10 +124,10 @@ namespace FoxLife
             int expected = 0;
             foreach (var site in manifest.sites)
                 foreach (var obj in site.objs)
-                    if (obj.k == BakedHouse || obj.k == BakedModel || obj.k == BakedRail)
+                    if (obj.k == BakedHouse || obj.k == BakedModel || obj.k == BakedRail || obj.k == BakedComposite)
                     {
                         int first = obj.k == BakedRail ? obj.i[1] : obj.i[0];
-                        int objectParts = obj.k == BakedRail ? obj.i[2] : PartCount(obj);
+                        int objectParts = obj.k == BakedRail ? obj.i[2] : obj.k == BakedComposite ? obj.i[1] : PartCount(obj);
                         Require(first == expected && objectParts >= 0 && objectParts <= count - expected,
                             "Неверная ссылка на запечённые модели.");
                         expected += objectParts;
@@ -176,6 +178,7 @@ namespace FoxLife
                 int expectedGrid = 0;
                 foreach (var site in manifest.sites)
                     foreach (var obj in site.objs)
+                    {
                         if (obj.k == BakedEditable)
                         {
                             Require(obj.i?.Length == 1 && obj.i[0] == expectedGrid++ && obj.i[0] < grids.Length,
@@ -187,11 +190,24 @@ namespace FoxLife
                             foreach (byte cell in grid.cells) Require(cell <= obj.styles.Length,
                                 "Воксель ссылается на отсутствующую редактируемую часть.");
                         }
+                        else if (obj.k == BakedComposite)
+                        {
+                            int objectGridCount = obj.i[2];
+                            for (int slot = 0; slot < objectGridCount; slot++)
+                            {
+                                int index = obj.i[3 + slot];
+                                Require(index == expectedGrid++ && index < grids.Length,
+                                    "Неверная ссылка на сетку составной постройки.");
+                                foreach (byte cell in grids[index].cells) Require(cell <= obj.styles.Length,
+                                    "Сетка составной постройки ссылается на отсутствующую часть стиля.");
+                            }
+                        }
+                    }
                 Require(expectedGrid == grids.Length, "Число редактируемых сеток не совпадает с манифестом.");
             }
             else
                 foreach (var site in manifest.sites) foreach (var obj in site.objs)
-                    Require(obj.k != BakedEditable, "Редактируемой модели нужна секция сеток геометрии.");
+                    Require(obj.k != BakedEditable && obj.k != BakedComposite, "Редактируемой модели нужна секция сеток геометрии.");
             Require(input.Position == input.Length, "Лишние данные после запечённой геометрии.");
             return new Geometry { bytes = bytes, parts = parts, meshes = meshes, grids = grids };
         }
@@ -337,10 +353,10 @@ namespace FoxLife
                 for (int site = 0; site < manifest.sites.Count; site++)
                     foreach (var obj in manifest.sites[site].objs)
                     {
-                        if (obj.k == BakedHouse || obj.k == BakedModel || obj.k == BakedRail)
+                        if (obj.k == BakedHouse || obj.k == BakedModel || obj.k == BakedRail || obj.k == BakedComposite)
                         {
                             int first = obj.k == BakedRail ? obj.i[1] : obj.i[0];
-                            int count = obj.k == BakedRail ? obj.i[2] : PartCount(obj);
+                            int count = obj.k == BakedRail ? obj.i[2] : obj.k == BakedComposite ? obj.i[1] : PartCount(obj);
                             if (obj.k == BakedRail)
                             {
                                 int oldMesh = obj.i[0];
@@ -363,6 +379,19 @@ namespace FoxLife
                                 copied++;
                             }
                             if (obj.k == BakedRail) obj.i[2] = count;
+                            if (obj.k == BakedComposite)
+                            {
+                                var refs = (int[])obj.i.Clone();
+                                for (int slot = 0; slot < refs[2]; slot++)
+                                {
+                                    int oldGrid = obj.i[3 + slot];
+                                    Require(previous?.grids != null && oldGrid >= 0 && oldGrid < previous.grids.Length,
+                                        "Не удалось сохранить прежнюю сетку составной постройки.");
+                                    gridRecords.Add(WriteBakedGrid(previous.grids[oldGrid]));
+                                    refs[3 + slot] = gridRecords.Count - 1;
+                                }
+                                obj.i = refs;
+                            }
                         }
                         else if (obj.k == BakedEditable)
                         {
@@ -391,8 +420,12 @@ namespace FoxLife
                     var bakedPortalNames = new List<string>();
                     var names = new List<int>(3) { first };
                     bool editable = obj.k == "PWell" || obj.k == "PParasol" || obj.k == "PStreetLamp" || obj.k == "PMarketStall";
+                    bool composite = obj.k == "Windmill" || obj.k == "Campsite";
                     int gridIndex = -1;
                     float[] editableTransform = null;
+                    Styleable compositeStyle = null;
+                    var compositeGrids = new List<(int index, Transform space)>();
+                    var compositeSpinners = new List<(Transform space, float speed)>();
                     obj.components = new List<ComponentRec>();
                     landmarks.CaptureStaticModel(obj, height, (vox, name, pos, yaw, shadows) =>
                     {
@@ -439,13 +472,71 @@ namespace FoxLife
                             obj.styleData[si + 4] = s.c2.r; obj.styleData[si + 5] = s.c2.g; obj.styleData[si + 6] = s.c2.b; obj.styleData[si + 7] = s.c2.a;
                             obj.styleData[si + 8] = s.scale; obj.styleData[si + 9] = s.gloss;
                         }
-                    } : null, manifest.strings);
+                    } : null, manifest.strings,
+                    composite ? (styleable, grid, space) =>
+                    {
+                        Require(styleable != null && grid != null,
+                            $"Рецепт «{obj.k}» создал неверную индексную сетку.");
+                        if (compositeStyle == null) compositeStyle = styleable;
+                        Require(compositeStyle == styleable,
+                            $"Рецепт «{obj.k}» использует несколько независимых владельцев стиля.");
+                        gridRecords.Add(WriteBakedGrid(grid));
+                        compositeGrids.Add((gridRecords.Count - 1, space));
+                    } : null,
+                    composite ? (space, speed) => compositeSpinners.Add((space, speed)) : null);
                     int count = parts - first;
                     int expectedParts = obj.k == "SkyIslet" || obj.k == "Barn" || obj.k == "Garden" ||
                         obj.k == "BalloonTower" && obj.i.Length > 0 && obj.i[0] != 0 ? 2 : 1;
-                    Require(rails ? polygonIndex >= 0 : editable ? gridIndex >= 0 && count == 0 : house ? count >= 1 && count <= 2 : count == expectedParts,
+                    if (composite)
+                    {
+                        Require(compositeStyle != null && compositeGrids.Count > 0 &&
+                            (obj.k != "Windmill" || compositeGrids.Count == 2 && count == 0 && compositeSpinners.Count == 1) &&
+                            (obj.k != "Campsite" || compositeGrids.Count == 1 && count == 1 && compositeSpinners.Count == 0),
+                            $"Составной рецепт «{obj.k}» создал неверное число частей.");
+                        for (int slot = 0; slot < compositeGrids.Count; slot++)
+                        {
+                            var capturedGrid = compositeGrids[slot];
+                            var owner = compositeStyle.transform;
+                            var localPos = owner.InverseTransformPoint(capturedGrid.space.position);
+                            var localRot = Quaternion.Inverse(owner.rotation) * capturedGrid.space.rotation;
+                            obj.components.Add(new ComponentRec
+                            {
+                                kind = "Grid", part = slot, parent = -2,
+                                p = new[] { localPos.x, localPos.y, localPos.z },
+                                r = new[] { localRot.x, localRot.y, localRot.z, localRot.w },
+                                v = Array.Empty<float>()
+                            });
+                        }
+                        foreach (var spinner in compositeSpinners)
+                        {
+                            int gridComponent = -1, gridSlot = -1;
+                            for (int slot = 0; slot < compositeGrids.Count; slot++)
+                                if (compositeGrids[slot].space == spinner.space)
+                                { gridSlot = slot; gridComponent = obj.components.FindIndex(c => c.kind == "Grid" && c.part == slot); break; }
+                            Require(gridComponent >= 0 && gridSlot >= 0 && float.IsFinite(spinner.speed) && spinner.speed != 0,
+                                $"Рецепт «{obj.k}» создал вращение без индексной сетки.");
+                            obj.components.Add(new ComponentRec { kind = "Spinner", part = gridSlot, parent = gridComponent,
+                                p = new[] { 0f, 0f, 0f }, r = new[] { 0f, 0f, 0f, 1f }, v = new[] { spinner.speed } });
+                        }
+                        int[] namesOnly = names.GetRange(1, names.Count - 1).ToArray();
+                        var refs = new int[3 + compositeGrids.Count + namesOnly.Length];
+                        refs[0] = first; refs[1] = count; refs[2] = compositeGrids.Count;
+                        for (int slot = 0; slot < compositeGrids.Count; slot++) refs[3 + slot] = compositeGrids[slot].index;
+                        Array.Copy(namesOnly, 0, refs, 3 + compositeGrids.Count, namesOnly.Length);
+                        SaveEditableStyle(compositeStyle, obj, stringIndices, manifest.strings);
+                        obj.f = new[] { compositeStyle.transform.position.x, compositeStyle.transform.position.y,
+                            compositeStyle.transform.position.z, compositeStyle.transform.eulerAngles.y,
+                            compositeStyle.transform.localScale.x, compositeStyle.transform.localScale.y,
+                            compositeStyle.transform.localScale.z };
+                        obj.k = BakedComposite; obj.i = refs;
+                    }
+                    Require(composite || (rails ? polygonIndex >= 0 : editable ? gridIndex >= 0 && count == 0 : house ? count >= 1 && count <= 2 : count == expectedParts),
                         $"Рецепт «{obj.k}», место №{site}, дал неожиданное число моделей: {count}.");
-                    if (rails)
+                    if (composite)
+                    {
+                        // Запись уже собрана из Vox-частей, индексных сеток и общих материалов стиля.
+                    }
+                    else if (rails)
                     {
                         var refs = new int[3 + count]; refs[0] = polygonIndex; refs[1] = first; refs[2] = count;
                         for (int i = 0; i < count; i++)
@@ -477,12 +568,35 @@ namespace FoxLife
                 $"Всего воксельных частей {parts}, полигональных мешей {polygonRecords.Count}, слой {bytes} Б.");
         }
 
+        static void SaveEditableStyle(Styleable styleable, ObjRec obj,
+            Dictionary<string, int> stringIndices, List<string> strings)
+        {
+            obj.displayName = styleable.displayName;
+            obj.styles = new int[styleable.parts.Count]; obj.patterns = new int[styleable.parts.Count];
+            obj.styleData = new float[styleable.parts.Count * 10];
+            obj.lanternParts = styleable.lanternParts.Count == 0 ? Array.Empty<int>() : styleable.lanternParts.ToArray();
+            for (int pi = 0; pi < styleable.parts.Count; pi++)
+            {
+                var part = styleable.parts[pi];
+                if (!stringIndices.TryGetValue(part.name, out int nameIndex))
+                { nameIndex = strings.Count; strings.Add(part.name); stringIndices.Add(part.name, nameIndex); }
+                obj.styles[pi] = nameIndex; obj.patterns[pi] = part.style.pattern;
+                int si = pi * 10; var style = part.style;
+                obj.styleData[si] = style.c1.r; obj.styleData[si + 1] = style.c1.g; obj.styleData[si + 2] = style.c1.b; obj.styleData[si + 3] = style.c1.a;
+                obj.styleData[si + 4] = style.c2.r; obj.styleData[si + 5] = style.c2.g; obj.styleData[si + 6] = style.c2.b; obj.styleData[si + 7] = style.c2.a;
+                obj.styleData[si + 8] = style.scale; obj.styleData[si + 9] = style.gloss;
+            }
+        }
+
         static byte[] WriteBakedGrid(Voxelizer.BakedGrid grid)
         {
             Require(grid != null && grid.cells != null && grid.cells.Length == (long)grid.nx * grid.ny * grid.nz &&
                 grid.cells.Length <= 6_000_000 && grid.size > 0 && grid.size <= 1 && Finite(grid.origin),
                 "Неверная сетка редактируемой модели.");
             byte[] packed = Deflate(grid.cells);
+            byte[] roundtrip = InflateExact(packed, grid.cells.Length);
+            for (int i = 0; i < grid.cells.Length; i++)
+                Require(roundtrip[i] == grid.cells[i], $"Ячейка редактируемой сетки {i} изменилась при записи.");
             using var record = new MemoryStream(); using var writer = new BinaryWriter(record);
             writer.Write(grid.nx); writer.Write(grid.ny); writer.Write(grid.nz); writer.Write(grid.size); WriteVector(writer, grid.origin);
             writer.Write(grid.cells.Length); writer.Write(packed.Length); writer.Write(packed); writer.Flush();

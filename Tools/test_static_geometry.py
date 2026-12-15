@@ -1,4 +1,4 @@
-"""Проверка миграций 0.56 → 0.57 и 0.57 → 0.58."""
+"""Проверка миграций запечённой геометрии, включая формат 12 → 13."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -53,6 +53,8 @@ def check(before, after):
         check_1012(old_dir, new_dir, old, new)
     elif (old["version"], new["version"]) == (12, 12):
         check_1212(old_dir, new_dir, old, new)
+    elif (old["version"], new["version"]) == (12, 13):
+        check_1213(old_dir, new_dir, old, new)
     else:
         raise AssertionError(f"Неподдерживаемый переход форматов: {old['version']} → {new['version']}.")
 
@@ -335,6 +337,131 @@ def check_1212(old_dir, new_dir, old, new):
             assert before.get("lanternParts") == after.get("lanternParts")
 
 
+def source_height(directory, manifest, x, z):
+    raw = zlib.decompress((directory / "height.bin").read_bytes(), wbits=-15)
+    width, height = manifest["w"] + 1, manifest["h"] + 1
+    values = struct.unpack(f"<{width * height}h", raw)
+    fx = min(max(x - manifest["x0"], 0), width - 1.001)
+    fz = min(max(z - manifest["z0"], 0), height - 1.001)
+    ix, iz = int(fx), int(fz)
+    tx, tz = fx - ix, fz - iz
+    at = ix + iz * width
+    h0 = values[at] + (values[at + 1] - values[at]) * tx
+    h1 = values[at + width] + (values[at + width + 1] - values[at + width]) * tx
+    return (h0 + (h1 - h0) * tz) * 0.01
+
+
+def map_hash(x, y, z):
+    h = ((x & 0xFFFFFFFF) * 374761393 + (y & 0xFFFFFFFF) * 668265263 +
+         (z & 0xFFFFFFFF) * 2246822519) & 0xFFFFFFFF
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+    h ^= h >> 16
+    return (h & 0xFFFFFF) / 16777215
+
+
+def check_1213(old_dir, new_dir, old, new):
+    check_common(old, new)
+    assert old["version"] == 12 and new["version"] == 13
+    converted = [(si, oi, obj) for si, site in enumerate(old["sites"])
+                 for oi, obj in enumerate(site["objs"]) if obj["k"] in {"Windmill", "Campsite"}]
+    assert Counter(obj["k"] for _, _, obj in converted) == {"Windmill": 4, "Campsite": 4}
+
+    old_parts, new_parts = raw_parts(old_dir), raw_parts(new_dir)
+    old_models, new_models = model_groups(old_dir), model_groups(new_dir)
+    old_polygons, new_polygons = polygon_arrays(old_dir), polygon_arrays(new_dir)
+    assert len(old_parts) == 592
+    assert len(new_parts) == 596
+    assert len(old_polygons) == len(new_polygons) == 18 and old_polygons == new_polygons
+    assert sum(map(len, new_models.values())) == 592 + 4
+    for si, site in enumerate(old["sites"]):
+        for oi, obj in enumerate(site["objs"]):
+            if obj["k"] not in {"BakedHouse", "BakedModel", "BakedRail"}:
+                continue
+            copied = new["sites"][si]["objs"][oi]
+            count = obj["i"][1] if obj["k"] == "BakedHouse" else (
+                obj["i"][2] if obj["k"] == "BakedRail" else len(obj["i"]) - 1)
+            before = obj["i"][1] if obj["k"] == "BakedRail" else obj["i"][0]
+            after = copied["i"][1] if obj["k"] == "BakedRail" else copied["i"][0]
+            assert copied["k"] == obj["k"]
+            assert old_parts[before:before + count] == new_parts[after:after + count], (si, oi)
+            assert old_models.get((si, oi), []) == new_models.get((si, oi), []), (si, oi)
+
+    old_grids, new_grids = raw_grids(old_dir), raw_grids(new_dir)
+    assert len(old_grids) == 100 and len(new_grids) == 112
+    old_editable = {(si, oi): obj["i"][0] for si, site in enumerate(old["sites"])
+                    for oi, obj in enumerate(site["objs"]) if obj["k"] == "BakedEditable"}
+    for (si, oi), index in old_editable.items():
+        copied = new["sites"][si]["objs"][oi]
+        assert copied["k"] == "BakedEditable" and grid_equal(old_grids[index], new_grids[copied["i"][0]])
+
+    targets = {(si, oi): kind for si, oi, obj in converted for kind in (obj["k"],)}
+    assert sum(obj["k"] == "BakedComposite" for site in new["sites"] for obj in site["objs"]) == 8
+    for (si, oi), kind in targets.items():
+        src = old["sites"][si]["objs"][oi]
+        dst = new["sites"][si]["objs"][oi]
+        assert dst["k"] == "BakedComposite" and len(dst["f"]) == 7
+        grid_count = dst["i"][2]
+        assert len(dst["i"]) == 3 + grid_count + dst["i"][1]
+        styles = [new["strings"][i] for i in dst["styles"]]
+        components = dst["components"]
+        grid_components = [c for c in components if c["kind"] == "Grid"]
+        assert len(grid_components) == grid_count
+        if kind == "Windmill":
+            assert dst["i"][1] == 0 and grid_count == 2
+            assert dst["displayName"] == "Мельница"
+            assert styles == ["Камень", "Крыша", "Дерево", "Крылья", "Окна"]
+            assert all(math.isclose(v, 1.35, abs_tol=1e-6) for v in dst["f"][4:7])
+            by_slot = {c["part"]: c for c in grid_components}
+            assert set(by_slot) == {0, 1}
+            assert all(math.isclose(v, 0, abs_tol=1e-6) for v in by_slot[0]["p"])
+            assert all(math.isclose(a, b, abs_tol=1e-4) for a, b in zip(by_slot[1]["p"], [0, 6.5, -2]))
+            spinner, = [c for c in components if c["kind"] == "Spinner"]
+            assert spinner["part"] == 1 and spinner["parent"] == components.index(by_slot[1])
+            assert spinner["v"] == [25]
+            body = zlib.decompress(new_grids[dst["i"][3]][8], wbits=-15)
+            sails = zlib.decompress(new_grids[dst["i"][4]][8], wbits=-15)
+            assert any(value == 4 for value in sails) and all(value <= 5 for value in body + sails)
+            assert not any(value == 4 for value in body), "Крылья попали в сетку корпуса мельницы"
+            yaw = src["f"][2]
+            sample_heights = [source_height(old_dir, old, src["f"][0] +
+                math.cos(math.radians(yaw)) * dx + math.sin(math.radians(yaw)) * dz,
+                src["f"][1] - math.sin(math.radians(yaw)) * dx + math.cos(math.radians(yaw)) * dz)
+                for dx in (-3.5, 0, 3.5) for dz in (-3.5, 0, 3.5)]
+            expected_y = round((min(sample_heights) + max(sample_heights)) * 0.5 * 4) / 4 - 0.3
+            assert math.isclose(dst["f"][0], src["f"][0], abs_tol=1e-5)
+            assert math.isclose(dst["f"][1], expected_y, abs_tol=0.005)
+            assert math.isclose(dst["f"][2], src["f"][1], abs_tol=1e-5)
+        else:
+            assert dst["i"][1] == 1 and grid_count == 1
+            assert dst["displayName"] == "Палатка"
+            assert styles == ["Ткань", "Вход", "Коврик", "Колышки"]
+            grid = zlib.decompress(new_grids[dst["i"][3]][8], wbits=-15)
+            assert all(value in (0, 1, 3, 4) for value in grid) and {1, 3, 4} <= set(grid)
+            light, = [c for c in components if c["kind"] == "Light"]
+            assert light["part"] == 0 and light["type"] == 2 and light["parent"] == -2
+            assert all(math.isclose(a, b, abs_tol=1e-5) for a, b in zip(
+                light["v"], [9, 1.6, 0, 1, 0.7, 0.4]))
+            models_for_site = new_models[(si, oi)]
+            assert len(models_for_site) == 1 and models_for_site[0][0]["name"] == "Костёр"
+            fire = models_for_site[0][0]
+            seed = src["i"][0]
+            expected_fire_y = round(source_height(old_dir, old, src["f"][0], src["f"][1]) * 4) / 4
+            assert all(math.isclose(a, b, abs_tol=0.001) for a, b in zip(
+                fire["position"], (src["f"][0], expected_fire_y, src["f"][1])))
+            assert math.isclose((fire["yaw"] - map_hash(seed, 1, 1) * 360 + 180) % 360 - 180, 0, abs_tol=1e-4)
+            angle = map_hash(seed, 2, 2) * math.tau
+            tent_x, tent_z = src["f"][0] + math.sin(angle) * 4, src["f"][1] + math.cos(angle) * 4
+            expected_tent_y = round(source_height(old_dir, old, tent_x, tent_z) * 4) / 4
+            assert all(math.isclose(a, b, abs_tol=0.001) for a, b in zip(
+                dst["f"][:3], (tent_x, expected_tent_y, tent_z)))
+            yaw_delta = (dst["f"][3] - math.degrees(angle) + 180) % 360 - 180
+            assert abs(yaw_delta) < 1e-4
+
+    print("Формат 12 → 13: перенесены 4 мельницы и 4 кемпинга в составные записи.")
+    print("Сохранены 592 прежние Vox-модели, 18 полигональных мешей и 100 индексных сеток; добавлены 4 костра и 12 сеток.")
+    print("Проверены высоты исходной карты, геометрия палаток, общие части мельниц, оси Spinner и свет костров.")
+
+
 def repair_published_editable_indices(root):
     """Исправляет только индексы частей 12 сеток в опубликованном поколении формата 11."""
     directory = resolve_world(root)
@@ -579,12 +706,14 @@ def check_89(old_dir, new_dir, old, new):
 def check_changed_count(before, unity, project, scratch):
     old_dir = resolve_world(before)
     source = read_manifest(old_dir)
-    garden_site, garden = next((si, obj) for si, site in enumerate(source["sites"])
-                               for obj in site["objs"] if obj["k"] == "Garden")
+    change_kind = "Garden" if source["version"] < 12 else "Campsite"
+    change_site, changed_recipe = next((si, obj) for si, site in enumerate(source["sites"])
+                                       for obj in site["objs"] if obj["k"] == change_kind)
     source_bytes = {path.name: path.read_bytes() for path in old_dir.iterdir() if path.is_file()}
     mutated = copy.deepcopy(source)
-    mutated["sites"][garden_site]["objs"].append(copy.deepcopy(garden))
-    balloon_site = garden_site
+    duplicate_index = len(mutated["sites"][change_site]["objs"])
+    mutated["sites"][change_site]["objs"].append(copy.deepcopy(changed_recipe))
+    balloon_site = change_site
     balloon = {"k": "BalloonTower", "f": [mutated["sites"][balloon_site]["x"],
                                              mutated["sites"][balloon_site]["z"]], "i": [1]}
     mutated["sites"][balloon_site]["objs"].append(balloon)
@@ -606,8 +735,12 @@ def check_changed_count(before, unity, project, scratch):
     subprocess.run(command, check=True)
     migrated_dir = resolve_world(map_root)
     migrated = read_manifest(migrated_dir)
-    assert migrated["version"] == 12
+    assert migrated["version"] == 13
     assert sum(obj["k"] == "Garden" for site in migrated["sites"] for obj in site["objs"]) == 0
+    duplicate = migrated["sites"][change_site]["objs"][duplicate_index]
+    if change_kind == "Campsite":
+        assert duplicate["k"] == "BakedComposite" and duplicate["i"][1:3] == [1, 1]
+        assert {component["kind"] for component in duplicate["components"]} == {"Grid", "Light"}
     balloon_index = len(mutated["sites"][balloon_site]["objs"]) - 1
     baked_balloon = migrated["sites"][balloon_site]["objs"][balloon_index]
     assert baked_balloon["k"] == "BakedModel" and len(baked_balloon["i"]) == 3
@@ -616,11 +749,14 @@ def check_changed_count(before, unity, project, scratch):
     bob = [c for c in baked_balloon["components"] if c["kind"] == "Bob"]
     assert len(bob) == 1 and bob[0]["part"] == 1
     expected_parts = sum(len(group) for group in model_groups(old_dir).values()) + sum(
-        (2 if obj["k"] in {"Garden", "SkyIslet"} or obj["k"] == "BalloonTower" and obj["i"][0] else 1)
-        for site in source["sites"] for obj in site["objs"]
+        (0 if obj["k"] == "Windmill" else 2 if obj["k"] in {"Garden", "SkyIslet"} or
+         obj["k"] == "BalloonTower" and obj["i"][0] else 1)
+        for site in mutated["sites"] for obj in site["objs"]
         if obj["k"] in {"Garden", "Bridge", "Lighthouse", "Crystals", *STATIC_057, *STATIC_058,
-                         "SkyIslet", "BalloonTower"}
-    ) + sum(obj["i"][2] for site in migrated["sites"] for obj in site["objs"] if obj["k"] == "BakedRail")
+                         "SkyIslet", "BalloonTower", "Windmill", "Campsite"}
+    ) + sum(migrated["sites"][si]["objs"][oi]["i"][2]
+            for si, site in enumerate(mutated["sites"])
+            for oi, obj in enumerate(site["objs"]) if obj["k"] in {"Rails", "RailLoop"})
     assert len(list(models(migrated_dir))) == expected_parts
     old_groups, new_groups = model_groups(old_dir), model_groups(migrated_dir)
     preserved_models = 0
@@ -635,7 +771,10 @@ def check_changed_count(before, unity, project, scratch):
     assert preserved_models > 0
     migrated_gardens = sum([part[0]["name"] for part in group] == ["Огород", "Пугало"]
                            for group in new_groups.values())
-    assert migrated_gardens == 23
+    original_gardens = sum(obj["k"] == "Garden" for site in source["sites"] for obj in site["objs"])
+    original_gardens += sum([part[0]["name"] for part in group] == ["Огород", "Пугало"]
+                            for group in old_groups.values())
+    assert migrated_gardens == original_gardens + (change_kind == "Garden")
     new_binary = raw_parts(migrated_dir)
     old_binary = raw_parts(old_dir)
     for si, site in enumerate(source["sites"]):
@@ -654,12 +793,13 @@ def check_changed_count(before, unity, project, scratch):
     subprocess.run(repeat_command, check=True)
     repeated_dir = resolve_world(map_root)
     repeated = read_manifest(repeated_dir)
-    assert repeated["version"] == 12
+    assert repeated["version"] == 13
     assert raw_parts(repeated_dir) == before_repeat_parts
     assert polygon_arrays(repeated_dir) == before_repeat_meshes
     assert raw_grids(repeated_dir) == before_repeat_grids
     print(f"Повторная миграция сохранила все Vox-модели и распакованные полигональные массивы ({len(before_repeat_meshes)} мешей).")
-    print(f"Изменённое количество прошло запекание: 23 огорода, {expected_parts} модели; "
+    print(f"Изменённое количество прошло запекание: добавлен рецепт {change_kind}, "
+          f"{expected_parts} моделей; "
           f"прежние части BakedModel сохранены ({preserved_models}).")
 
 
@@ -681,11 +821,13 @@ def check_repeat_migration(source, unity, project, scratch):
     assert "тестовая геометрия опубликована" in text and "Exception:" not in text and "error CS" not in text
     after_dir = resolve_world(scratch)
     after_manifest = read_manifest(after_dir)
-    assert manifest["version"] == after_manifest["version"] == 12
+    assert manifest["version"] == after_manifest["version"] == 13
     assert manifest["strings"] == after_manifest["strings"]
     for old_site, new_site in zip(manifest["sites"], after_manifest["sites"]):
         for old_obj, new_obj in zip(old_site["objs"], new_site["objs"]):
             assert old_obj.get("components") == new_obj.get("components")
+            if old_obj["k"] in {"BakedHouse", "BakedModel", "BakedRail", "BakedEditable", "BakedComposite"}:
+                assert old_obj["i"] == new_obj["i"]
             if old_obj["k"] == "BakedRail":
                 assert old_obj["i"] == new_obj["i"]
     assert before == raw_parts(after_dir), "Повторная миграция изменила Vox-модели"
@@ -748,9 +890,9 @@ if __name__ == "__main__":
     parser.add_argument("before", type=Path, help="Корень исходной карты с active.txt")
     parser.add_argument("after", type=Path, help="Корень новой карты с active.txt")
     parser.add_argument("--changed-count-test", action="store_true",
-                        help="Добавить один рецепт в копию исходной карты и проверить реальную миграцию")
+                        help="Добавить огород или кемпинг и башню с шаром к копии исходной карты")
     parser.add_argument("--repeat-migration-test", action="store_true",
-                        help="Повторно мигрировать копию карты формата 11 и сравнить всю геометрию")
+                        help="Повторно мигрировать копию карты формата 13 и сравнить всю геометрию")
     parser.add_argument("--balloon-with-balloon-test", action="store_true",
                         help="Добавить BalloonTower с шаром в копию карты 10 и проверить её запекание")
     parser.add_argument("--repair-published-editable-indices", action="store_true",

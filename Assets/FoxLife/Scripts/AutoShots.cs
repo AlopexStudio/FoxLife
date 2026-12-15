@@ -516,8 +516,11 @@ namespace FoxLife
             yield return new WaitForSeconds(0.3f);
             while (g.loading) yield return null;
             int editableMapRecipeCallsAfterLoad = Landmarks.EditableMapRecipeCalls;
+            int staticMapRecipeCallsAfterLoad = Landmarks.StaticMapRecipePlaybackCalls;
             Expect("baked.editable-props-no-recipes", editableMapRecipeCallsAfterLoad == 0,
                 $"При загрузке не запускались рецепты перенесённых объектов (вызовов {editableMapRecipeCallsAfterLoad}).");
+            Expect("baked.static-landmarks-no-recipes", staticMapRecipeCallsAfterLoad == 0,
+                $"При загрузке не запускались генераторы статических Landmarks (вызовов {staticMapRecipeCallsAfterLoad}).");
             yield return new WaitForSeconds(2f);
             yield return Shot("0c_town");
             g.ui.townLot = 0;
@@ -696,6 +699,15 @@ namespace FoxLife
                 }
                 Expect("baked.street-lamp-night-light", streetLampNight && registeredStreetLampLights == 81,
                     $"Ночью включены все фонари ({registeredStreetLampLights}/81), стекло зарегистрировано и светится.");
+                var campsiteLights = FindObjectsByType<Light>(FindObjectsSortMode.None)
+                    .Where(light => light != null && Mathf.Abs(light.range - 9f) < 0.01f &&
+                        Mathf.Abs(light.intensity - 1.6f * Props.LightK) < 0.01f &&
+                        light.transform.parent != null && light.transform.parent.name == "огонь").ToArray();
+                bool campsiteNight = campsiteLights.Length == 4 && campsiteLights.All(light => light.enabled &&
+                    Props.LampLights.Contains(light) && Mathf.Abs(light.color.r - 1f) < 0.01f &&
+                    Mathf.Abs(light.color.g - 0.7f) < 0.01f && Mathf.Abs(light.color.b - 0.4f) < 0.01f);
+                Expect("baked.campsite-night-firelight", campsiteNight,
+                    $"Все костры кемпингов ({campsiteLights.Length}/4) зарегистрированы и освещают ночь.");
                 yield return Shot("31_night");
                 yield return new WaitForEndOfFrame();
                 FindBadPixels("31_night");
@@ -1317,18 +1329,54 @@ namespace FoxLife
             finally { Destroy(indexFixture); }
             Expect("voxelizer.style-part-index-order", stylePartIndices,
                 "Материалы примитивов записаны по индексам Styleable.parts; захват учитывает вычитание геометрии.");
-            var editableProps = FindObjectsByType<Styleable>(FindObjectsSortMode.None)
+            var bakedStyles = FindObjectsByType<Styleable>(FindObjectsSortMode.None)
                 .Where(s => s != null && s.fromBakedEditable).ToArray();
+            var editableProps = bakedStyles.Where(s => s.displayName == "Колодец" || s.displayName == "Зонтик" ||
+                s.displayName == "Фонарь" || s.displayName == "Рыночный прилавок").ToArray();
             var wells = editableProps.Where(s => s.displayName == "Колодец").ToArray();
             var parasols = editableProps.Where(s => s.displayName == "Зонтик").ToArray();
             var streetLamps = editableProps.Where(s => s.displayName == "Фонарь").ToArray();
             var marketStalls = editableProps.Where(s => s.displayName == "Рыночный прилавок").ToArray();
+            var windmills = bakedStyles.Where(s => s.displayName == "Мельница").ToArray();
+            var tents = bakedStyles.Where(s => s.displayName == "Палатка").ToArray();
             Expect("baked.editable-prop-counts", wells.Length == 11 && parasols.Length == 1 &&
                 streetLamps.Length == 81 && marketStalls.Length == 7,
                 $"Запечено редактируемых объектов: колодцев {wells.Length}/11, зонтиков {parasols.Length}/1, " +
                 $"фонарей {streetLamps.Length}/81, прилавков {marketStalls.Length}/7.");
+            bool tentsReady = tents.Length == 4 && tents.All(t => t.parts.Count == 4 &&
+                new[] { "Ткань", "Вход", "Коврик", "Колышки" }.Select((name, i) => t.parts[i].name == name &&
+                    t.parts[i].renderers.Count > 0 && t.parts[i].renderers.All(r => r != null &&
+                        r.GetComponent<StyleRef>()?.owner == t &&
+                        ((r.GetComponent<MeshFilter>()?.sharedMesh?.triangles.Length ?? 0) > 0) ==
+                            (r.GetComponent<MeshCollider>() != null))).All(v => v));
+            var campfires = FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None)
+                .Where(r => r != null && r.gameObject.name == "Костёр").ToArray();
+            bool tentPlacement = tentsReady && campfires.Length == 4 && tents.All(t =>
+            {
+                float nearest = campfires.Min(c => Vector2.Distance(new Vector2(t.transform.position.x, t.transform.position.z),
+                    new Vector2(c.transform.position.x, c.transform.position.z)));
+                return Mathf.Abs(nearest - 4f) < 0.03f;
+            });
+            Expect("baked.campsite-tent-geometry-position", tentPlacement,
+                $"Все палатки ({tents.Length}/4) сохраняют четыре редактируемые части и стоят в 4 м от костров ({campfires.Length}/4).");
+            var millSpinners = FindObjectsByType<Spinner>(FindObjectsSortMode.None)
+                .Where(s => s != null && s.GetComponentInParent<Styleable>()?.displayName == "Мельница").ToArray();
+            var millRotations = millSpinners.Select(s => s.transform.localRotation).ToArray();
+            bool millAxes = windmills.Length == 4 && millSpinners.Length == 4 && millSpinners.All(s =>
+                Mathf.Abs(s.speed - 25f) < 0.001f &&
+                s.transform.parent != null &&
+                (s.transform.parent.localPosition - new Vector3(0, 6.5f, -2f)).sqrMagnitude < 0.0001f &&
+                s.transform.localPosition.sqrMagnitude < 0.0001f &&
+                Mathf.Abs(s.transform.parent.lossyScale.x - 1.35f) < 0.001f);
+            yield return new WaitForSeconds(0.6f);
+            bool millsRotate = millAxes && millSpinners.Select((s, i) =>
+                Quaternion.Angle(millRotations[i], s.transform.localRotation) > 5f).All(v => v);
+            Expect("baked.windmill-axis-and-rotation", millsRotate,
+                $"Все четыре мельницы сохраняют положение оси и фактически вращают крылья ({millSpinners.Length}/4).");
             Expect("baked.editable-props-no-recipes-stayed", Landmarks.EditableMapRecipeCalls == editableMapRecipeCallsAfterLoad,
                 $"После загрузки не запускались рецепты перенесённых объектов ({Landmarks.EditableMapRecipeCalls} вызовов).");
+            Expect("baked.static-landmarks-no-recipes-stayed", Landmarks.StaticMapRecipePlaybackCalls == staticMapRecipeCallsAfterLoad,
+                $"После загрузки не запускались генераторы статических Landmarks ({Landmarks.StaticMapRecipePlaybackCalls} вызовов).");
             bool isolatedStyle = true;
             foreach (var group in new[] { wells, streetLamps, marketStalls })
             {
@@ -1343,6 +1391,22 @@ namespace FoxLife
                     group[1].Get(0).pattern == otherStyle.pattern && group[1].Get(0).scale == otherStyle.scale;
                 group[0].SetStyle(0, firstStyle);
             }
+            bool millStyleIsolation = windmills.Length == 4 && windmills.All(m => m.parts.Count == 5 &&
+                m.parts[3].name == "Крылья" && Enumerable.Range(0, 5).All(i => m.parts[i].renderers.Count > 0 &&
+                    m.parts[i].renderers.All(r => r != null && r.sharedMaterial == m.parts[i].mat))) &&
+                Enumerable.Range(0, 5).All(i => windmills.Select(m => m.parts[i].mat).Distinct().Count() == 4);
+            if (millStyleIsolation)
+            {
+                var original = windmills[0].Get(3).Clone();
+                var other = windmills[1].Get(3).Clone();
+                var changed = original.Clone(); changed.c1 = new Color(0.83f, 0.22f, 0.56f, 1f);
+                windmills[0].SetStyle(3, changed);
+                millStyleIsolation = windmills[0].parts[3].renderers.All(r => r.sharedMaterial == windmills[0].parts[3].mat) &&
+                    windmills[1].Get(3).c1 == other.c1 && windmills[1].parts[3].mat != windmills[0].parts[3].mat;
+                windmills[0].SetStyle(3, original);
+            }
+            Expect("baked.windmill-wing-style-isolation", millStyleIsolation,
+                "Корпус и крылья мельницы используют общие материалы её частей, а перекраска крыльев не затрагивает другие мельницы.");
             Styleable.notify = true;
             Expect("baked.editable-prop-style-isolation", isolatedStyle,
                 "Перекраска одного колодца, фонаря или прилавка не меняет материал и стиль другого экземпляра.");

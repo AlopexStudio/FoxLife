@@ -15,6 +15,7 @@ namespace FoxLife
     {
         static List<WorldFile.ObjRec> recTo;
         internal static int EditableMapRecipeCalls;
+        internal static int StaticMapRecipePlaybackCalls;
 
         static bool Rec(string kind, params object[] a)
         {
@@ -79,14 +80,20 @@ namespace FoxLife
         /// <summary>Собрать постройку по записи карты.</summary>
         public void Play(WorldFile.ObjRec o, IList<string> strings)
         {
-            if (o.k == WorldFile.BakedHouse || o.k == WorldFile.BakedModel || o.k == WorldFile.BakedRail || o.k == WorldFile.BakedEditable)
+            if (o.k == WorldFile.BakedHouse || o.k == WorldFile.BakedModel || o.k == WorldFile.BakedRail ||
+                o.k == WorldFile.BakedEditable || o.k == WorldFile.BakedComposite)
             {
                 if (o.k == WorldFile.BakedRail) { PlayBakedRail(o, strings); return; }
                 if (o.k == WorldFile.BakedEditable) { PlayBakedEditable(o, strings); return; }
+                if (o.k == WorldFile.BakedComposite) { PlayBakedComposite(o, strings); return; }
                 PlayBaked(o, strings);
                 return;
             }
-            if (WorldFile.IsStaticRecipe(o.k)) WorldFile.RequireBake(); // след построек при запекании карты
+            if (WorldFile.IsStaticRecipe(o.k))
+            {
+                if (WorldFile.Loaded) StaticMapRecipePlaybackCalls++;
+                WorldFile.RequireBake(); // след построек при запекании карты
+            }
             PlayRecipe(o, strings);
         }
 
@@ -154,6 +161,7 @@ namespace FoxLife
         Action<Vox, string, Vector3, float, bool> captureMesh;
         Action<List<Vector3>, List<Vector3>, List<Color32>, List<int>> capturePolygonMesh;
         Action<string, int, int, Vector3, Quaternion, float[], int> captureComponent;
+        Action<Transform, float> captureSpinner;
         int capturePartCount;
         int captureComponentPartOverride = -1;
         Vector3 captureLastPosition;
@@ -165,7 +173,9 @@ namespace FoxLife
             Action<Vox, string, Vector3, float, bool> mesh, Action<string, int, int, Vector3, Quaternion, float[], int> component,
             IList<WorldGraph.TramLine> tramLines = null,
             Action<List<Vector3>, List<Vector3>, List<Color32>, List<int>> polygonMesh = null,
-            Action<Styleable, Voxelizer.BakedGrid> editableGrid = null, IList<string> recipeStrings = null)
+            Action<Styleable, Voxelizer.BakedGrid> editableGrid = null, IList<string> recipeStrings = null,
+            Action<Styleable, Voxelizer.BakedGrid, Transform> compositeGrid = null,
+            Action<Transform, float> spinner = null)
         {
             if ((!WorldFile.IsStaticRecipe(recipe.k) && recipe.k != "Rails" && recipe.k != "RailLoop") || captureMesh != null || recTo != null)
                 throw new InvalidOperationException($"Нельзя снять геометрию рецепта «{recipe.k}».");
@@ -174,11 +184,14 @@ namespace FoxLife
             captureComponent = component;
             capturePolygonMesh = polygonMesh;
             Voxelizer.GridCaptured = editableGrid;
+            Voxelizer.GridSpaceCaptured = compositeGrid;
+            captureSpinner = spinner;
             capturePartCount = 0;
             capturedDescriptorCount = 0;
             captureTrams = tramLines;
             try { PlayRecipe(recipe, recipeStrings); }
-            finally { captureMesh = null; capturePolygonMesh = null; captureComponent = null; captureHeight = null; captureTrams = null; Voxelizer.GridCaptured = null; }
+            finally { captureMesh = null; capturePolygonMesh = null; captureComponent = null; captureSpinner = null;
+                captureHeight = null; captureTrams = null; Voxelizer.GridCaptured = null; Voxelizer.GridSpaceCaptured = null; }
         }
 
         bool CapturePolygonMesh(List<Vector3> vertices, List<Vector3> normals, List<Color32> colors, List<int> triangles)
@@ -220,6 +233,75 @@ namespace FoxLife
                     Props.LampLights.Add(light);
                 }
             restoredParts++;
+        }
+
+        void PlayBakedComposite(WorldFile.ObjRec obj, IList<string> strings)
+        {
+            int first = obj.i[0], voxelCount = obj.i[1], gridCount = obj.i[2];
+            var made = new GameObject[voxelCount];
+            for (int partIndex = 0; partIndex < voxelCount; partIndex++)
+            {
+                int i = first + partIndex;
+                string name = strings[obj.i[3 + gridCount + partIndex]];
+                long begin = System.Diagnostics.Stopwatch.GetTimestamp();
+                var part = WorldFile.ReadVoxelPart(i);
+                long decoded = System.Diagnostics.Stopwatch.GetTimestamp();
+                decodeArrayBytes += part.arrayBytes;
+                peakPartArrayBytes = Math.Max(peakPartArrayBytes, part.arrayBytes);
+                made[partIndex] = part.vox.Mesh(LayerMat(part.depth * 0.25f), root, name, part.pos, part.yaw, part.shadows);
+                if (made[partIndex] == null)
+                    throw new InvalidOperationException($"Составная запечённая модель №{i} не дала меш.");
+                decodeTicks += decoded - begin;
+                meshTicks += System.Diagnostics.Stopwatch.GetTimestamp() - decoded;
+                restoredParts++;
+            }
+
+            var styleRoot = new GameObject(obj.displayName); styleRoot.transform.SetParent(root, false);
+            styleRoot.transform.position = new Vector3(obj.f[0], obj.f[1], obj.f[2]);
+            styleRoot.transform.rotation = Quaternion.Euler(0, obj.f[3], 0);
+            styleRoot.transform.localScale = new Vector3(obj.f[4], obj.f[5], obj.f[6]);
+            var style = styleRoot.AddComponent<Styleable>();
+            style.displayName = obj.displayName; style.kind = SurfaceKind.Outdoor; style.fromBakedEditable = true;
+            for (int i = 0; i < obj.styles.Length; i++)
+            {
+                int k = i * 10; var d = new StyleData { pattern = obj.patterns[i],
+                    c1 = new Color(obj.styleData[k], obj.styleData[k + 1], obj.styleData[k + 2], obj.styleData[k + 3]),
+                    c2 = new Color(obj.styleData[k + 4], obj.styleData[k + 5], obj.styleData[k + 6], obj.styleData[k + 7]),
+                    scale = obj.styleData[k + 8], gloss = obj.styleData[k + 9] };
+                style.AddPart(strings[obj.styles[i]], d);
+            }
+            if (obj.lanternParts != null)
+                foreach (int part in obj.lanternParts) Props.RegisterLantern(style.parts[part].mat);
+
+            var componentObjects = new GameObject[obj.components.Count];
+            for (int componentIndex = 0; componentIndex < obj.components.Count; componentIndex++)
+            {
+                var c = obj.components[componentIndex];
+                if (c.kind == "Grid")
+                {
+                    var host = new GameObject("Сетка " + c.part); host.transform.SetParent(styleRoot.transform, false);
+                    host.transform.localPosition = ToV(c.p); host.transform.localRotation = ToQ(c.r);
+                    componentObjects[componentIndex] = host;
+                    Voxelizer.RestoreGrid(style, WorldFile.ReadEditableGrid(obj.i[3 + c.part]), host.transform);
+                }
+                else if (c.kind == "Spinner")
+                {
+                    if (c.parent < 0 || c.parent >= componentObjects.Length || componentObjects[c.parent] == null)
+                        throw new InvalidOperationException("У вращения сетки отсутствует ось.");
+                    componentObjects[componentIndex] = componentObjects[c.parent];
+                    componentObjects[c.parent].AddComponent<Spinner>().speed = c.v[0];
+                }
+                else if (c.kind == "Light")
+                {
+                    var host = made[c.part];
+                    var target = new GameObject("огонь"); target.transform.SetParent(host.transform, false);
+                    target.transform.localPosition = ToV(c.p); target.transform.localRotation = ToQ(c.r);
+                    var light = target.AddComponent<Light>(); light.type = (LightType)c.type;
+                    light.range = c.v[0]; light.intensity = c.v[1] * Props.LightK; light.spotAngle = c.v[2];
+                    light.color = new Color(c.v[3], c.v[4], c.v[5]); light.enabled = false; Props.LampLights.Add(light);
+                    componentObjects[componentIndex] = target;
+                }
+            }
         }
 
         void PlayBaked(WorldFile.ObjRec obj, IList<string> strings)
@@ -333,6 +415,11 @@ namespace FoxLife
             else if (kind == "Light") { var l = target.AddComponent<Light>(); l.type = (LightType)type; l.range = values[0]; l.intensity = values[1] * Props.LightK; l.spotAngle = values[2]; l.color = new Color(values[3], values[4], values[5]); l.enabled = false; Props.LampLights.Add(l); }
             else if (kind == "Turn") target.AddComponent<Turn>().speed = values[0];
             else if (kind == "Bob") target.AddComponent<Bob>().Set(values[0], values[1], values[2], values[3]);
+        }
+
+        void DescribeSpinner(Transform host, float speed)
+        {
+            if (captureMesh != null) captureSpinner?.Invoke(host, speed);
         }
 
         static Vector3 ToV(float[] a) => new Vector3(a[0], a[1], a[2]);
