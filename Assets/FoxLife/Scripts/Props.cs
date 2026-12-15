@@ -18,8 +18,9 @@ namespace FoxLife
         /// <summary>В URP свет фонарей гаснет с расстоянием быстрее (физично), поэтому огни ярче, чем были в BIRP.</summary>
         public const float LightK = 2.6f;
 
-        static void AddLight(Transform t, Vector3 local, float range, float intensity)
+        static void AddLight(Transform t, Vector3 local, float range, float intensity, bool register = true)
         {
+            if (!register) return;
             var lg = new GameObject("Light");
             lg.transform.SetParent(t, false);
             lg.transform.localPosition = local;
@@ -47,7 +48,14 @@ namespace FoxLife
 
         static GameObject Bake(Styleable st, float vox) => Voxelizer.Bake(st.transform, vox);
 
-        static void Lantern(Styleable st, int part) { if (!Lanterns.Contains(st.parts[part].mat)) Lanterns.Add(st.parts[part].mat); }
+        static void Lantern(Styleable st, int part, bool register = true)
+        {
+            if (!st.lanternParts.Contains(part)) st.lanternParts.Add(part);
+            if (register) RegisterLantern(st.parts[part].mat);
+        }
+
+        internal static void RegisterLantern(Material material)
+        { if (material != null && !Lanterns.Contains(material)) Lanterns.Add(material); }
 
         // ---------------- часовая башня ----------------
 
@@ -213,7 +221,7 @@ namespace FoxLife
 
         // ---------------- фонари ----------------
 
-        public static Styleable StreetLamp(Transform root, Vector3 pos, float yaw)
+        public static Styleable StreetLamp(Transform root, Vector3 pos, float yaw, bool registerFeatures = true)
         {
             var st = New(root, "Фонарь", pos, yaw);
             st.AddPart("Столб", StyleData.Make("Гладкий", "#3E4A45", null, 1, 0.6f));
@@ -226,9 +234,9 @@ namespace FoxLife
             Shapes.Box(st, 0, t, V(0, 2.42f, 0.5f), V(0.05f, 0.25f, 0.05f));
             Shapes.Box(st, 1, t, V(0, 2.15f, 0.5f), V(0.26f, 0.34f, 0.26f));
             Shapes.MeshPart(Shapes.Pyramid(), st, 0, t, V(0, 2.4f, 0.5f), V(0.36f, 0.18f, 0.36f), default, true);
+            Lantern(st, 1, registerFeatures);
             Bake(st, 0.0625f);
-            Lantern(st, 1);
-            AddLight(st.transform, V(0, 2.05f, 0.5f), 8f, 1.3f);
+            AddLight(st.transform, V(0, 2.05f, 0.5f), 8f, 1.3f, registerFeatures);
             return st;
         }
 

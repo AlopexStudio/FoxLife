@@ -124,7 +124,11 @@ namespace FoxLife
             var style = space.GetComponent<Styleable>();
             bool useStyleParts = style != null && GridCaptured != null;
             if (useStyleParts)
+            {
+                if (style.parts.Count > byte.MaxValue)
+                    throw new System.InvalidOperationException("В индексной сетке слишком много редактируемых частей.");
                 for (int i = 0; i < style.parts.Count; i++) mats.Add(style.parts[i].mat);
+            }
             var spaceInv = space.worldToLocalMatrix;
             Bounds total = default;
             bool any = false;
@@ -228,6 +232,12 @@ namespace FoxLife
         public static void RestoreGrid(Styleable style, BakedGrid grid)
         {
             if (style == null || grid == null || grid.cells == null) throw new System.ArgumentNullException();
+            if (grid.nx <= 0 || grid.ny <= 0 || grid.nz <= 0 || grid.size <= 0 ||
+                grid.cells.Length != (long)grid.nx * grid.ny * grid.nz)
+                throw new System.InvalidOperationException("Неверные размеры редактируемой сетки.");
+            for (int i = 0; i < grid.cells.Length; i++)
+                if (grid.cells[i] > style.parts.Count)
+                    throw new System.InvalidOperationException("Воксель ссылается на отсутствующую редактируемую часть.");
             string key = GridKey(grid, style.parts.Count);
             if (!bakedGridMeshes.TryGetValue(key, out var meshes) || meshes == null)
             {

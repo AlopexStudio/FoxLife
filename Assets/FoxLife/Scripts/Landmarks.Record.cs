@@ -207,6 +207,18 @@ namespace FoxLife
                 style.AddPart(strings[obj.styles[i]], d);
             }
             Voxelizer.RestoreGrid(style, WorldFile.ReadEditableGrid(obj.i[0]));
+            if (obj.lanternParts != null)
+                foreach (int part in obj.lanternParts) Props.RegisterLantern(style.parts[part].mat);
+            if (obj.components != null)
+                foreach (var c in obj.components)
+                {
+                    var target = new GameObject(c.kind); target.transform.SetParent(go.transform, false);
+                    target.transform.localPosition = ToV(c.p); target.transform.localRotation = ToQ(c.r);
+                    var light = target.AddComponent<Light>(); light.type = (LightType)c.type;
+                    light.range = c.v[0]; light.intensity = c.v[1] * Props.LightK; light.spotAngle = c.v[2];
+                    light.color = new Color(c.v[3], c.v[4], c.v[5]); light.enabled = false;
+                    Props.LampLights.Add(light);
+                }
             restoredParts++;
         }
 
@@ -328,8 +340,20 @@ namespace FoxLife
 
         // ---------- обёртки: городские мелочи из Props и движущиеся корабли и шары ----------
 
-        public void PMarketStall(Vector3 pos, float yaw, int seed) { if (Rec("PMarketStall", pos, yaw, seed)) return; Props.MarketStall(root, pos, yaw, seed); }
-        public void PStreetLamp(Vector3 pos, float yaw) { if (Rec("PStreetLamp", pos, yaw)) return; Props.StreetLamp(root, pos, yaw); }
+        public void PMarketStall(Vector3 pos, float yaw, int seed) { if (Rec("PMarketStall", pos, yaw, seed)) return; if (WorldFile.Loaded) EditableMapRecipeCalls++; Props.MarketStall(root, pos, yaw, seed); }
+        public void PStreetLamp(Vector3 pos, float yaw)
+        {
+            if (Rec("PStreetLamp", pos, yaw)) return;
+            if (WorldFile.Loaded) EditableMapRecipeCalls++;
+            var style = Props.StreetLamp(root, pos, yaw, captureMesh == null);
+            if (captureMesh != null)
+            {
+                captureComponentPartOverride = 1; // стекло — часть, с которой связан свет
+                DescribeComponent("Light", style.gameObject, -2, new Vector3(0, 2.05f, 0.5f), Quaternion.identity,
+                    new[] { 8f, 1.3f, 0f, 1f, 0.82f, 0.55f }, (int)LightType.Point);
+                captureComponentPartOverride = -1;
+            }
+        }
         public void PParasol(Vector3 pos, string color) { if (Rec("PParasol", pos, color)) return; if (WorldFile.Loaded) EditableMapRecipeCalls++; Props.Parasol(root, pos, color); }
         public void PWell(Vector3 pos, float yaw) { if (Rec("PWell", pos, yaw)) return; if (WorldFile.Loaded) EditableMapRecipeCalls++; Props.Well(root, pos, yaw); }
         public void PFoxStatue(Vector3 pos, float yaw, bool reading) { if (Rec("PFoxStatue", pos, yaw, reading)) return; Props.FoxStatue(root, pos, yaw, reading); }

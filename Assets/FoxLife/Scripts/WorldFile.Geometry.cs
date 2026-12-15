@@ -26,7 +26,7 @@ namespace FoxLife
             "HayBales" or "GiantBlossom" or "Gazebo" or "Observatory" or "Ruins" or "TreeHouse" or
             "Bridge" or "Lighthouse" or "Crystals" or "RopeBridge" or "MushroomHouse" or "Burrow" or "CaveArch" or "Garden" or "Beehives" or
             "WoodPile" or "StoneCircle" or "Chapel" or "WizardTower" or "Signpost" or "Stairs" or
-              "TramStop" or "Spring" or "SkyIslet" or "BalloonTower" or "PWell" or "PParasol" => true,
+              "TramStop" or "Spring" or "SkyIslet" or "BalloonTower" or "PWell" or "PParasol" or "PStreetLamp" or "PMarketStall" => true,
             _ => false
         };
 
@@ -390,7 +390,7 @@ namespace FoxLife
                     int polygonIndex = -1;
                     var bakedPortalNames = new List<string>();
                     var names = new List<int>(3) { first };
-                    bool editable = obj.k == "PWell" || obj.k == "PParasol";
+                    bool editable = obj.k == "PWell" || obj.k == "PParasol" || obj.k == "PStreetLamp" || obj.k == "PMarketStall";
                     int gridIndex = -1;
                     float[] editableTransform = null;
                     obj.components = new List<ComponentRec>();
@@ -427,6 +427,7 @@ namespace FoxLife
                             styleable.transform.position.z, styleable.transform.eulerAngles.y };
                         obj.styles = new int[styleable.parts.Count]; obj.patterns = new int[styleable.parts.Count];
                         obj.styleData = new float[styleable.parts.Count * 10];
+                        obj.lanternParts = styleable.lanternParts.Count == 0 ? Array.Empty<int>() : styleable.lanternParts.ToArray();
                         for (int pi = 0; pi < styleable.parts.Count; pi++)
                         {
                             var part = styleable.parts[pi];

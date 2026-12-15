@@ -517,7 +517,7 @@ namespace FoxLife
             while (g.loading) yield return null;
             int editableMapRecipeCallsAfterLoad = Landmarks.EditableMapRecipeCalls;
             Expect("baked.editable-props-no-recipes", editableMapRecipeCallsAfterLoad == 0,
-                $"При загрузке не запускались рецепты колодцев и зонтиков (вызовов {editableMapRecipeCallsAfterLoad}).");
+                $"При загрузке не запускались рецепты перенесённых объектов (вызовов {editableMapRecipeCallsAfterLoad}).");
             yield return new WaitForSeconds(2f);
             yield return Shot("0c_town");
             g.ui.townLot = 0;
@@ -681,6 +681,21 @@ namespace FoxLife
                 g.minutes = Mathf.Floor(g.minutes / 1440f) * 1440f + 21.6f * 60f;
                 g.cam.target = new Vector3(10f, 0, -14f); g.cam.yaw = 200; g.cam.pitch = 30; g.cam.dist = 26f;
                 yield return new WaitForSeconds(1.5f);
+                int registeredStreetLampLights = 0;
+                var nightLamps = FindObjectsByType<Styleable>(FindObjectsSortMode.None)
+                    .Where(s => s != null && s.fromBakedEditable && s.displayName == "Фонарь").ToArray();
+                bool streetLampNight = nightLamps.Length == 81;
+                foreach (var lamp in nightLamps)
+                {
+                    var light = lamp.GetComponentInChildren<Light>();
+                    var glass = lamp.parts.Count > 1 ? lamp.parts[1].mat : null;
+                    streetLampNight &= light != null && light.enabled && Props.LampLights.Contains(light) &&
+                        Mathf.Abs(light.range - 8f) < 0.01f && Mathf.Abs(light.intensity - 1.3f * Props.LightK) < 0.01f &&
+                        glass != null && Props.Lanterns.Contains(glass) && glass.GetColor("_Highlight").maxColorComponent > 0.01f;
+                    if (light != null && Props.LampLights.Contains(light)) registeredStreetLampLights++;
+                }
+                Expect("baked.street-lamp-night-light", streetLampNight && registeredStreetLampLights == 81,
+                    $"Ночью включены все фонари ({registeredStreetLampLights}/81), стекло зарегистрировано и светится.");
                 yield return Shot("31_night");
                 yield return new WaitForEndOfFrame();
                 FindBadPixels("31_night");
@@ -1306,41 +1321,80 @@ namespace FoxLife
                 .Where(s => s != null && s.fromBakedEditable).ToArray();
             var wells = editableProps.Where(s => s.displayName == "Колодец").ToArray();
             var parasols = editableProps.Where(s => s.displayName == "Зонтик").ToArray();
-            Expect("baked.editable-prop-counts", wells.Length == 11 && parasols.Length == 1,
-                $"Запечено редактируемых объектов: колодцев {wells.Length}/11, зонтиков {parasols.Length}/1.");
+            var streetLamps = editableProps.Where(s => s.displayName == "Фонарь").ToArray();
+            var marketStalls = editableProps.Where(s => s.displayName == "Рыночный прилавок").ToArray();
+            Expect("baked.editable-prop-counts", wells.Length == 11 && parasols.Length == 1 &&
+                streetLamps.Length == 81 && marketStalls.Length == 7,
+                $"Запечено редактируемых объектов: колодцев {wells.Length}/11, зонтиков {parasols.Length}/1, " +
+                $"фонарей {streetLamps.Length}/81, прилавков {marketStalls.Length}/7.");
             Expect("baked.editable-props-no-recipes-stayed", Landmarks.EditableMapRecipeCalls == editableMapRecipeCallsAfterLoad,
-                $"После загрузки не запускались рецепты колодцев и зонтиков ({Landmarks.EditableMapRecipeCalls} вызовов).");
-            bool isolatedStyle = wells.Length >= 2 && wells[0].parts.Count > 0 && wells[1].parts.Count > 0;
-            if (isolatedStyle)
+                $"После загрузки не запускались рецепты перенесённых объектов ({Landmarks.EditableMapRecipeCalls} вызовов).");
+            bool isolatedStyle = true;
+            foreach (var group in new[] { wells, streetLamps, marketStalls })
             {
-                var otherStyle = wells[1].Get(0).Clone();
-                var material = wells[1].parts[0].mat;
-                var firstStyle = wells[0].Get(0).Clone();
+                if (group.Length < 2 || group[0].parts.Count == 0 || group[1].parts.Count == 0) { isolatedStyle = false; break; }
+                var otherStyle = group[1].Get(0).Clone();
+                var material = group[1].parts[0].mat;
+                var firstStyle = group[0].Get(0).Clone();
                 Styleable.notify = false;
                 var changed = firstStyle.Clone(); changed.c1 = new Color(0.13f, 0.47f, 0.79f, 1f);
-                wells[0].SetStyle(0, changed);
-                isolatedStyle = wells[1].parts[0].mat == material && wells[1].Get(0).c1 == otherStyle.c1 &&
-                    wells[1].Get(0).pattern == otherStyle.pattern && wells[1].Get(0).scale == otherStyle.scale;
-                wells[0].SetStyle(0, firstStyle);
-                Styleable.notify = true;
+                group[0].SetStyle(0, changed);
+                isolatedStyle &= group[1].parts[0].mat == material && group[1].Get(0).c1 == otherStyle.c1 &&
+                    group[1].Get(0).pattern == otherStyle.pattern && group[1].Get(0).scale == otherStyle.scale;
+                group[0].SetStyle(0, firstStyle);
             }
+            Styleable.notify = true;
             Expect("baked.editable-prop-style-isolation", isolatedStyle,
-                "Перекраска одного колодца не меняет материал и стиль другого.");
-            int raySelectedParts = 0;
+                "Перекраска одного колодца, фонаря или прилавка не меняет материал и стиль другого экземпляра.");
+            int raySelectedParts = 0, nonEmptyParts = 0, emptyParts = 0;
+            bool partRenderersValid = true, lampFlowersEmpty = streetLamps.Length == 81;
             foreach (var editable in editableProps)
-                foreach (var partCollider in editable.GetComponentsInChildren<MeshCollider>())
+                for (int partIndex = 0; partIndex < editable.parts.Count; partIndex++)
                 {
-                    var styleRef = partCollider.GetComponent<StyleRef>();
-                    if (styleRef == null || styleRef.owner != editable) continue;
-                    var bounds = partCollider.bounds;
-                    var direction = Vector3.up;
-                    var ray = new Ray(bounds.center + direction * (bounds.extents.magnitude + 0.25f), -direction);
-                    if (partCollider.Raycast(ray, out var hit, bounds.extents.magnitude * 2f + 0.5f) &&
-                        hit.collider == partCollider && styleRef.part >= 0 && styleRef.part < editable.parts.Count)
-                        raySelectedParts++;
+                    var part = editable.parts[partIndex];
+                    partRenderersValid &= part.renderers.Count == 1 && part.renderers[0] != null &&
+                        part.renderers[0].sharedMaterial == part.mat;
+                    if (part.renderers.Count != 1 || part.renderers[0] == null) continue;
+                    var renderer = part.renderers[0]; var filter = renderer.GetComponent<MeshFilter>();
+                    var mesh = filter != null ? filter.sharedMesh : null;
+                    var collider = renderer.GetComponent<MeshCollider>(); var styleRef = renderer.GetComponent<StyleRef>();
+                    partRenderersValid &= styleRef != null && styleRef.owner == editable && styleRef.part == partIndex;
+                    bool hasGeometry = mesh != null && mesh.GetTriangles(0).Length > 0;
+                    if (!hasGeometry)
+                    {
+                        emptyParts++;
+                        partRenderersValid &= collider == null;
+                        if (editable.displayName == "Фонарь" && partIndex == 2)
+                            lampFlowersEmpty &= renderer != null && collider == null && part.renderers.Count == 1;
+                        continue;
+                    }
+                    nonEmptyParts++;
+                    if (collider == null || styleRef == null) continue;
+                    var triangles = mesh.GetTriangles(0); var vertices = mesh.vertices;
+                    bool selectedPart = false;
+                    for (int triangle = 0; triangle + 2 < triangles.Length && !selectedPart; triangle += 3)
+                    {
+                        var a = vertices[triangles[triangle]]; var b = vertices[triangles[triangle + 1]];
+                        var c = vertices[triangles[triangle + 2]];
+                        var normal = Vector3.Cross(b - a, c - a).normalized;
+                        if (normal.sqrMagnitude < 0.5f) continue;
+                        var trianglePoint = collider.transform.TransformPoint((a + b + c) / 3f);
+                        normal = collider.transform.TransformDirection(normal).normalized;
+                        float reach = collider.bounds.extents.magnitude + 0.5f;
+                        foreach (var direction in new[] { normal, -normal })
+                        {
+                            var ray = new Ray(trianglePoint + direction * reach, -direction);
+                            if (collider.Raycast(ray, out var hit, reach * 2f) && hit.collider == collider &&
+                                styleRef.owner == editable && styleRef.part == partIndex)
+                            { selectedPart = true; break; }
+                        }
+                    }
+                    if (selectedPart) raySelectedParts++;
                 }
-            Expect("baked.editable-prop-ray-selection", raySelectedParts > 0,
-                $"Луч на коллайдер восстановленной части находит её StyleRef ({raySelectedParts} деталей).");
+            Expect("baked.editable-prop-ray-selection", partRenderersValid && raySelectedParts == nonEmptyParts &&
+                lampFlowersEmpty && emptyParts >= streetLamps.Length,
+                $"Луч выбирает StyleRef каждой геометрической части ({raySelectedParts}/{nonEmptyParts}); " +
+                $"пустых частей {emptyParts}, у фонарей «Цветы» остаются без сетки и коллайдера.");
             var floatingIslets = FindObjectsByType<Landmarks.Bob>(FindObjectsSortMode.None)
                 .Where(b => b != null && b.gameObject.name == "Летающий остров" && b.GetComponentInChildren<MeshRenderer>() != null)
                 .ToArray();

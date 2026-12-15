@@ -47,6 +47,12 @@ def check(before, after):
         check_910(old_dir, new_dir, old, new)
     elif (old["version"], new["version"]) == (10, 11):
         check_1011(old_dir, new_dir, old, new)
+    elif (old["version"], new["version"]) == (11, 12):
+        check_1112(old_dir, new_dir, old, new)
+    elif (old["version"], new["version"]) == (10, 12):
+        check_1012(old_dir, new_dir, old, new)
+    elif (old["version"], new["version"]) == (12, 12):
+        check_1212(old_dir, new_dir, old, new)
     else:
         raise AssertionError(f"Неподдерживаемый переход форматов: {old['version']} → {new['version']}.")
 
@@ -156,6 +162,10 @@ def raw_grids(directory):
     return result
 
 
+def grid_equal(a, b):
+    return a[:8] == b[:8] and zlib.decompress(a[8], wbits=-15) == zlib.decompress(b[8], wbits=-15)
+
+
 def polygon_arrays(directory):
     """Разбирает распакованные массивы меша: позиции, нормали, RGBA и треугольники."""
     records = polygon_meshes(directory)
@@ -245,6 +255,84 @@ def check_1011(old_dir, new_dir, old, new):
     assert polygon_arrays(old_dir) == polygon_arrays(new_dir), "Прежние полигональные модели изменились"
     print("Формат 10 → 11: запечены 11 колодцев и 1 зонтик; прежние Vox-модели и полигоны сохранены.")
     print("Сохранены индексные сетки, трансформации, названия и параметры стилей всех 12 объектов.")
+
+
+def check_1112(old_dir, new_dir, old, new):
+    check_common(old, new)
+    converted = [(si, oi, obj) for si, site in enumerate(old["sites"])
+                 for oi, obj in enumerate(site["objs"]) if obj["k"] in {"PStreetLamp", "PMarketStall"}]
+    assert Counter(obj["k"] for _, _, obj in converted) == {"PStreetLamp": 81, "PMarketStall": 7}
+    grids = raw_grids(new_dir)
+    editable = [(si, oi, obj) for si, site in enumerate(new["sites"])
+                for oi, obj in enumerate(site["objs"]) if obj["k"] == "BakedEditable"]
+    assert len(editable) == 100
+    new_grid_index = {(si, oi): obj["i"][0] for si, oi, obj in editable}
+    old_grids = raw_grids(old_dir)
+    old_editable = {(si, oi): obj["i"][0] for si, site in enumerate(old["sites"])
+                    for oi, obj in enumerate(site["objs"]) if obj["k"] == "BakedEditable"}
+    for key, index in old_editable.items():
+        assert grid_equal(grids[new_grid_index[key]], old_grids[index]), f"Прежняя редактируемая сетка изменилась: {key}"
+    for si, oi, src in converted:
+        dst = new["sites"][si]["objs"][oi]
+        assert dst["k"] == "BakedEditable" and all(math.isclose(a, b, abs_tol=1e-5)
+                                                      for a, b in zip(dst["f"][:3], src["f"][:3]))
+        yaw_delta = (dst["f"][3] - src["f"][3] + 180) % 360 - 180
+        assert abs(yaw_delta) < 1e-4
+        assert len(dst["styles"]) == len(dst["patterns"]) == (3 if src["k"] == "PStreetLamp" else 6)
+        assert len(dst["styleData"]) == len(dst["styles"]) * 10
+        if src["k"] == "PStreetLamp":
+            assert len(dst.get("components") or []) == 1
+        else:
+            assert dst.get("components") in (None, [])
+        index = dst["i"][0]
+        nx, ny, nz, size, ox, oy, oz, raw_size, packed = grids[index]
+        cells = zlib.decompress(packed, wbits=-15)
+        assert raw_size == nx * ny * nz == len(cells) and any(cells)
+        assert 0 < size <= 1 and len(cells) <= 6_000_000
+        assert all(cell <= len(dst["styles"]) for cell in cells)
+        if src["k"] == "PStreetLamp":
+            assert dst["displayName"] == "Фонарь" and dst.get("lanternParts") == [1]
+            assert {cell for cell in cells if cell} == {1, 2}  # часть «Цветы» намеренно без геометрии
+            light, = dst["components"]
+            assert light["kind"] == "Light" and light["part"] == 1 and light["parent"] == -2
+            assert light["type"] == 2 and all(math.isclose(a, b, abs_tol=1e-5)
+                                               for a, b in zip(light["p"], [0, 2.05, 0.5]))
+            assert all(math.isclose(a, b, abs_tol=1e-5)
+                       for a, b in zip(light["v"], [8, 1.3, 0, 1, 0.82, 0.55]))
+        else:
+            assert dst["displayName"] == "Рыночный прилавок" and dst.get("lanternParts") in (None, [])
+            assert dst.get("components") in (None, [])
+            alternate = "#E57373" if src["i"][0] % 2 == 0 else "#64B5F6"
+            rgb = tuple(int(alternate[i:i + 2], 16) / 255 for i in (1, 3, 5))
+            assert all(math.isclose(dst["styleData"][14 + i], channel, abs_tol=1e-6)
+                       for i, channel in enumerate(rgb))
+    assert raw_parts(old_dir) == raw_parts(new_dir), "Прежние Vox-модели изменились"
+    assert polygon_arrays(old_dir) == polygon_arrays(new_dir), "Прежние полигональные модели изменились"
+    previously_recipe_baked = sum(obj["k"] in {"PWell", "PParasol"}
+                                  for site in old["sites"] for obj in site["objs"])
+    assert len(grids) == len(old_editable) + previously_recipe_baked + len(converted)
+    print("Формат 11 → 12: перенесены 81 фонарь и 7 прилавков; сохранены свет, пустая часть «Цветы»,")
+    print("расцветки навесов, прежние редактируемые сетки и все прежние модели.")
+
+
+def check_1012(old_dir, new_dir, old, new):
+    check_1112(old_dir, new_dir, old, new)
+    counts = Counter(obj["k"] for site in new["sites"] for obj in site["objs"] if obj["k"] == "BakedEditable")
+    assert counts == {"BakedEditable": 100}
+
+
+def check_1212(old_dir, new_dir, old, new):
+    check_common(old, new)
+    assert raw_parts(old_dir) == raw_parts(new_dir), "Повторная миграция изменила Vox-модели"
+    assert polygon_arrays(old_dir) == polygon_arrays(new_dir), "Повторная миграция изменила полигональные меши"
+    old_grids, new_grids = raw_grids(old_dir), raw_grids(new_dir)
+    assert len(old_grids) == len(new_grids)
+    for before, after in zip(old_grids, new_grids):
+        assert grid_equal(before, after), "Повторная миграция изменила редактируемую сетку"
+    for old_site, new_site in zip(old["sites"], new["sites"]):
+        for before, after in zip(old_site["objs"], new_site["objs"]):
+            assert before.get("components") == after.get("components")
+            assert before.get("lanternParts") == after.get("lanternParts")
 
 
 def repair_published_editable_indices(root):
@@ -518,7 +606,7 @@ def check_changed_count(before, unity, project, scratch):
     subprocess.run(command, check=True)
     migrated_dir = resolve_world(map_root)
     migrated = read_manifest(migrated_dir)
-    assert migrated["version"] == 11
+    assert migrated["version"] == 12
     assert sum(obj["k"] == "Garden" for site in migrated["sites"] for obj in site["objs"]) == 0
     balloon_index = len(mutated["sites"][balloon_site]["objs"]) - 1
     baked_balloon = migrated["sites"][balloon_site]["objs"][balloon_index]
@@ -566,7 +654,7 @@ def check_changed_count(before, unity, project, scratch):
     subprocess.run(repeat_command, check=True)
     repeated_dir = resolve_world(map_root)
     repeated = read_manifest(repeated_dir)
-    assert repeated["version"] == 11
+    assert repeated["version"] == 12
     assert raw_parts(repeated_dir) == before_repeat_parts
     assert polygon_arrays(repeated_dir) == before_repeat_meshes
     assert raw_grids(repeated_dir) == before_repeat_grids
@@ -593,7 +681,7 @@ def check_repeat_migration(source, unity, project, scratch):
     assert "тестовая геометрия опубликована" in text and "Exception:" not in text and "error CS" not in text
     after_dir = resolve_world(scratch)
     after_manifest = read_manifest(after_dir)
-    assert manifest["version"] == after_manifest["version"] == 11
+    assert manifest["version"] == after_manifest["version"] == 12
     assert manifest["strings"] == after_manifest["strings"]
     for old_site, new_site in zip(manifest["sites"], after_manifest["sites"]):
         for old_obj, new_obj in zip(old_site["objs"], new_site["objs"]):

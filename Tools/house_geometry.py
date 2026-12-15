@@ -17,8 +17,8 @@ PART = struct.Struct("<3H2B8fiHHi")
 
 def models(directory):
     manifest = json.loads((directory / "world.json").read_bytes())
-    if manifest["version"] not in (5, 6, 7, 8, 9, 10, 11):
-        raise ValueError("Для просмотра нужна карта формата 5–11.")
+    if manifest["version"] not in (5, 6, 7, 8, 9, 10, 11, 12):
+        raise ValueError("Для просмотра нужна карта формата 5–12.")
     names = []
     mesh_refs = []
     for site, record in enumerate(manifest["sites"]):

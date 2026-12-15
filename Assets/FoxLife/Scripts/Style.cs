@@ -54,6 +54,7 @@ namespace FoxLife
         public float depthLayer; // добавка к слою глубины (одежда: чем «внешнее», тем выше)
         [System.NonSerialized] public int primCount;
         public readonly List<StylePart> parts = new List<StylePart>();
+        [System.NonSerialized] public readonly List<int> lanternParts = new List<int>();
 
         public int AddPart(string name, StyleData s, bool glass = false)
         {

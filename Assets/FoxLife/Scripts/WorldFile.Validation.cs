@@ -407,14 +407,32 @@ namespace FoxLife
             if (obj.k == BakedEditable)
             {
                 Require(d.version >= 11 && obj.i?.Length == 1 && obj.i[0] >= 0 && obj.f?.Length == 4 &&
-                    (obj.displayName == "Колодец" || obj.displayName == "Зонтик") && obj.styles?.Length > 0 &&
-                    (obj.styles.Length == 2 || obj.styles.Length == 4) && obj.patterns?.Length == obj.styles.Length &&
-                    obj.styleData?.Length == obj.styles.Length * 10 && (obj.components == null || obj.components.Count == 0),
+                    !string.IsNullOrEmpty(obj.displayName) && obj.styles?.Length > 0 && obj.styles.Length <= byte.MaxValue &&
+                    obj.patterns?.Length == obj.styles.Length &&
+                    obj.styleData?.Length == obj.styles.Length * 10,
                     $"Неверная запись редактируемой модели в месте №{site}.");
                 Floats(obj.f, 4, obj.k); Floats(obj.styleData, obj.styles.Length * 10, obj.k);
                 for (int i = 0; i < obj.styles.Length; i++)
                     Require(Index(obj.styles[i], d.strings.Count) && !string.IsNullOrEmpty(d.strings[obj.styles[i]]) &&
                         Index(obj.patterns[i], Patterns.Count), "Неверная ссылка на стиль редактируемой части.");
+                if (obj.lanternParts != null)
+                {
+                    var unique = new HashSet<int>();
+                    foreach (int part in obj.lanternParts)
+                        Require(Index(part, obj.styles.Length) && unique.Add(part), "Неверная ссылка на светящийся материал редактируемой модели.");
+                }
+                if (obj.components != null)
+                    foreach (var c in obj.components)
+                    {
+                        Require(c != null && c.kind == "Light" && Index(c.part, obj.styles.Length) && c.parent == -2 &&
+                            c.p?.Length == 3 && c.r?.Length == 4 && c.v?.Length == 6,
+                            $"Неверный компонент редактируемой модели в месте №{site}.");
+                        Floats(c.p, 3, c.kind); Floats(c.r, 4, c.kind); Floats(c.v, 6, c.kind);
+                        float q2 = c.r[0] * c.r[0] + c.r[1] * c.r[1] + c.r[2] * c.r[2] + c.r[3] * c.r[3];
+                        Require(Mathf.Abs(q2 - 1f) < 0.001f && (c.type == (int)LightType.Point || c.type == (int)LightType.Spot) &&
+                            c.v[0] > 0 && c.v[1] >= 0 && (c.type != (int)LightType.Spot || c.v[2] > 0 && c.v[2] <= 179),
+                            "Неверные параметры источника света редактируемой модели.");
+                    }
                 return;
             }
             if (obj.k == BakedRail)
