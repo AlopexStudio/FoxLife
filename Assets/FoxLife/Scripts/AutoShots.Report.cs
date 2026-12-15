@@ -42,8 +42,11 @@ namespace FoxLife
             "rug.mount", "rug.support", "rug.preference", "rug.walls-down", "rug.walls-up",
             "walls.up", "walls.auto", "walls.down", "save.second-slot", "save.valley-reload",
             "baked.editable-props-no-recipes", "baked.editable-props-no-recipes-stayed",
+            "baked.static-landmarks-no-recipes", "baked.static-landmarks-no-recipes-stayed",
             "baked.editable-prop-counts", "baked.editable-prop-style-isolation",
-            "baked.street-lamp-night-light",
+            "baked.street-lamp-night-light", "baked.campsite-night-firelight",
+            "baked.campsite-tent-geometry-position", "baked.windmill-axis-and-rotation",
+            "baked.windmill-wing-style-isolation",
             "voxelizer.style-part-index-order", "baked.editable-prop-ray-selection",
             "baked.sky-islet-waterfall-motion", "baked.bridge-walkability", "baked.lighthouse-components", "baked.crystal-light"
         };

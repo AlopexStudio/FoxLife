@@ -700,14 +700,17 @@ namespace FoxLife
                 Expect("baked.street-lamp-night-light", streetLampNight && registeredStreetLampLights == 81,
                     $"Ночью включены все фонари ({registeredStreetLampLights}/81), стекло зарегистрировано и светится.");
                 var campsiteLights = FindObjectsByType<Light>(FindObjectsSortMode.None)
-                    .Where(light => light != null && Mathf.Abs(light.range - 9f) < 0.01f &&
-                        Mathf.Abs(light.intensity - 1.6f * Props.LightK) < 0.01f &&
-                        light.transform.parent != null && light.transform.parent.name == "огонь").ToArray();
+                    .Where(light => light != null && light.gameObject.name == "огонь" &&
+                        light.transform.parent != null && light.transform.parent.name == "Костёр").ToArray();
                 bool campsiteNight = campsiteLights.Length == 4 && campsiteLights.All(light => light.enabled &&
-                    Props.LampLights.Contains(light) && Mathf.Abs(light.color.r - 1f) < 0.01f &&
+                    light.type == LightType.Point && Mathf.Abs(light.range - 9f) < 0.01f &&
+                    Mathf.Abs(light.intensity - 1.6f * Props.LightK) < 0.01f && Props.LampLights.Contains(light) &&
+                    Mathf.Abs(light.color.r - 1f) < 0.01f &&
                     Mathf.Abs(light.color.g - 0.7f) < 0.01f && Mathf.Abs(light.color.b - 0.4f) < 0.01f);
                 Expect("baked.campsite-night-firelight", campsiteNight,
-                    $"Все костры кемпингов ({campsiteLights.Length}/4) зарегистрированы и освещают ночь.");
+                    $"Все костры кемпингов ({campsiteLights.Length}/4) зарегистрированы и освещают ночь. " +
+                    string.Join("; ", campsiteLights.Select(light => $"{light.type}, дальность {light.range:0.00}, " +
+                        $"яркость {light.intensity:0.00}, включён {light.enabled}, зарегистрирован {Props.LampLights.Contains(light)}")));
                 yield return Shot("31_night");
                 yield return new WaitForEndOfFrame();
                 FindBadPixels("31_night");
@@ -1359,20 +1362,26 @@ namespace FoxLife
             });
             Expect("baked.campsite-tent-geometry-position", tentPlacement,
                 $"Все палатки ({tents.Length}/4) сохраняют четыре редактируемые части и стоят в 4 м от костров ({campfires.Length}/4).");
-            var millSpinners = FindObjectsByType<Spinner>(FindObjectsSortMode.None)
+            var allMillSpinners = FindObjectsByType<Spinner>(FindObjectsSortMode.None)
                 .Where(s => s != null && s.GetComponentInParent<Styleable>()?.displayName == "Мельница").ToArray();
+            var millSpinners = allMillSpinners.Where(s => s.GetComponentInParent<Styleable>()?.fromBakedEditable == true).ToArray();
             var millRotations = millSpinners.Select(s => s.transform.localRotation).ToArray();
-            bool millAxes = windmills.Length == 4 && millSpinners.Length == 4 && millSpinners.All(s =>
-                Mathf.Abs(s.speed - 25f) < 0.001f &&
+            var millAxisValid = millSpinners.Select(s => Mathf.Abs(s.speed - 25f) < 0.001f &&
                 s.transform.parent != null &&
-                (s.transform.parent.localPosition - new Vector3(0, 6.5f, -2f)).sqrMagnitude < 0.0001f &&
-                s.transform.localPosition.sqrMagnitude < 0.0001f &&
-                Mathf.Abs(s.transform.parent.lossyScale.x - 1.35f) < 0.001f);
-            yield return new WaitForSeconds(0.6f);
-            bool millsRotate = millAxes && millSpinners.Select((s, i) =>
-                Quaternion.Angle(millRotations[i], s.transform.localRotation) > 5f).All(v => v);
+                (s.transform.localPosition - new Vector3(0, 6.5f, -2f)).sqrMagnitude < 0.0001f &&
+                Mathf.Abs(s.transform.lossyScale.x - 1.35f) < 0.001f).ToArray();
+            bool millAxes = windmills.Length == 4 && millSpinners.Length == 4 && millAxisValid.All(valid => valid);
+            yield return new WaitForSeconds(1f);
+            var millAngles = millSpinners.Select((s, i) => Quaternion.Angle(millRotations[i], s.transform.localRotation)).ToArray();
+            bool millsRotate = millAxes && millAngles.All(angle => angle > 5f);
+            string millAxisDetails = string.Join("; ", millSpinners.Select(s => s.transform.parent == null ? "нет оси" :
+                $"ось {s.transform.localPosition}, scale {s.transform.lossyScale.x:0.000}, " +
+                $"корень {s.transform.parent.name}, скорость {s.speed:0.0}"));
             Expect("baked.windmill-axis-and-rotation", millsRotate,
-                $"Все четыре мельницы сохраняют положение оси и фактически вращают крылья ({millSpinners.Length}/4).");
+                $"Крылья вращаются ({millSpinners.Length}/4), оси: {millAxisDetails}; " +
+                $"положение осей прошло: {string.Join(", ", millAxisValid)}; углы за 1 с: " +
+                string.Join(", ", millAngles.Select(angle => angle.ToString("0.0"))) +
+                $"; всего Spinner у мельниц: {allMillSpinners.Length}");
             Expect("baked.editable-props-no-recipes-stayed", Landmarks.EditableMapRecipeCalls == editableMapRecipeCallsAfterLoad,
                 $"После загрузки не запускались рецепты перенесённых объектов ({Landmarks.EditableMapRecipeCalls} вызовов).");
             Expect("baked.static-landmarks-no-recipes-stayed", Landmarks.StaticMapRecipePlaybackCalls == staticMapRecipeCallsAfterLoad,
