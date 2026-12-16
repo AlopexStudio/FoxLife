@@ -1,0 +1,369 @@
+{
+    "schemaVersion": 1,
+    "completed": true,
+    "termination": "finished",
+    "runtimeErrors": 0,
+    "unreportedChecks": 0,
+    "checks": [
+        {
+            "id": "report.self-test",
+            "status": "skipped",
+            "detail": "Параметр -foxshots-force-failure не задан."
+        },
+        {
+            "id": "visual.title-frame",
+            "status": "passed",
+            "detail": "На титульном PNG есть различимые пиксели."
+        },
+        {
+            "id": "names.ryzhik",
+            "status": "passed",
+            "detail": "Рыжик, Рыжика, Рыжику, Рыжика, Рыжиком, Рыжике"
+        },
+        {
+            "id": "names.default-forms",
+            "status": "passed",
+            "detail": "Готовые формы и подстановка для своего имени."
+        },
+        {
+            "id": "weather.storm",
+            "status": "passed",
+            "detail": "Гроза и грозу."
+        },
+        {
+            "id": "social.menu-labels",
+            "status": "passed",
+            "detail": "Короткие команды без имени и многоточие без пробела."
+        },
+        {
+            "id": "social.action-cases",
+            "status": "passed",
+            "detail": "Падежи в тексте действий."
+        },
+        {
+            "id": "social.action-forms",
+            "status": "passed",
+            "detail": "У всех действий есть формы."
+        },
+        {
+            "id": "career.case",
+            "status": "passed",
+            "detail": "Работает уличным художником в мастерской «Кисточка»."
+        },
+        {
+            "id": "cas.rename-resets-forms",
+            "status": "passed",
+            "detail": "Переименование сбрасывает ручную форму прежнего имени."
+        },
+        {
+            "id": "cas.undo",
+            "status": "passed",
+            "detail": "Режим Create, экран None, перерисовка до/после True/True, CanUndo=True, имя Шишка, открытость 3."
+        },
+        {
+            "id": "build.sale-undo",
+            "status": "passed",
+            "detail": "Мебели 344 → 343 → 344 → 343, монет после отмены 1473 вместо исходных 1473."
+        },
+        {
+            "id": "style.undo",
+            "status": "passed",
+            "detail": "После отмены вернулся исходный цвет."
+        },
+        {
+            "id": "save.preconditions",
+            "status": "passed",
+            "detail": "Рыжик единственный, ручная форма задана, желание принадлежит другой лисичке."
+        },
+        {
+            "id": "save.write",
+            "status": "passed",
+            "detail": "Запись тестового сохранения."
+        },
+        {
+            "id": "save.fixture-data",
+            "status": "passed",
+            "detail": "На диске записаны ручная форма Рыжика и старое желание с именем адресата без ID."
+        },
+        {
+            "id": "map.title-replay",
+            "status": "passed",
+            "detail": "В меню восстановлен город карты: вещей 343 из 343, рельеф из генератора 0 мс."
+        },
+        {
+            "id": "save.reload",
+            "status": "passed",
+            "detail": "Загрузка через «Продолжить» на титульном экране."
+        },
+        {
+            "id": "save.lot-name",
+            "status": "passed",
+            "detail": "Формы участка: в Доме у сада, в Дом у сада."
+        },
+        {
+            "id": "save.camera",
+            "status": "passed",
+            "detail": "Камера: цель (14.00, 0.00, 8.00), углы 123,0/37,0, дистанция 11,0."
+        },
+        {
+            "id": "save.manual-name",
+            "status": "passed",
+            "detail": "Имя и родительный падеж после загрузки: Рыжик, Рыжи."
+        },
+        {
+            "id": "save.legacy-want",
+            "status": "passed",
+            "detail": "Желание после миграции: адресат 0104ea3b09ac, текст «Поговорить с Рыжиком», очки 120."
+        },
+        {
+            "id": "camera.legacy-fallback",
+            "status": "passed",
+            "detail": "Без сохранённого ракурса камера открывается у выбранной лисички."
+        },
+        {
+            "id": "move.empty-lot-grant",
+            "status": "passed",
+            "detail": "Подъёмные за пустой участок: 6000, ожидается 6000."
+        },
+        {
+            "id": "move.success",
+            "status": "passed",
+            "detail": "Семья переехала на свободный участок."
+        },
+        {
+            "id": "move.empty-house-grant",
+            "status": "passed",
+            "detail": "Подъёмные за пустой дом: 4000, ожидается 4000."
+        },
+        {
+            "id": "room.move-plan",
+            "status": "passed",
+            "detail": "План переноса построен."
+        },
+        {
+            "id": "room.move-contents",
+            "status": "passed",
+            "detail": "Перенос сохраняет площадь, стены, дверь и мебель."
+        },
+        {
+            "id": "room.stretch-plan",
+            "status": "passed",
+            "detail": "План растяжения построен."
+        },
+        {
+            "id": "room.stretch-area",
+            "status": "passed",
+            "detail": "Площадь после растяжения — 35 м²."
+        },
+        {
+            "id": "room.stretch-undo",
+            "status": "passed",
+            "detail": "Площадь после отмены — 30 м²."
+        },
+        {
+            "id": "room.stretch-redo",
+            "status": "passed",
+            "detail": "Площадь после повтора — 35 м²."
+        },
+        {
+            "id": "build.centered-openings",
+            "status": "passed",
+            "detail": "Дверь и окно на стыке, путь, перенос, отмена и снос."
+        },
+        {
+            "id": "build.interior-arch",
+            "status": "passed",
+            "detail": "Стык стен, проход, курсор, подсветка, перенос и снос."
+        },
+        {
+            "id": "build.footpath",
+            "status": "passed",
+            "detail": "Мощение внутри и снаружи участка, стирание восстанавливает покрытие."
+        },
+        {
+            "id": "build.quick-entry",
+            "status": "passed",
+            "detail": "Быстрый вход доступен в режиме разработчика."
+        },
+        {
+            "id": "build.eyedropper",
+            "status": "passed",
+            "detail": "Копия с цветом и поворотом, оплата, отмена и выбор двери на стыке."
+        },
+        {
+            "id": "rug.mount",
+            "status": "passed",
+            "detail": "Ковёр крепится только правильной стороной к стене."
+        },
+        {
+            "id": "rug.support",
+            "status": "passed",
+            "detail": "Нельзя поставить второй ковёр в то же место или снести его опору."
+        },
+        {
+            "id": "rug.preference",
+            "status": "passed",
+            "detail": "Творческие лисички охотнее рассматривают ковёр."
+        },
+        {
+            "id": "rug.walls-down",
+            "status": "passed",
+            "detail": "Ковёр скрыт с опущенными стенами."
+        },
+        {
+            "id": "rug.walls-up",
+            "status": "passed",
+            "detail": "Ковёр виден с поднятыми стенами."
+        },
+        {
+            "id": "walls.up",
+            "status": "passed",
+            "detail": "Стены поднимаются."
+        },
+        {
+            "id": "walls.auto",
+            "status": "passed",
+            "detail": "Существует автоматический режим стен."
+        },
+        {
+            "id": "walls.down",
+            "status": "passed",
+            "detail": "Стены опускаются."
+        },
+        {
+            "id": "save.second-slot",
+            "status": "passed",
+            "detail": "Новая копия и исходный слот существуют отдельно."
+        },
+        {
+            "id": "save.valley-reload",
+            "status": "passed",
+            "detail": "Сохранение и загрузка долины после заселения участка «Лисий дом»."
+        },
+        {
+            "id": "baked.editable-props-no-recipes",
+            "status": "passed",
+            "detail": "При загрузке не запускались рецепты перенесённых объектов (вызовов 0)."
+        },
+        {
+            "id": "baked.editable-props-no-recipes-stayed",
+            "status": "passed",
+            "detail": "После загрузки не запускались рецепты перенесённых объектов (0 вызовов)."
+        },
+        {
+            "id": "baked.static-landmarks-no-recipes",
+            "status": "passed",
+            "detail": "При загрузке не запускались генераторы статических Landmarks (вызовов 0)."
+        },
+        {
+            "id": "baked.static-landmarks-no-recipes-stayed",
+            "status": "passed",
+            "detail": "После загрузки не запускались генераторы статических Landmarks (0 вызовов)."
+        },
+        {
+            "id": "baked.editable-prop-counts",
+            "status": "passed",
+            "detail": "Запечено редактируемых объектов: колодцев 12/12, зонтиков 3/3, фонарей 145/145, прилавков 7/7."
+        },
+        {
+            "id": "baked.editable-prop-style-isolation",
+            "status": "passed",
+            "detail": "Перекраска одного колодца, фонаря или прилавка не меняет материал и стиль другого экземпляра."
+        },
+        {
+            "id": "baked.street-lamp-night-light",
+            "status": "passed",
+            "detail": "Ночью включены все фонари (153/153), стекло зарегистрировано и светится."
+        },
+        {
+            "id": "baked.campsite-night-firelight",
+            "status": "passed",
+            "detail": "Все костры кемпингов (4/4) зарегистрированы и освещают ночь. Point, дальность 9,00, яркость 4,16, включён True, зарегистрирован True; Point, дальность 9,00, яркость 4,16, включён True, зарегистрирован True; Point, дальность 9,00, яркость 4,16, включён True, зарегистрирован True; Point, дальность 9,00, яркость 4,16, включён True, зарегистрирован True"
+        },
+        {
+            "id": "baked.campsite-tent-geometry-position",
+            "status": "passed",
+            "detail": "Все палатки (4/4) сохраняют четыре редактируемые части и стоят в 4 м от костров (4/4)."
+        },
+        {
+            "id": "baked.windmill-axis-and-rotation",
+            "status": "passed",
+            "detail": "Крылья вращаются (4/4), оси: ось (0.00, 6.50, -2.00), scale 1,350, корень Мельница, скорость 25,0; ось (0.00, 6.50, -2.00), scale 1,350, корень Мельница, скорость 25,0; ось (0.00, 6.50, -2.00), scale 1,350, корень Мельница, скорость 25,0; ось (0.00, 6.50, -2.00), scale 1,350, корень Мельница, скорость 25,0; положение осей прошло: True, True, True, True; углы за 1 с: 25,0, 25,0, 25,0, 25,0; всего Spinner у мельниц: 4"
+        },
+        {
+            "id": "baked.windmill-wing-style-isolation",
+            "status": "passed",
+            "detail": "Корпус и крылья мельницы используют общие материалы её частей, а перекраска крыльев не затрагивает другие мельницы."
+        },
+        {
+            "id": "baked.valley-shared-geometry-and-ids",
+            "status": "passed",
+            "detail": "Записи долины: 103, вызовы перенесённых рецептов: 0."
+        },
+        {
+            "id": "baked.valley-shared-grid",
+            "status": "passed",
+            "detail": "Одинаковые фонари и зонтики используют общую сетку."
+        },
+        {
+            "id": "baked.valley-variants-and-placement",
+            "status": "passed",
+            "detail": "Проверены варианты, концы гирлянд и положения 28 украшений."
+        },
+        {
+            "id": "baked.valley-editor-links-and-materials",
+            "status": "passed",
+            "detail": "Связи редактора, прежние ключи и отдельные материалы сохранены."
+        },
+        {
+            "id": "baked.valley-excluded-recipes",
+            "status": "passed",
+            "detail": "Часовая башня, древнее дерево, мельница и купол остаются на прежних рецептах."
+        },
+        {
+            "id": "baked.valley-shared-mesh-independent-material",
+            "status": "passed",
+            "detail": "Общих мешей фонарей: 1, отдельных материалов: 145."
+        },
+        {
+            "id": "baked.valley-save-compatibility",
+            "status": "passed",
+            "detail": "Старые стили и ключи удаления распознаются, новые стили сопоставляются по идентификаторам."
+        },
+        {
+            "id": "baked.valley-lot-edits",
+            "status": "passed",
+            "detail": "Украшение следует за высотой участка и исчезает при его удалении."
+        },
+        {
+            "id": "voxelizer.style-part-index-order",
+            "status": "passed",
+            "detail": "Материалы примитивов записаны по индексам Styleable.parts; захват учитывает вычитание геометрии."
+        },
+        {
+            "id": "baked.editable-prop-ray-selection",
+            "status": "passed",
+            "detail": "Луч выбирает StyleRef каждой геометрической части (374/374); пустых частей 157, у фонарей «Цветы» остаются без сетки и коллайдера."
+        },
+        {
+            "id": "baked.sky-islet-waterfall-motion",
+            "status": "passed",
+            "detail": "Проверены водопады всех летающих островов: движутся 3 из 3, островов с Bob 3."
+        },
+        {
+            "id": "baked.bridge-walkability",
+            "status": "passed",
+            "detail": "Проверены все восстановленные мосты (6): покрытие настила, проход и высота земли по 45 точкам каждого."
+        },
+        {
+            "id": "baked.lighthouse-components",
+            "status": "passed",
+            "detail": "Фонарь и прожектор восстановлены; за 0,6 с фактическое направление луча изменилось."
+        },
+        {
+            "id": "baked.crystal-light",
+            "status": "passed",
+            "detail": "Точечное освещение кристаллов зарегистрировано в Props.LampLights."
+        }
+    ]
+}

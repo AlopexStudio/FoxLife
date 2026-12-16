@@ -1,5 +1,27 @@
 ﻿# Проверки FoxLife
 
+## Геометрия долины 0.66
+
+Формат 15 добавляет 28 записей `BakedEditable`. Для сравнения нужна копия активного поколения карты формата 14
+с указателем `active.txt`. Все каталоги испытаний должны быть новыми.
+
+```powershell
+python -B Tools/house_geometry.py Assets/StreamingAssets/World
+python -B Tools/test_static_geometry.py D:/FoxLife-tests/task/source-14 Assets/StreamingAssets/World
+python -B Tools/test_static_geometry.py D:/FoxLife-tests/task/source-14 Assets/StreamingAssets/World --repeat-migration-test --scratch D:/FoxLife-tests/task/repeat
+python -B Tools/test_static_geometry.py D:/FoxLife-tests/task/source-14 Assets/StreamingAssets/World --reorder-valley-test --scratch D:/FoxLife-tests/task/reordered
+```
+
+Проверка миграции сравнивает старые модели, сетки, стили, идентификаторы и связи. Проверка перестановки
+меняет местами две запечённые записи с блокировками и перенумеровывает ссылки в `build.bin` и `overlaps`
+перед повторным запеканием. Проверяются размеры и высоты гирлянд, разные варианты статуй и вывесок,
+цвета ящиков, маркиз и палаток. AutoShots проверяет восстановленные положения, связи редактора,
+независимость материалов и отсутствие вызовов перенесённых рецептов.
+
+Итоговые отчёты 0.66 находятся в [Benchmarks/0.66](../Benchmarks/0.66/).
+Дополнительно проверены изменение числа записей на исторических картах, 48 изолированных тестов логики
+и стандартный AutoShots. Самопроверка отчёта пропущена, поскольку режим принудительного сбоя не включался.
+
 ## Геометрия долины 0.65
 
 Формат карты 14 допускает несколько ссылок на одну индексную сетку. `house_geometry.py` проверяет ссылки объектов острова и долины, идентификаторы, стили и компоненты света.
