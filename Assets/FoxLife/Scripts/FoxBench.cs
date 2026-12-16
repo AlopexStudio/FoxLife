@@ -41,7 +41,8 @@ namespace FoxLife
             GfxSettings.Scale = 1; GfxSettings.Fauna = true;
             GfxSettings.Apply(); // Настройки игрока на диск не записываем.
             QualitySettings.vSyncCount = 0;
-            Application.targetFrameRate = 60;
+            bool unlimited = Array.IndexOf(Environment.GetCommandLineArgs(), "-foxbench-unlimited") >= 0;
+            Application.targetFrameRate = unlimited ? -1 : 60;
         }
     }
 
@@ -312,7 +313,7 @@ namespace FoxLife
                     ["gpuMemoryMB"] = SystemInfo.graphicsMemorySize, ["graphicsApi"] = SystemInfo.graphicsDeviceType.ToString(),
                     ["graphicsDriver"] = SystemInfo.graphicsDeviceVersion, ["width"] = Screen.width, ["height"] = Screen.height,
                     ["requestedWidth"] = BenchConfiguration.Width, ["requestedHeight"] = BenchConfiguration.Height,
-                    ["vSync"] = QualitySettings.vSyncCount, ["targetFps"] = Application.targetFrameRate,
+                    ["unlimited"] = Application.targetFrameRate == -1, ["vSync"] = QualitySettings.vSyncCount, ["targetFps"] = Application.targetFrameRate,
                     ["hour"] = game.Hour, ["season"] = game.Season, ["weather"] = game.weather.kind.ToString(),
                     ["graphics"] = new Dictionary<string, object> { ["detail"] = GfxSettings.Detail, ["mid"] = GfxSettings.Mid,
                         ["view"] = GfxSettings.View, ["trees"] = GfxSettings.Trees, ["shadows"] = GfxSettings.Shadows,

@@ -4,6 +4,7 @@
     [int]$Runs = 3,
     [string]$PlayerPath,
     [switch]$RequireDrawCalls,
+    [switch]$Unlimited,
     [switch]$ExportReference
 )
 
@@ -25,6 +26,7 @@ for ($i = 1; $i -le $Runs; $i++) {
     $arguments = @('-screen-width', '1600', '-screen-height', '900', '-screen-fullscreen', '0',
         '-force-d3d11', '-logFile', ('"{0}"' -f $log), '-foxbench', ('"{0}"' -f $dir),
         '-foxbench-revision', $Revision)
+    if ($Unlimited) { $arguments += '-foxbench-unlimited' }
     if ($ExportReference -and $i -eq 1) { $arguments += '-foxbench-export' }
     # Игровое окно должно рисоваться на экране для измерения GPU и вызовов отрисовки.
     $process = Start-Process -FilePath $exe -ArgumentList $arguments -WindowStyle Normal -Wait -PassThru

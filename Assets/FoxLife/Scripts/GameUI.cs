@@ -66,6 +66,7 @@ namespace FoxLife
 
         void Start()
         {
+            chatShow = (ChatShow)PlayerPrefs.GetInt("fox_chatshow", 0);
             housePalette.Add(StyleData.Make("Доски", "#A0703C"));
             housePalette.Add(StyleData.Make("Ткань", "#EDEAE4"));
             housePalette.Add(StyleData.Make("Вельвет", "#2F5D50"));

@@ -119,7 +119,7 @@ namespace FoxLife
         /// <summary>Где показывать сообщения игроков: в чате, облачками над их лисичками, и там и там, нигде.</summary>
         public enum ChatShow { Both = 0, Chat = 1, Bubbles = 2, None = 3 }
         public static readonly string[] ChatShowNames = { "в чате и облачками", "только в чате", "только облачками", "нигде" };
-        public ChatShow chatShow = (ChatShow)PlayerPrefs.GetInt("fox_chatshow", 0);
+        public ChatShow chatShow;
         public void SetChatShow(ChatShow v) { chatShow = v; PlayerPrefs.SetInt("fox_chatshow", (int)v); }
         bool ChatInBox => chatShow == ChatShow.Both || chatShow == ChatShow.Chat;
         bool ChatInBubbles => chatShow == ChatShow.Both || chatShow == ChatShow.Bubbles;

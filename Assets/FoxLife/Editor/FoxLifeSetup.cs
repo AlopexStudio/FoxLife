@@ -234,6 +234,24 @@ public static class FoxLifeSetup
         if (report.summary.result != BuildResult.Succeeded) throw new BuildFailedException("Сборка Windows не завершена.");
     }
 
+    public static void BuildDevelopmentBench()
+    {
+        bool previous = PlayerSettings.enableFrameTimingStats;
+        try
+        {
+            PlayerSettings.enableFrameTimingStats = true;
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = "D:/FoxLife-tests/dev-bench/FoxLife.exe",
+                target = BuildTarget.StandaloneWindows64,
+                options = BuildOptions.Development,
+            });
+            Debug.Log("FoxLife: development build " + report.summary.result);
+            if (report.summary.result != BuildResult.Succeeded) throw new BuildFailedException("Development build failed.");
+        }
+        finally { PlayerSettings.enableFrameTimingStats = previous; }
+    }
 }
 
 // Unity копирует StreamingAssets сама. Прерываем сборку при повреждённой или неполной упаковке карты.

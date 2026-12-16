@@ -1547,7 +1547,6 @@ namespace FoxLife
         /// <summary>Генератор цветов долины — только для запекания карты и запуска без карты.</summary>
         public static void GenValleyFlowers(System.Action<float, float, int> put)
         {
-            BenchProbe.Hit(WorldSource.ValleyFlowers, WorldStep.Generate);
             WorldFile.RequireBake();
             int placed = 0;
             for (int i = 0; i < 3000 && placed < 450; i++)
@@ -1593,6 +1592,7 @@ namespace FoxLife
         /// <summary>Кустик цветов и травинок из мелких вокселов.</summary>
         GameObject MakeFlowers(Vector3 p, int i)
         {
+            BenchProbe.Hit(WorldSource.ValleyFlowers, WorldStep.Generate);
             const float fs = 0.0625f;
             const int R = 16, HT = 10;
             var cells2 = new Color32[R * HT * R];

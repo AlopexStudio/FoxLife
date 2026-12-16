@@ -16,7 +16,7 @@ namespace FoxLife
 
     internal enum WorldSource
     {
-        Landmarks, ValleyProps, ValleyDecor, Plants, ValleyTrees, ValleyFlowers,
+        Landmarks, DynamicEntities, FarPlants, ValleyProps, ValleyDecor, Plants, ValleyTrees, ValleyFlowers,
         FurnitureCatalog, Furniture, OriginalHouses, GroundColor, Water
     }
 

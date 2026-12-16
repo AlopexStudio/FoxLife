@@ -99,8 +99,10 @@ namespace FoxLife
 
         void PlayRecipe(WorldFile.ObjRec o, IList<string> strings)
         {
-            BenchProbe.Hit(WorldSource.Landmarks, WorldStep.Generate);
-            BenchProbe.Hit(WorldSource.Landmarks, WorldStep.Represent);
+            var source = o.k == "Ship" || o.k == "ShipBob" || o.k == "ShipDrift" || o.k == "Balloon" ||
+                o.k == "BalloonShuttleOn" || o.k == "TramCarOn" ? WorldSource.DynamicEntities : WorldSource.Landmarks;
+            BenchProbe.Hit(source, WorldStep.Generate);
+            BenchProbe.Hit(source, WorldStep.Represent);
             var r = new Reader(o, captureTrams);
             switch (o.k)
             {
