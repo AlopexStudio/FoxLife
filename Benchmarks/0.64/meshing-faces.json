@@ -1,0 +1,710 @@
+﻿{
+  "schema": 1,
+  "generation": "d3d51e5a62f84a14cfe1978ab88fe94f28d74ba8dc54c1120147d7fced7ae35d",
+  "models": [
+    {
+      "source": "voxel-part",
+      "id": 564,
+      "inputSha256": "38a0edb3b63c6c04c624eac018c49f17b2358227ba9015df90ca34f8280fbf50",
+      "dimensions": [
+        8,
+        7,
+        14
+      ],
+      "filled": 72,
+      "facesByDirection": [
+        36,
+        36,
+        16,
+        16,
+        20,
+        20
+      ],
+      "unitFaces": 144,
+      "shadedFaces": 50,
+      "faceSha256": "92cd531824d3e51706d15ec7854a52129864dafb9fe8a3cf7697eec40870a802"
+    },
+    {
+      "source": "voxel-part",
+      "id": 338,
+      "inputSha256": "ff839bade085ce6038300ede466c9f67fe7ec6261c7d28a080418ea378fc9249",
+      "dimensions": [
+        16,
+        21,
+        8
+      ],
+      "filled": 88,
+      "facesByDirection": [
+        36,
+        36,
+        22,
+        22,
+        38,
+        38
+      ],
+      "unitFaces": 192,
+      "shadedFaces": 56,
+      "faceSha256": "c62a86c8a29587ab39052fcb20b5d21bc0239c67b9b167220e0015d5d9644cdb"
+    },
+    {
+      "source": "voxel-part",
+      "id": 550,
+      "inputSha256": "920c876a3b224c2ea27445c359786478b9f6d4c37cac0c80a6ee251b5b9e9912",
+      "dimensions": [
+        24,
+        17,
+        15
+      ],
+      "filled": 202,
+      "facesByDirection": [
+        101,
+        101,
+        75,
+        75,
+        55,
+        55
+      ],
+      "unitFaces": 462,
+      "shadedFaces": 289,
+      "faceSha256": "ca4dfd62c381d02544156b3caa519cfed41b024a54d77c2442e11646eb17a37f"
+    },
+    {
+      "source": "voxel-part",
+      "id": 543,
+      "inputSha256": "b7aa9e648c95c7c5aa14e56b7438079c377ab38fb0fc7295641e82b2f1e3a243",
+      "dimensions": [
+        14,
+        18,
+        38
+      ],
+      "filled": 332,
+      "facesByDirection": [
+        166,
+        166,
+        77,
+        77,
+        86,
+        86
+      ],
+      "unitFaces": 658,
+      "shadedFaces": 377,
+      "faceSha256": "9ff7a29f0fea8dcc32f567bbfae475cee4818eeebef8970aba4539950ec4d18e"
+    },
+    {
+      "source": "voxel-part",
+      "id": 444,
+      "inputSha256": "926ae6c99ace95dfde0764098b395ced6545b5672648dcbb76129a1e7c6496ba",
+      "dimensions": [
+        39,
+        44,
+        10
+      ],
+      "filled": 309,
+      "facesByDirection": [
+        57,
+        57,
+        84,
+        84,
+        224,
+        224
+      ],
+      "unitFaces": 730,
+      "shadedFaces": 68,
+      "faceSha256": "030e3e595ffb6db2c19fc727c12ed0d68e7603a442751890a9f5e246f9cb9cb5"
+    },
+    {
+      "source": "voxel-part",
+      "id": 484,
+      "inputSha256": "00bc7a5fb6a88713b8d7ca459c97d5f5759fe2752879912f7118f0e01c150b41",
+      "dimensions": [
+        39,
+        44,
+        10
+      ],
+      "filled": 309,
+      "facesByDirection": [
+        57,
+        57,
+        84,
+        84,
+        224,
+        224
+      ],
+      "unitFaces": 730,
+      "shadedFaces": 68,
+      "faceSha256": "c5b391692f8a3ad066f56df5b1399ed6c8a7b6fa196280b5532c8c8b8317eaf2"
+    },
+    {
+      "source": "voxel-part",
+      "id": 427,
+      "inputSha256": "5526df65a6f05aff02ac9665669e91451713ff08698aac06a97b6227d7f37838",
+      "dimensions": [
+        48,
+        14,
+        48
+      ],
+      "filled": 581,
+      "facesByDirection": [
+        236,
+        236,
+        162,
+        162,
+        174,
+        174
+      ],
+      "unitFaces": 1144,
+      "shadedFaces": 528,
+      "faceSha256": "38229f7237d5ac4df11c7aca3a3c02b0fba1e9021a189b18c800e3eb70e9039c"
+    },
+    {
+      "source": "voxel-part",
+      "id": 217,
+      "inputSha256": "f0fa4c9694c0b6b4224372af1c14c7e6d6226048016194b5dcea0913420e7626",
+      "dimensions": [
+        40,
+        33,
+        32
+      ],
+      "filled": 6012,
+      "facesByDirection": [
+        586,
+        586,
+        283,
+        283,
+        501,
+        501
+      ],
+      "unitFaces": 2740,
+      "shadedFaces": 928,
+      "faceSha256": "25fcc1a78bf52fd063941720f2217a2c1c3b88e01d4dfbee1cbc52443a66b36f"
+    },
+    {
+      "source": "voxel-part",
+      "id": 244,
+      "inputSha256": "85d79f5ed02aa7c6e02964bda92c239f907a5f792114b2961ec7fff3ecbb13e4",
+      "dimensions": [
+        48,
+        26,
+        50
+      ],
+      "filled": 20016,
+      "facesByDirection": [
+        1329,
+        1329,
+        708,
+        708,
+        759,
+        759
+      ],
+      "unitFaces": 5592,
+      "shadedFaces": 3459,
+      "faceSha256": "8a9ec695f8e7bcf058092d305c4c4ebd3c3fa6323d2024e7b7d778ac4130fb11"
+    },
+    {
+      "source": "voxel-part",
+      "id": 255,
+      "inputSha256": "5b6f7ab9152e752917637851abcb89d3db90929240ee9a177daeef8aedc38250",
+      "dimensions": [
+        42,
+        43,
+        42
+      ],
+      "filled": 3537,
+      "facesByDirection": [
+        468,
+        468,
+        400,
+        400,
+        391,
+        391
+      ],
+      "unitFaces": 2518,
+      "shadedFaces": 1629,
+      "faceSha256": "b713e094030042bcfc05c9e0c66b18b32f55e9ee3a7fff7850f732692c5a0d4a"
+    },
+    {
+      "source": "voxel-part",
+      "id": 19,
+      "inputSha256": "6a41df6ca8483c2fae864e9257235fc30adeeddc046db8e5c4f4c2bb51a767f9",
+      "dimensions": [
+        37,
+        55,
+        42
+      ],
+      "filled": 18364,
+      "facesByDirection": [
+        820,
+        820,
+        853,
+        853,
+        957,
+        957
+      ],
+      "unitFaces": 5260,
+      "shadedFaces": 2060,
+      "faceSha256": "37f23caae27494326625c5a21fb8c55dc4f751e5f4198ffdf27aef5e48922a67"
+    },
+    {
+      "source": "voxel-part",
+      "id": 587,
+      "inputSha256": "90872b608a8c19f9b8337acd16051aead3af710644c3b278883aeddfbacf189a",
+      "dimensions": [
+        45,
+        43,
+        48
+      ],
+      "filled": 622,
+      "facesByDirection": [
+        311,
+        311,
+        198,
+        198,
+        220,
+        220
+      ],
+      "unitFaces": 1458,
+      "shadedFaces": 1148,
+      "faceSha256": "0c71091f722e11019ea123feabc54d43f66099636ad12092038a7dbe810bd044"
+    },
+    {
+      "source": "voxel-part",
+      "id": 218,
+      "inputSha256": "2f51887f6fad5ddac6b87505053f1e93bd2dd16a7b6e52c161a72d5f9d0d6c2e",
+      "dimensions": [
+        45,
+        49,
+        47
+      ],
+      "filled": 26438,
+      "facesByDirection": [
+        1396,
+        1396,
+        964,
+        964,
+        1217,
+        1217
+      ],
+      "unitFaces": 7154,
+      "shadedFaces": 2481,
+      "faceSha256": "fda15272da7e280c2971443bb44a7c3966cb136a91c079ddca4fdf9b4526e646"
+    },
+    {
+      "source": "voxel-part",
+      "id": 389,
+      "inputSha256": "b43dc1fbb4bdc6b227fe571f244ad4788e342656c1f3a3dc5ebeb43134b3b0ae",
+      "dimensions": [
+        47,
+        52,
+        48
+      ],
+      "filled": 29805,
+      "facesByDirection": [
+        1462,
+        1462,
+        955,
+        955,
+        1402,
+        1402
+      ],
+      "unitFaces": 7638,
+      "shadedFaces": 2811,
+      "faceSha256": "57a0d471790a06d961607a62fe34a1c9859c2d57c41f0af618235e9f546b4a5b"
+    },
+    {
+      "source": "voxel-part",
+      "id": 494,
+      "inputSha256": "fc44a55f3e09837589261c9fca5be901b4d5eec6d10797d5aa8320f3407ebe2b",
+      "dimensions": [
+        37,
+        38,
+        104
+      ],
+      "filled": 27084,
+      "facesByDirection": [
+        3871,
+        3871,
+        1840,
+        1840,
+        451,
+        451
+      ],
+      "unitFaces": 12324,
+      "shadedFaces": 855,
+      "faceSha256": "e3aac5d897ca1727f0865274a37f78c4f89712f5ac5891ef2d3ef38e24d70260"
+    },
+    {
+      "source": "voxel-part",
+      "id": 296,
+      "inputSha256": "6ad0f39b399d33521fbf671a519591438c90ab127758b8fe031497566c8f9e0e",
+      "dimensions": [
+        72,
+        76,
+        72
+      ],
+      "filled": 43646,
+      "facesByDirection": [
+        2535,
+        2535,
+        1723,
+        1723,
+        1832,
+        1832
+      ],
+      "unitFaces": 12180,
+      "shadedFaces": 8647,
+      "faceSha256": "19796b7c34e94d42d106a4e5524d7d111bf8541d6065b98fc4e659acf60597a8"
+    },
+    {
+      "source": "editable-grid",
+      "id": 7,
+      "inputSha256": "85e3c35c3c98f605766f5ecbc2153fe8cd0a8619259e17807add6f02efb74829",
+      "dimensions": [
+        9,
+        46,
+        17
+      ],
+      "filled": 352,
+      "facesByDirection": [
+        52,
+        52,
+        134,
+        134,
+        126,
+        126
+      ],
+      "unitFaces": 624,
+      "shadedFaces": 100,
+      "faceSha256": "30c24d40c0431d3fea609f8ff7cc0f26d27e95d1545029220ed269b91e5ded0e"
+    },
+    {
+      "source": "editable-grid",
+      "id": 14,
+      "inputSha256": "85e3c35c3c98f605766f5ecbc2153fe8cd0a8619259e17807add6f02efb74829",
+      "dimensions": [
+        9,
+        46,
+        17
+      ],
+      "filled": 352,
+      "facesByDirection": [
+        52,
+        52,
+        134,
+        134,
+        126,
+        126
+      ],
+      "unitFaces": 624,
+      "shadedFaces": 100,
+      "faceSha256": "30c24d40c0431d3fea609f8ff7cc0f26d27e95d1545029220ed269b91e5ded0e"
+    },
+    {
+      "source": "editable-grid",
+      "id": 21,
+      "inputSha256": "85e3c35c3c98f605766f5ecbc2153fe8cd0a8619259e17807add6f02efb74829",
+      "dimensions": [
+        9,
+        46,
+        17
+      ],
+      "filled": 352,
+      "facesByDirection": [
+        52,
+        52,
+        134,
+        134,
+        126,
+        126
+      ],
+      "unitFaces": 624,
+      "shadedFaces": 100,
+      "faceSha256": "30c24d40c0431d3fea609f8ff7cc0f26d27e95d1545029220ed269b91e5ded0e"
+    },
+    {
+      "source": "editable-grid",
+      "id": 29,
+      "inputSha256": "85e3c35c3c98f605766f5ecbc2153fe8cd0a8619259e17807add6f02efb74829",
+      "dimensions": [
+        9,
+        46,
+        17
+      ],
+      "filled": 352,
+      "facesByDirection": [
+        52,
+        52,
+        134,
+        134,
+        126,
+        126
+      ],
+      "unitFaces": 624,
+      "shadedFaces": 100,
+      "faceSha256": "30c24d40c0431d3fea609f8ff7cc0f26d27e95d1545029220ed269b91e5ded0e"
+    },
+    {
+      "source": "editable-grid",
+      "id": 36,
+      "inputSha256": "85e3c35c3c98f605766f5ecbc2153fe8cd0a8619259e17807add6f02efb74829",
+      "dimensions": [
+        9,
+        46,
+        17
+      ],
+      "filled": 352,
+      "facesByDirection": [
+        52,
+        52,
+        134,
+        134,
+        126,
+        126
+      ],
+      "unitFaces": 624,
+      "shadedFaces": 100,
+      "faceSha256": "30c24d40c0431d3fea609f8ff7cc0f26d27e95d1545029220ed269b91e5ded0e"
+    },
+    {
+      "source": "editable-grid",
+      "id": 44,
+      "inputSha256": "85e3c35c3c98f605766f5ecbc2153fe8cd0a8619259e17807add6f02efb74829",
+      "dimensions": [
+        9,
+        46,
+        17
+      ],
+      "filled": 352,
+      "facesByDirection": [
+        52,
+        52,
+        134,
+        134,
+        126,
+        126
+      ],
+      "unitFaces": 624,
+      "shadedFaces": 100,
+      "faceSha256": "30c24d40c0431d3fea609f8ff7cc0f26d27e95d1545029220ed269b91e5ded0e"
+    },
+    {
+      "source": "editable-grid",
+      "id": 51,
+      "inputSha256": "85e3c35c3c98f605766f5ecbc2153fe8cd0a8619259e17807add6f02efb74829",
+      "dimensions": [
+        9,
+        46,
+        17
+      ],
+      "filled": 352,
+      "facesByDirection": [
+        52,
+        52,
+        134,
+        134,
+        126,
+        126
+      ],
+      "unitFaces": 624,
+      "shadedFaces": 100,
+      "faceSha256": "30c24d40c0431d3fea609f8ff7cc0f26d27e95d1545029220ed269b91e5ded0e"
+    },
+    {
+      "source": "editable-grid",
+      "id": 58,
+      "inputSha256": "85e3c35c3c98f605766f5ecbc2153fe8cd0a8619259e17807add6f02efb74829",
+      "dimensions": [
+        9,
+        46,
+        17
+      ],
+      "filled": 352,
+      "facesByDirection": [
+        52,
+        52,
+        134,
+        134,
+        126,
+        126
+      ],
+      "unitFaces": 624,
+      "shadedFaces": 100,
+      "faceSha256": "30c24d40c0431d3fea609f8ff7cc0f26d27e95d1545029220ed269b91e5ded0e"
+    },
+    {
+      "source": "editable-grid",
+      "id": 66,
+      "inputSha256": "85e3c35c3c98f605766f5ecbc2153fe8cd0a8619259e17807add6f02efb74829",
+      "dimensions": [
+        9,
+        46,
+        17
+      ],
+      "filled": 352,
+      "facesByDirection": [
+        52,
+        52,
+        134,
+        134,
+        126,
+        126
+      ],
+      "unitFaces": 624,
+      "shadedFaces": 100,
+      "faceSha256": "30c24d40c0431d3fea609f8ff7cc0f26d27e95d1545029220ed269b91e5ded0e"
+    },
+    {
+      "source": "editable-grid",
+      "id": 73,
+      "inputSha256": "85e3c35c3c98f605766f5ecbc2153fe8cd0a8619259e17807add6f02efb74829",
+      "dimensions": [
+        9,
+        46,
+        17
+      ],
+      "filled": 352,
+      "facesByDirection": [
+        52,
+        52,
+        134,
+        134,
+        126,
+        126
+      ],
+      "unitFaces": 624,
+      "shadedFaces": 100,
+      "faceSha256": "30c24d40c0431d3fea609f8ff7cc0f26d27e95d1545029220ed269b91e5ded0e"
+    },
+    {
+      "source": "editable-grid",
+      "id": 81,
+      "inputSha256": "85e3c35c3c98f605766f5ecbc2153fe8cd0a8619259e17807add6f02efb74829",
+      "dimensions": [
+        9,
+        46,
+        17
+      ],
+      "filled": 352,
+      "facesByDirection": [
+        52,
+        52,
+        134,
+        134,
+        126,
+        126
+      ],
+      "unitFaces": 624,
+      "shadedFaces": 100,
+      "faceSha256": "30c24d40c0431d3fea609f8ff7cc0f26d27e95d1545029220ed269b91e5ded0e"
+    },
+    {
+      "source": "editable-grid",
+      "id": 88,
+      "inputSha256": "c35e1254ed88c886bfbf27cce100bbf937cbcd351088395a63f377350606f30e",
+      "dimensions": [
+        25,
+        41,
+        21
+      ],
+      "filled": 4008,
+      "facesByDirection": [
+        602,
+        602,
+        356,
+        356,
+        374,
+        374
+      ],
+      "unitFaces": 2664,
+      "shadedFaces": 1116,
+      "faceSha256": "231068f8e2ca00ddb20b9f0568ee24d0137433f9caf173b3d9bc99388312716b"
+    },
+    {
+      "source": "editable-grid",
+      "id": 104,
+      "inputSha256": "c35e1254ed88c886bfbf27cce100bbf937cbcd351088395a63f377350606f30e",
+      "dimensions": [
+        25,
+        41,
+        21
+      ],
+      "filled": 4008,
+      "facesByDirection": [
+        602,
+        602,
+        356,
+        356,
+        374,
+        374
+      ],
+      "unitFaces": 2664,
+      "shadedFaces": 1116,
+      "faceSha256": "231068f8e2ca00ddb20b9f0568ee24d0137433f9caf173b3d9bc99388312716b"
+    },
+    {
+      "source": "editable-grid",
+      "id": 0,
+      "inputSha256": "ee12209cebd30f46e64a74c4a6c720d9487a0eba40cfd40c6daa72842e945edf",
+      "dimensions": [
+        39,
+        45,
+        25
+      ],
+      "filled": 6993,
+      "facesByDirection": [
+        1318,
+        1318,
+        461,
+        461,
+        1024,
+        1024
+      ],
+      "unitFaces": 5606,
+      "shadedFaces": 1688,
+      "faceSha256": "4addb5e64d0742546510adcc1442d59795f685ccebf6fc6eb1470d6045b60955"
+    },
+    {
+      "source": "editable-grid",
+      "id": 108,
+      "inputSha256": "26c2cda88cc0222ec8d05db54304fb0000d6325dcd7733d25ded0b235c25e78d",
+      "dimensions": [
+        43,
+        25,
+        48
+      ],
+      "filled": 3410,
+      "facesByDirection": [
+        2056,
+        2056,
+        1656,
+        1656,
+        560,
+        560
+      ],
+      "unitFaces": 8544,
+      "shadedFaces": 5230,
+      "faceSha256": "2ba63c17214249a6b3493e197539fbf44c9ee8ce795ff0584b0d34a0dd5826b7"
+    },
+    {
+      "source": "editable-grid",
+      "id": 96,
+      "inputSha256": "660e7c85bfe7f57b1b4674b09ca661a38fc780057de320d7c916e5603392ec94",
+      "dimensions": [
+        37,
+        74,
+        37
+      ],
+      "filled": 32036,
+      "facesByDirection": [
+        1040,
+        1040,
+        1619,
+        1619,
+        1590,
+        1590
+      ],
+      "unitFaces": 8498,
+      "shadedFaces": 5320,
+      "faceSha256": "7eaf55e1d262fcca5540f883433420055e49e65247b257f8cafb267713e0c76d"
+    }
+  ]
+}

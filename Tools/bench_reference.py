@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import gzip
 import hashlib
 import json
 import struct
@@ -67,7 +68,8 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--check', action='store_true', help='Сверить существующий эталон')
     args = parser.parse_args()
-    with args.input.open(encoding='utf-8-sig') as f:
+    opener = gzip.open if args.input.suffix == '.gz' else open
+    with opener(args.input, 'rt', encoding='utf-8-sig') as f:
         rows = [json.loads(line) for line in f if line.strip()]
     result = {'schema': 1, 'generation': rows[0]['generation'] if rows else None,
               'models': [reference(row) for row in rows]}
@@ -78,7 +80,7 @@ def main():
         if args.output.read_text(encoding='utf-8-sig') != text:
             raise SystemExit('Эталон не совпадает')
     else:
-        args.output.write_text(text, encoding='utf-8')
+        args.output.write_text(text, encoding='utf-8-sig')
 
 
 if __name__ == '__main__':
