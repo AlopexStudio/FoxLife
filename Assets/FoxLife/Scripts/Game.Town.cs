@@ -58,7 +58,7 @@ namespace FoxLife
             yield return LoadTitleWorld();
             if (MapError != null) yield break;
             Log("Добро пожаловать в Лисью Долину!");
-            SetupTitleScene();
+            if (!BenchProbe.Enabled) SetupTitleScene();
             loading = false;
         }
 

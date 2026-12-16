@@ -248,6 +248,7 @@ namespace FoxLife
         /// <summary>Восстановить редактируемую воксельную сетку без рецептов фигур и повторной вокселизации.</summary>
         public static void RestoreGrid(Styleable style, BakedGrid grid, Transform parent = null)
         {
+            using var benchRestore = BenchProbe.Measure(BenchStage.EditableGridRestore);
             if (style == null || grid == null || grid.cells == null) throw new System.ArgumentNullException();
             if (grid.nx <= 0 || grid.ny <= 0 || grid.nz <= 0 || grid.size <= 0 ||
                 grid.cells.Length != (long)grid.nx * grid.ny * grid.nz)
@@ -328,6 +329,7 @@ namespace FoxLife
         /// </summary>
         public static Mesh BuildMesh(byte[] cells, int nx, int ny, int nz, float vox, Vector3 origin, int parts)
         {
+            using var benchMesh = BenchProbe.Measure(BenchStage.EditableGridMesh);
             bool F(int x, int y, int z) => (uint)x < (uint)nx && (uint)y < (uint)ny && (uint)z < (uint)nz && cells[(y * nz + z) * nx + x] != 0;
             var v = new List<Vector3>();
             var n = new List<Vector3>();

@@ -760,6 +760,7 @@ namespace FoxLife
         /// <summary>Генератор деревьев долины — только для запекания карты и запуска без карты.</summary>
         public static System.Collections.IEnumerator GenTownTrees(System.Action<Vector3, float, bool> put)
         {
+            BenchProbe.Hit(WorldSource.ValleyTrees, WorldStep.Generate);
             WorldFile.RequireBake();
             var rnd = new System.Random(77);
             float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
@@ -816,13 +817,17 @@ namespace FoxLife
             // лес: грибы, поваленные брёвна, валуны, кусты — из карты мира (без карты — генератором)
             void Decor(int k, float x, float z, float arg, int seed)
             {
+                BenchProbe.Hit(WorldSource.ValleyDecor, WorldStep.Generate);
+                BenchProbe.Hit(WorldSource.ValleyDecor, WorldStep.Represent);
+                Styleable st;
                 switch (k)
                 {
-                    case 0: Props.Mushrooms(root, At(x, z), seed); break;
-                    case 1: Props.Log(root, Low(x, z, 1.1f) - Vector3.up * 0.05f, arg); break; // бревно 2,2 м: на склоне — по нижнему краю, не висит
-                    case 2: Props.Rock(root, Low(x, z, 0.6f * arg) - Vector3.up * 0.15f, seed, arg); break;
-                    default: Props.Bush(root, Low(x, z, 0.6f), seed); break;
+                    case 0: st = Props.Mushrooms(root, At(x, z), seed); break;
+                    case 1: st = Props.Log(root, Low(x, z, 1.1f) - Vector3.up * 0.05f, arg); break; // бревно на склоне — по нижнему краю
+                    case 2: st = Props.Rock(root, Low(x, z, 0.6f * arg) - Vector3.up * 0.15f, seed, arg); break;
+                    default: st = Props.Bush(root, Low(x, z, 0.6f), seed); break;
                 }
+                if (BenchProbe.Enabled) BenchOverlap.Register(k, x, z, st);
             }
             if (WorldFile.Loaded)
             {
@@ -835,6 +840,7 @@ namespace FoxLife
         /// <summary>Генератор лесных украшений долины (вид 0 грибы, 1 бревно, 2 валун, 3 куст) — только для запекания карты.</summary>
         public static void GenValleyDecor(System.Action<int, float, float, float, int> put)
         {
+            BenchProbe.Hit(WorldSource.ValleyDecor, WorldStep.Generate);
             WorldFile.RequireBake();
             // украшения не налезают друг на друга (валун в кусте, два бревна крест-накрест)
             var placed = new List<Vector2>();

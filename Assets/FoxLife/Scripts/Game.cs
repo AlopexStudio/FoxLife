@@ -123,6 +123,7 @@ namespace FoxLife
             Application.targetFrameRate = 60;
             Application.runInBackground = true; // игра не встаёт на паузу, когда окно не в фокусе
             ui = gameObject.AddComponent<GameUI>();
+            if (BenchProbe.Enabled) BenchConfiguration.Apply();
             try { WorldFile.Load(); }
             catch (System.Exception e)
             {
@@ -657,6 +658,8 @@ namespace FoxLife
             f.Place(a, rot);
             var lt = house.LotAt(a);
             f.lot = lt != null ? lt.id : -1;
+            BenchProbe.Hit(WorldSource.Furniture, WorldStep.Generate);
+            BenchProbe.Hit(WorldSource.Furniture, WorldStep.Represent);
             def.build(f, f.style, f.model);
             Voxelizer.Bake(f.model, Voxelizer.FurnitureVoxel, null, true, null, def.id == "plate" ? null : "furn:" + def.id);
             if (f.lamp != null) foreach (var r in f.model.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -1540,6 +1543,7 @@ namespace FoxLife
             }
             UpdateBuildGuides();
             if (loading || house == null) return;
+            if (BenchProbe.Enabled) { UpdateSky(); return; }
             house.UpdateDoors(foxes, dt);
             if (mode == Mode.Build) UpdateLotTool();
             if (ui.screen == GameUI.MenuScreen.None && mode == Mode.Town)

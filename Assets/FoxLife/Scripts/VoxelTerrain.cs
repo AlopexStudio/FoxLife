@@ -51,6 +51,7 @@ namespace FoxLife
             if (key == lastKey && lastPage != null) return lastPage;
             if (!pages.TryGetValue(key, out var p))
             {
+                using var benchPage = BenchProbe.Measure(BenchStage.TerrainPage);
                 var pw = System.Diagnostics.Stopwatch.StartNew();
                 p = new Page();
                 int i0 = (i / Chunk) * Chunk, k0 = (k / Chunk) * Chunk;
@@ -871,6 +872,7 @@ namespace FoxLife
 
         Color32 ColorAt(int x, int y, int z, int t, Surf s, int vr)
         {
+            BenchProbe.Hit(WorldSource.GroundColor, WorldStep.Generate);
             int depth = t - 1 - y;
             if (s == Surf.Snow) return depth < 2 ? Vary(depth == 0 ? SnowA : SnowB, x, y, z, 0.02f) : Vary(Hash(x, y, z) > 0.5f ? RockA : RockB, x, y, z, 0.03f);
             if (s == Surf.Rock)
@@ -1070,6 +1072,7 @@ namespace FoxLife
         void UpdateStream()
         {
             if (!ready || deferMesh || Game.I == null || Game.I.cam == null) return;
+            using var benchStream = BenchProbe.Measure(BenchStage.TerrainStream);
             streamTimer -= Time.unscaledDeltaTime;
             if (streamTimer <= 0f)
             {
@@ -1154,6 +1157,7 @@ namespace FoxLife
 
         void MeshChunk(int x0, int z0, int x1, int z1)
         {
+            using var benchTerrain = BenchProbe.Measure(BenchStage.TerrainMesh);
             meshWatch.Start();
             try { MeshChunkNow(x0, z0, x1, z1); }
             finally { meshWatch.Stop(); meshCount++; }
@@ -1468,6 +1472,7 @@ namespace FoxLife
         public static GameObject MeshColored(System.Func<int, int, int, bool> filled, System.Func<int, int, int, Color32> color,
             int x0, int y0, int z0, int x1, int y1, int z1, float s, Vector3 origin, Material mat, Transform parent, string name)
         {
+            using var benchMesh = BenchProbe.Measure(BenchStage.VoxelMesh);
             var v = new List<Vector3>();
             var n = new List<Vector3>();
             var col = new List<Color32>();
@@ -1539,6 +1544,7 @@ namespace FoxLife
         /// <summary>Генератор цветов долины — только для запекания карты и запуска без карты.</summary>
         public static void GenValleyFlowers(System.Action<float, float, int> put)
         {
+            BenchProbe.Hit(WorldSource.ValleyFlowers, WorldStep.Generate);
             WorldFile.RequireBake();
             int placed = 0;
             for (int i = 0; i < 3000 && placed < 450; i++)
@@ -1554,6 +1560,7 @@ namespace FoxLife
 
         public FlowerSpot AddFlowers(Vector3 p, int seed)
         {
+            BenchProbe.Hit(WorldSource.ValleyFlowers, WorldStep.Represent);
             var spot = new FlowerSpot { p = new Vector3(p.x, 0, p.z), seed = seed };
             spot.go = MakeFlowers(spot.p, seed);
             flowers.Add(spot);

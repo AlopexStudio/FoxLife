@@ -206,6 +206,7 @@ namespace FoxLife
 
         void PlayBakedEditable(WorldFile.ObjRec obj, IList<string> strings)
         {
+            BenchProbe.Hit(WorldSource.Landmarks, WorldStep.Represent);
             string name = obj.displayName;
             var go = new GameObject(name); go.transform.SetParent(root, false);
             go.transform.position = new Vector3(obj.f[0], obj.f[1], obj.f[2]);
@@ -237,6 +238,7 @@ namespace FoxLife
 
         void PlayBakedComposite(WorldFile.ObjRec obj, IList<string> strings)
         {
+            BenchProbe.Hit(WorldSource.Landmarks, WorldStep.Represent);
             int first = obj.i[0], voxelCount = obj.i[1], gridCount = obj.i[2];
             var made = new GameObject[voxelCount];
             for (int partIndex = 0; partIndex < voxelCount; partIndex++)
@@ -306,6 +308,7 @@ namespace FoxLife
 
         void PlayBaked(WorldFile.ObjRec obj, IList<string> strings)
         {
+            BenchProbe.Hit(obj.k == WorldFile.BakedHouse ? WorldSource.OriginalHouses : WorldSource.Landmarks, WorldStep.Represent);
             int first = obj.i[0], count = WorldFile.PartCount(obj);
             var made = new GameObject[count];
             for (int partIndex = 0; partIndex < count; partIndex++)

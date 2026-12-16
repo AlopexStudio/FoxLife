@@ -165,6 +165,7 @@ namespace FoxLife
         internal static void Load()
         {
             if (BakeMode || data != null) return;
+            using var benchLoad = BenchProbe.Measure(BenchStage.MapLoad);
             var sw = System.Diagnostics.Stopwatch.StartNew();
             string generation = ActiveGeneration(Dir);
             var map = ReadGeneration(Dir, generation);

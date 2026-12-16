@@ -51,6 +51,7 @@ namespace FoxLife
 
         static Map ReadMap(string dir, string manifestHash, bool upgrade = false)
         {
+            using var benchValidation = BenchProbe.Measure(BenchStage.MapValidation);
             string file = "world.json";
             try
             {
@@ -103,6 +104,19 @@ namespace FoxLife
                 m.townJson = DecodeText(Read("town.foxtown", h.town));
                 var town = ValidateTown(m.townJson, d);
                 ValidateTownItems(DecodeText(Read("town_items.json", h.town_items)), town);
+                if (BenchProbe.Enabled)
+                {
+                    BenchProbe.Hit(WorldSource.ValleyProps, WorldStep.Decode, d.valleyProps.Count);
+                    BenchProbe.Hit(WorldSource.ValleyDecor, WorldStep.Decode, d.valleyDecor.Count);
+                    BenchProbe.Hit(WorldSource.Plants, WorldStep.Decode, d.plants);
+                    BenchProbe.Hit(WorldSource.ValleyTrees, WorldStep.Decode, d.valleyTrees.Count);
+                    BenchProbe.Hit(WorldSource.ValleyFlowers, WorldStep.Decode, d.valleyFlowers.Count);
+                    BenchProbe.Hit(WorldSource.Furniture, WorldStep.Decode, town.furniture.Count);
+                    BenchProbe.Hit(WorldSource.Water, WorldStep.Decode, d.waterways.Count);
+                    foreach (var site in d.sites)
+                        foreach (var obj in site.objs)
+                            BenchProbe.Hit(obj.k == BakedHouse ? WorldSource.OriginalHouses : WorldSource.Landmarks, WorldStep.Decode);
+                }
                 return m;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException ||
@@ -122,8 +136,10 @@ namespace FoxLife
                 string path = Path.Combine(dir, name);
                 // Защита от случайной подмены контрольной суммы и расхода памяти на некорректный комплект.
                 Require(new FileInfo(path).Length <= 128L * 1024 * 1024, "Файл карты слишком велик.");
-                byte[] bytes = File.ReadAllBytes(path);
-                Require(Sha256(bytes) == checksum, "Контрольная сумма файла не совпадает.");
+                byte[] bytes;
+                using (BenchProbe.Measure(BenchStage.MapRead)) bytes = File.ReadAllBytes(path);
+                using (BenchProbe.Measure(BenchStage.MapHash))
+                    Require(Sha256(bytes) == checksum, "Контрольная сумма файла не совпадает.");
                 return bytes;
             }
         }
@@ -169,6 +185,7 @@ namespace FoxLife
 
         static byte[] InflateExact(byte[] packed, int size, int offset = 0, int length = -1)
         {
+            using var benchInflate = BenchProbe.Measure(BenchStage.MapInflate);
             var raw = new byte[size];
             int pos = 0, extra;
             try

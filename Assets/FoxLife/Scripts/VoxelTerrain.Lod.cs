@@ -97,6 +97,9 @@ namespace FoxLife
         Material brookMat;
         void BuildBrooks()
         {
+            using var benchWater = BenchProbe.Measure(BenchStage.WaterView);
+            BenchProbe.Hit(WorldSource.Water, WorldStep.Generate);
+            BenchProbe.Hit(WorldSource.Water, WorldStep.Represent);
             if (waterMat == null) waterMat = new Material(Shader.Find("FoxLife/Water"));
             var v = new List<Vector3>(); var c = new List<Color32>(); var t = new List<int>();
             // лента — сплошная полоса с общими вершинами (без перекрытий на изгибах — они светились швами),

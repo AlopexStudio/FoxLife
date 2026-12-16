@@ -87,6 +87,7 @@ namespace FoxLife
 
             public Vox Decode(byte[] bytes, bool create)
             {
+                using var benchDecode = BenchProbe.Measure(BenchStage.VoxelDecode);
                 int maskSize = MaskSize, width = ColorWidth;
                 byte[] raw = InflateExact(bytes, RawSize, offset, packedSize);
                 int data = maskSize + palette * 4, used = 0;

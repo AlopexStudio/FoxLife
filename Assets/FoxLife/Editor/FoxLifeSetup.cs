@@ -215,13 +215,21 @@ public static class FoxLifeSetup
         EditorSceneManager.MarkSceneDirty(sc);
         EditorSceneManager.SaveScene(sc);
         MakeIcon();
-        var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+        // Счётчики времени доступны и в обычной сборке для запуска -foxbench.
+        bool frameTiming = PlayerSettings.enableFrameTimingStats;
+        BuildReport report;
+        try
         {
-            scenes = new[] { ScenePath },
-            locationPathName = "Build/FoxLife/FoxLife.exe",
-            target = BuildTarget.StandaloneWindows64,
-            options = BuildOptions.None,
-        });
+            PlayerSettings.enableFrameTimingStats = true;
+            report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = "Build/FoxLife/FoxLife.exe",
+                target = BuildTarget.StandaloneWindows64,
+                options = BuildOptions.None,
+            });
+        }
+        finally { PlayerSettings.enableFrameTimingStats = frameTiming; }
         Debug.Log("FoxLife: build result " + report.summary.result + ", errors: " + report.summary.totalErrors);
     }
 }

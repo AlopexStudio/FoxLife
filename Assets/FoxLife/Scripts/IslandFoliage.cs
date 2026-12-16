@@ -22,6 +22,7 @@ namespace FoxLife
 
         public void Init(Material m)
         {
+            using var benchPrototypes = BenchProbe.Measure(BenchStage.PlantPrototype);
             mat = m;
             protos[Kind.Tree] = new[] { MakeTree(1, 1.8f, false), MakeTree(2, 2.2f, false), MakeTree(3, 1.6f, false) };
             protos[Kind.Orchard] = new[] { MakeTree(4, 1.5f, false, true), MakeTree(5, 1.4f, false, true) };
@@ -167,6 +168,7 @@ namespace FoxLife
 
         Mesh Build(int r, int ht, float s, System.Func<int, int, int, Color32?> cell)
         {
+            BenchProbe.Hit(WorldSource.Plants, WorldStep.Generate);
             var cache = new Color32?[r * ht * r];
             for (int y = 0; y < ht; y++) for (int z = 0; z < r; z++) for (int x = 0; x < r; x++) cache[(y * r + z) * r + x] = cell(x, y, z);
             var go = VoxelTerrain.MeshColored((x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < r && y < ht && z < r && cache[(y * r + z) * r + x].HasValue,
@@ -483,6 +485,7 @@ namespace FoxLife
         /// </summary>
         public static void GenTile(int tx, int tz, List<Plant> list)
         {
+            BenchProbe.Hit(WorldSource.Plants, WorldStep.Generate);
             WorldFile.RequireBake();
             float x0 = Town.MinX + tx * Tile, z0 = Town.MinZ + tz * Tile;
             void Put(float x, float y, float z, Kind k, float seed, float yaw, float sc) =>
@@ -600,6 +603,7 @@ namespace FoxLife
 
         GameObject BuildTileInner(Vector2Int t, out int count)
         {
+            using var benchTile = BenchProbe.Measure(BenchStage.PlantTile);
             count = 0;
             var parts = new Dictionary<Kind, List<CombineInstance>>();
             float x0 = Town.MinX + t.x * Tile, z0 = Town.MinZ + t.y * Tile;
@@ -619,8 +623,9 @@ namespace FoxLife
             var all = new List<CombineInstance>();
             foreach (var l in parts.Values) all.AddRange(l);
             count = all.Count;
+            BenchProbe.Hit(WorldSource.Plants, WorldStep.Represent, count);
             var combined = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-            combined.CombineMeshes(all.ToArray(), true, true);
+            using (BenchProbe.Measure(BenchStage.PlantCombine)) combined.CombineMeshes(all.ToArray(), true, true);
             combined.UploadMeshData(true);
             var go = new GameObject("растения острова");
             go.transform.SetParent(transform, false);
@@ -630,6 +635,26 @@ namespace FoxLife
             mr.sharedMaterial = mat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             return go;
+        }
+
+        internal bool BenchTileActive(int x, int z) => tiles.TryGetValue(new Vector2Int(x, z), out var tile) && tile != null && tile.activeInHierarchy;
+
+        internal bool BenchPlantBounds(Plant p, int x, int z, out Bounds bounds)
+        {
+            bounds = default;
+            if (!BenchTileActive(x, z)) return false;
+            var renderer = tiles[new Vector2Int(x, z)].GetComponent<MeshRenderer>();
+            if (renderer == null || !renderer.enabled || renderer.forceRenderingOff) return false;
+            var meshes = protos[(Kind)p.kind];
+            var mesh = meshes[p.seed * meshes.Length / 256];
+            if (mesh == null || mesh.vertexCount == 0) return false;
+            var local = mesh.bounds;
+            var matrix = Matrix4x4.TRS(new Vector3(p.x, p.y, p.z), Quaternion.Euler(0, p.yaw, 0), Vector3.one * p.sc);
+            bounds = new Bounds(matrix.MultiplyPoint3x4(local.center), Vector3.zero);
+            for (int i = 0; i < 8; i++)
+                bounds.Encapsulate(matrix.MultiplyPoint3x4(local.center + Vector3.Scale(local.extents,
+                    new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1))));
+            return true;
         }
 
         public int TileCount => tiles.Count;

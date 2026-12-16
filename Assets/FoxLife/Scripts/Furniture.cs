@@ -423,6 +423,7 @@ namespace FoxLife
 
         static void Build()
         {
+            BenchProbe.Hit(WorldSource.FurnitureCatalog, WorldStep.Generate);
             all = new List<FurnitureDef>();
             BuildDefs();
             // цены

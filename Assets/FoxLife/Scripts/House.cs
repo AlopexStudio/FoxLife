@@ -648,6 +648,8 @@ namespace FoxLife
         public void Rebuild(Lot lot)
         {
             if (lot == null) return;
+            BenchProbe.Hit(WorldSource.OriginalHouses, WorldStep.Generate);
+            BenchProbe.Hit(WorldSource.OriginalHouses, WorldStep.Represent);
             ClearBuildHighlight();
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var pt = new long[4];
@@ -1498,6 +1500,7 @@ namespace FoxLife
 
         public TreeRec PlantTree(Vector3 p, float s, bool pine)
         {
+            BenchProbe.Hit(WorldSource.ValleyTrees, WorldStep.Represent);
             var rec = new TreeRec { p = new Vector3(p.x, 0, p.z), s = s, pine = pine };
             rec.st = Tree(new Vector3(p.x, 0, p.z), s, pine);
             rec.st.transform.position = new Vector3(0, terrain.GroundAt(p.x, p.z), 0);
@@ -1533,6 +1536,7 @@ namespace FoxLife
 
         Styleable Tree(Vector3 p, float s, bool pine)
         {
+            BenchProbe.Hit(WorldSource.ValleyTrees, WorldStep.Generate);
             var tr = NewStyleable(pine ? "Ёлка" : "Дерево", SurfaceKind.Outdoor, treesRoot);
             tr.AddPart("Ствол", StyleData.Make("Дерево", "#7A5534"));
             tr.AddPart("Крона", StyleData.Make("Ворс", pine ? "#3E6B45" : "#5E9A48"));

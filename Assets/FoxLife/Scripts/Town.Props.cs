@@ -19,6 +19,7 @@ namespace FoxLife
         /// <summary>Генератор украшений долины — только для запекания карты.</summary>
         public static void GenValleyProps(VoxelTerrain t, Action<WorldFile.VPropRec> put)
         {
+            BenchProbe.Hit(WorldSource.ValleyProps, WorldStep.Generate);
             WorldFile.RequireBake();
             float G(float x, float z) => t.GroundAt(x, z);
             Vector3 At(float x, float z) => new Vector3(x, G(x, z), z);
@@ -188,6 +189,8 @@ namespace FoxLife
                 if (r.k == "StreetLamp" && ((lot >= 0 && Lots[lot].kind == LotKind.Home) || OnRoad(r.x, r.z) || IsCreek(r.x, r.z))) return;
                 if (r.k != "Bridge" && r.k != "LilyPads" && r.k != "Windmill" && r.k != "AncientTree") pos.y = h.terrain.GroundAt(r.x, r.z);
             }
+            BenchProbe.Hit(WorldSource.ValleyProps, WorldStep.Generate);
+            BenchProbe.Hit(WorldSource.ValleyProps, WorldStep.Represent);
             float A(int i, float def = 0f) => r.a != null && i < r.a.Length ? r.a[i] : def;
             Styleable st;
             switch (r.k)
