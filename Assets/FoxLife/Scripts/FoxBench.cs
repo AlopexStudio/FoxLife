@@ -49,6 +49,10 @@ namespace FoxLife
     internal sealed class FoxBench : MonoBehaviour
     {
         const int WarmupFrames = 120, StreamFrames = 90, HoldFrames = 120;
+        // Unity определяет общий счётчик как сумму счётчиков вызовов отрисовки.
+        static readonly string[] DrawParts = { "BRG Draw Calls Count", "BRG Indirect Draw Calls Count",
+            "Null Geometry Draw Calls Count", "Null Geometry Indirect Draw Calls Count", "SRP Batcher Draw Calls Count",
+            "Standard Draw Calls Count", "Standard Indirect Draw Calls Count", "Standard Instanced Draw Calls Count" };
         sealed class Stop
         {
             internal string name;
@@ -77,7 +81,7 @@ namespace FoxLife
             internal Counter(string name, List<ProfilerRecorderHandle> handles)
             {
                 this.name = name;
-                bool render = name == "Draw Calls Count" || name == "Batches Count" || name == "Vertices Count" || name == "Triangles Count" || name == "SetPass Calls Count";
+                bool render = name.EndsWith("Draw Calls Count", StringComparison.Ordinal) || name == "Batches Count" || name == "Vertices Count" || name == "Triangles Count" || name == "SetPass Calls Count";
                 recorder = new ProfilerRecorder(render ? ProfilerCategory.Render : ProfilerCategory.Memory, name, 1);
                 if (!recorder.Valid) foreach (var h in handles)
                 {
@@ -112,6 +116,7 @@ namespace FoxLife
         Func<bool, long> totalAllocCounter;
         long lastTotalAlloc;
         readonly List<string> relevantCounters = new List<string>();
+        string drawSource;
         float bootAt;
         object overlap;
 
@@ -157,6 +162,10 @@ namespace FoxLife
             foreach (string name in new[] { "Draw Calls Count", "Batches Count", "Vertices Count", "Triangles Count", "SetPass Calls Count",
                 "GC Allocated In Frame", "Total Used Memory", "GC Used Memory", "System Used Memory" })
                 counters[name] = new Counter(name, handles);
+            foreach (string name in DrawParts) counters[name] = new Counter(name, handles);
+            drawSource = counters["Draw Calls Count"].valid ? "Draw Calls Count" : "sum of Unity draw counters";
+            if (drawSource != "Draw Calls Count")
+                foreach (string name in DrawParts) if (!counters[name].valid) { drawSource = null; break; }
             Move(route[0].point);
             running = true;
         }
@@ -201,7 +210,7 @@ namespace FoxLife
                 main = hasTiming ? Positive(timing.cpuMainThreadFrameTime) : null,
                 render = hasTiming ? Positive(timing.cpuRenderThreadFrameTime) : null,
                 gpu = hasTiming && FrameTimingManager.GetGpuTimerFrequency() != 0 ? Positive(timing.gpuFrameTime) : null,
-                draws = Read("Draw Calls Count"), batches = Read("Batches Count"), vertices = Read("Vertices Count"), triangles = Read("Triangles Count"),
+                draws = ReadDrawCalls(), batches = Read("Batches Count"), vertices = Read("Vertices Count"), triangles = Read("Triangles Count"),
                 setPass = Read("SetPass Calls Count"), gcFrame = Read("GC Allocated In Frame"),
                 used = Read("Total Used Memory"), gcUsed = Read("GC Used Memory"), system = Read("System Used Memory"), mainAlloc = alloc, totalAlloc = totalAlloc
             };
@@ -223,6 +232,19 @@ namespace FoxLife
 
         static double? Positive(double x) => x > 0 && !double.IsInfinity(x) && !double.IsNaN(x) ? (double?)x : null;
         long? Read(string name) => counters[name].Read();
+        long? ReadDrawCalls()
+        {
+            if (drawSource == null) return null;
+            if (drawSource == "Draw Calls Count") return Read(drawSource);
+            long sum = 0;
+            foreach (string name in DrawParts)
+            {
+                long? value = Read(name);
+                if (!value.HasValue) return null;
+                sum += value.Value;
+            }
+            return sum;
+        }
         void StartPhase(string name)
         {
             phases.Add(new Phase { name = name, start = BenchProbe.Capture(), gc0 = GC.CollectionCount(0),
@@ -298,7 +320,7 @@ namespace FoxLife
                     ["frameTimingEnabled"] = FrameTimingManager.IsFeatureEnabled(),
                     ["gpuTimerFrequency"] = FrameTimingManager.GetGpuTimerFrequency(),
                     ["mainThreadAllocationCounterAvailable"] = allocAvailable, ["totalAllocationCounterAvailable"] = totalAllocCounter != null,
-                    ["profilerCounters"] = available, ["relevantCounterNames"] = relevantCounters,
+                    ["profilerCounters"] = available, ["relevantCounterNames"] = relevantCounters, ["drawCallsSource"] = drawSource,
                     ["warmupFrames"] = WarmupFrames, ["streamFrames"] = StreamFrames, ["holdFrames"] = HoldFrames,
                     ["startup"] = BenchProbe.Report(startup), ["routeWork"] = BenchProbe.Report(routeEnd, startup),
                     ["allFrames"] = Summarize(all), ["phases"] = reports, ["overlap"] = overlap
