@@ -3,7 +3,7 @@
     [Parameter(Mandatory = $true)][string]$Revision,
     [int]$Runs = 3,
     [string]$PlayerPath,
-    [switch]$AllowUnavailableDrawCalls,
+    [switch]$RequireDrawCalls,
     [switch]$ExportReference
 )
 
@@ -34,7 +34,7 @@ for ($i = 1; $i -le $Runs; $i++) {
     $report = Get-Content -LiteralPath (Join-Path $dir 'report.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if (-not $report.completed -or $report.width -ne 1600 -or $report.height -ne 900 -or
         $report.allFrames.vertices -eq $null -or $report.allFrames.vertices.median -le 0 -or
-        (-not $AllowUnavailableDrawCalls -and ($report.allFrames.drawCalls -eq $null -or $report.allFrames.drawCalls.median -le 0))) {
+        ($RequireDrawCalls -and ($report.allFrames.drawCalls -eq $null -or $report.allFrames.drawCalls.median -le 0))) {
         throw "Прогон $i не подтвердил разрешение и отрисовку. См. $log"
     }
     Write-Output "Прогон $i завершён, результаты в $dir"

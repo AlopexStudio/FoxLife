@@ -9,6 +9,26 @@ using UnityEngine;
 
 namespace FoxLife
 {
+    // Общие выделения процесса проверяются отдельно от счётчика главного потока.
+    internal static class BenchAllocations
+    {
+        internal static Func<bool, long> TotalCounter()
+        {
+            try
+            {
+                var method = typeof(GC).GetMethod("GetTotalAllocatedBytes", new[] { typeof(bool) });
+                if (method == null) return null;
+                var read = (Func<bool, long>)Delegate.CreateDelegate(typeof(Func<bool, long>), method);
+                long before = read(false);
+                var test = new byte[1024 * 1024];
+                long after = read(false);
+                GC.KeepAlive(test);
+                return after - before >= 1024 * 1024 ? read : null;
+            }
+            catch (Exception) { return null; }
+        }
+    }
+
     internal static class BenchConfiguration
     {
         internal const int Width = 1600, Height = 900;
@@ -39,8 +59,8 @@ namespace FoxLife
         {
             internal double frame;
             internal double? main, render, gpu;
-            internal long? draws, vertices, triangles, setPass, gcFrame, used, gcUsed, system;
-            internal long? mainAlloc;
+            internal long? draws, batches, vertices, triangles, setPass, gcFrame, used, gcUsed, system;
+            internal long? mainAlloc, totalAlloc;
         }
         sealed class Phase
         {
@@ -57,7 +77,7 @@ namespace FoxLife
             internal Counter(string name, List<ProfilerRecorderHandle> handles)
             {
                 this.name = name;
-                bool render = name == "Draw Calls Count" || name == "Vertices Count" || name == "Triangles Count" || name == "SetPass Calls Count";
+                bool render = name == "Draw Calls Count" || name == "Batches Count" || name == "Vertices Count" || name == "Triangles Count" || name == "SetPass Calls Count";
                 recorder = new ProfilerRecorder(render ? ProfilerCategory.Render : ProfilerCategory.Memory, name, 1);
                 if (!recorder.Valid) foreach (var h in handles)
                 {
@@ -89,6 +109,9 @@ namespace FoxLife
         ulong lastTimestamp;
         long lastAlloc;
         bool allocAvailable;
+        Func<bool, long> totalAllocCounter;
+        long lastTotalAlloc;
+        readonly List<string> relevantCounters = new List<string>();
         float bootAt;
         object overlap;
 
@@ -97,6 +120,8 @@ namespace FoxLife
             bootAt = Time.realtimeSinceStartup;
             try { allocAvailable = BenchProbe.AllocationsAvailable; if (allocAvailable) lastAlloc = GC.GetAllocatedBytesForCurrentThread(); }
             catch (NotSupportedException) { allocAvailable = false; }
+            totalAllocCounter = BenchAllocations.TotalCounter();
+            if (totalAllocCounter != null) lastTotalAlloc = totalAllocCounter(false);
         }
 
         void Begin()
@@ -120,7 +145,16 @@ namespace FoxLife
             };
             var handles = new List<ProfilerRecorderHandle>();
             ProfilerRecorderHandle.GetAvailable(handles);
-            foreach (string name in new[] { "Draw Calls Count", "Vertices Count", "Triangles Count", "SetPass Calls Count",
+            foreach (var handle in handles)
+            {
+                string name = ProfilerRecorderHandle.GetDescription(handle).Name;
+                if (name.IndexOf("Draw", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    name.IndexOf("Batch", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    name.IndexOf("Alloc", StringComparison.OrdinalIgnoreCase) >= 0)
+                    if (!relevantCounters.Contains(name)) relevantCounters.Add(name);
+            }
+            relevantCounters.Sort(StringComparer.Ordinal);
+            foreach (string name in new[] { "Draw Calls Count", "Batches Count", "Vertices Count", "Triangles Count", "SetPass Calls Count",
                 "GC Allocated In Frame", "Total Used Memory", "GC Used Memory", "System Used Memory" })
                 counters[name] = new Counter(name, handles);
             Move(route[0].point);
@@ -153,6 +187,8 @@ namespace FoxLife
             }
             long? alloc = null;
             if (allocAvailable) { long now = GC.GetAllocatedBytesForCurrentThread(); alloc = now - lastAlloc; lastAlloc = now; }
+            long? totalAlloc = null;
+            if (totalAllocCounter != null) { long now = totalAllocCounter(false); totalAlloc = now - lastTotalAlloc; lastTotalAlloc = now; }
             if (warm < WarmupFrames)
             {
                 if (++warm == WarmupFrames) { startup = BenchProbe.Capture(); StartPhase("valley/stream"); }
@@ -165,9 +201,9 @@ namespace FoxLife
                 main = hasTiming ? Positive(timing.cpuMainThreadFrameTime) : null,
                 render = hasTiming ? Positive(timing.cpuRenderThreadFrameTime) : null,
                 gpu = hasTiming && FrameTimingManager.GetGpuTimerFrequency() != 0 ? Positive(timing.gpuFrameTime) : null,
-                draws = Read("Draw Calls Count"), vertices = Read("Vertices Count"), triangles = Read("Triangles Count"),
+                draws = Read("Draw Calls Count"), batches = Read("Batches Count"), vertices = Read("Vertices Count"), triangles = Read("Triangles Count"),
                 setPass = Read("SetPass Calls Count"), gcFrame = Read("GC Allocated In Frame"),
-                used = Read("Total Used Memory"), gcUsed = Read("GC Used Memory"), system = Read("System Used Memory"), mainAlloc = alloc
+                used = Read("Total Used Memory"), gcUsed = Read("GC Used Memory"), system = Read("System Used Memory"), mainAlloc = alloc, totalAlloc = totalAlloc
             };
             phases[phases.Count - 1].samples.Add(s);
             frame++;
@@ -219,9 +255,10 @@ namespace FoxLife
         {
             ["frameMs"] = Stats(s, x => x.frame), ["mainThreadMs"] = Stats(s, x => x.main),
             ["renderThreadMs"] = Stats(s, x => x.render), ["gpuMs"] = Stats(s, x => x.gpu),
-            ["drawCalls"] = Stats(s, x => x.draws), ["vertices"] = Stats(s, x => x.vertices),
+            ["drawCalls"] = Stats(s, x => x.draws), ["batches"] = Stats(s, x => x.batches), ["vertices"] = Stats(s, x => x.vertices),
             ["triangles"] = Stats(s, x => x.triangles), ["setPass"] = Stats(s, x => x.setPass),
             ["gcAllocatedFrameBytes"] = Stats(s, x => x.gcFrame), ["mainThreadAllocatedBytes"] = Stats(s, x => x.mainAlloc),
+            ["totalAllocatedBytes"] = Stats(s, x => x.totalAlloc),
             ["totalUsedBytes"] = Stats(s, x => x.used), ["gcUsedBytes"] = Stats(s, x => x.gcUsed), ["systemUsedBytes"] = Stats(s, x => x.system)
         };
 
@@ -260,7 +297,8 @@ namespace FoxLife
                         ["msaa"] = GfxSettings.Msaa, ["scale"] = GfxSettings.Scale, ["fauna"] = GfxSettings.Fauna },
                     ["frameTimingEnabled"] = FrameTimingManager.IsFeatureEnabled(),
                     ["gpuTimerFrequency"] = FrameTimingManager.GetGpuTimerFrequency(),
-                    ["mainThreadAllocationCounterAvailable"] = allocAvailable, ["profilerCounters"] = available,
+                    ["mainThreadAllocationCounterAvailable"] = allocAvailable, ["totalAllocationCounterAvailable"] = totalAllocCounter != null,
+                    ["profilerCounters"] = available, ["relevantCounterNames"] = relevantCounters,
                     ["warmupFrames"] = WarmupFrames, ["streamFrames"] = StreamFrames, ["holdFrames"] = HoldFrames,
                     ["startup"] = BenchProbe.Report(startup), ["routeWork"] = BenchProbe.Report(routeEnd, startup),
                     ["allFrames"] = Summarize(all), ["phases"] = reports, ["overlap"] = overlap
@@ -278,14 +316,14 @@ namespace FoxLife
         void WriteFrames()
         {
             using var w = new StreamWriter(Path.Combine(BenchProbe.Output, "frames.csv"), false, new System.Text.UTF8Encoding(false));
-            w.WriteLine("phase,frame,frame_ms,main_ms,render_ms,gpu_ms,draws,vertices,triangles,setpass,gc_frame_bytes,main_alloc_bytes,used_bytes,gc_used_bytes,system_bytes");
+            w.WriteLine("phase,frame,frame_ms,main_ms,render_ms,gpu_ms,draws,vertices,triangles,setpass,gc_frame_bytes,main_alloc_bytes,used_bytes,gc_used_bytes,system_bytes,batches,total_alloc_bytes");
             string N(object n) => n == null ? "" : Convert.ToString(n, CultureInfo.InvariantCulture);
             foreach (var p in phases)
                 for (int i = 0; i < p.samples.Count; i++)
                 {
                     var s = p.samples[i];
                     w.WriteLine(string.Join(",", new[] { p.name, N(i), N(s.frame), N(s.main), N(s.render), N(s.gpu), N(s.draws),
-                        N(s.vertices), N(s.triangles), N(s.setPass), N(s.gcFrame), N(s.mainAlloc), N(s.used), N(s.gcUsed), N(s.system) }));
+                        N(s.vertices), N(s.triangles), N(s.setPass), N(s.gcFrame), N(s.mainAlloc), N(s.used), N(s.gcUsed), N(s.system), N(s.batches), N(s.totalAlloc) }));
                 }
         }
 
