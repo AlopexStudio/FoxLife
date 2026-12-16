@@ -231,6 +231,32 @@ public static class FoxLifeSetup
         }
         finally { PlayerSettings.enableFrameTimingStats = frameTiming; }
         Debug.Log("FoxLife: build result " + report.summary.result + ", errors: " + report.summary.totalErrors);
+        if (report.summary.result != BuildResult.Succeeded) throw new BuildFailedException("Сборка Windows не завершена.");
+    }
+
+    // Обычная сборка для игры и отдельная сборка с профилировщиком для замеров выделений.
+    public static void BuildBenchWindows()
+    {
+        string[] args = Environment.GetCommandLineArgs();
+        int i = Array.IndexOf(args, "-foxbench-build");
+        if (i < 0 || i + 1 >= args.Length || !Path.GetFullPath(args[i + 1]).StartsWith(@"D:\", StringComparison.OrdinalIgnoreCase))
+            throw new BuildFailedException("Укажите папку на D: после -foxbench-build.");
+        string dir = Path.GetFullPath(args[i + 1]);
+        if (File.Exists(Path.Combine(dir, "FoxLife.exe"))) throw new BuildFailedException("Папка замеров уже содержит игру.");
+        BuildWindows();
+        bool frameTiming = PlayerSettings.enableFrameTimingStats;
+        try
+        {
+            PlayerSettings.enableFrameTimingStats = true;
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath }, locationPathName = Path.Combine(dir, "FoxLife.exe"),
+                target = BuildTarget.StandaloneWindows64, options = BuildOptions.Development
+            });
+            Debug.Log("FoxLife: benchmark build result " + report.summary.result);
+            if (report.summary.result != BuildResult.Succeeded) throw new BuildFailedException("Сборка замеров не завершена.");
+        }
+        finally { PlayerSettings.enableFrameTimingStats = frameTiming; }
     }
 }
 

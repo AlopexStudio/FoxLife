@@ -57,14 +57,16 @@ namespace FoxLife
             internal Counter(string name, List<ProfilerRecorderHandle> handles)
             {
                 this.name = name;
-                foreach (var h in handles)
+                bool render = name == "Draw Calls Count" || name == "Vertices Count" || name == "Triangles Count" || name == "SetPass Calls Count";
+                recorder = new ProfilerRecorder(render ? ProfilerCategory.Render : ProfilerCategory.Memory, name, 1);
+                if (!recorder.Valid) foreach (var h in handles)
                 {
                     var d = ProfilerRecorderHandle.GetDescription(h);
                     if (d.Name != name) continue;
-                    recorder = new ProfilerRecorder(d.Category, d.Name, 1);
-                    if (recorder.Valid) recorder.Start();
+                    recorder = new ProfilerRecorder(h, 1);
                     break;
                 }
+                if (recorder.Valid) recorder.Start();
             }
             internal long? Read() => recorder.Valid && recorder.Count > 0 ? (long?)recorder.LastValue : null;
             public void Dispose() { if (recorder.Valid) recorder.Dispose(); }
@@ -93,7 +95,7 @@ namespace FoxLife
         void Start()
         {
             bootAt = Time.realtimeSinceStartup;
-            try { lastAlloc = GC.GetAllocatedBytesForCurrentThread(); allocAvailable = true; }
+            try { allocAvailable = BenchProbe.AllocationsAvailable; if (allocAvailable) lastAlloc = GC.GetAllocatedBytesForCurrentThread(); }
             catch (NotSupportedException) { allocAvailable = false; }
         }
 
@@ -243,7 +245,8 @@ namespace FoxLife
                 var report = new Dictionary<string, object>
                 {
                     ["schema"] = 1, ["completed"] = true, ["revision"] = Argument("-foxbench-revision"),
-                    ["buildGuid"] = Application.buildGUID, ["version"] = Application.version, ["unity"] = Application.unityVersion,
+                    ["buildGuid"] = Application.buildGUID, ["developmentBuild"] = Debug.isDebugBuild,
+                    ["version"] = Application.version, ["unity"] = Application.unityVersion,
                     ["generation"] = WorldFile.ActiveGeneration(WorldFile.Dir), ["mapVersion"] = WorldFile.Version,
                     ["os"] = SystemInfo.operatingSystem, ["cpu"] = SystemInfo.processorType, ["cpuCores"] = SystemInfo.processorCount,
                     ["ramMB"] = SystemInfo.systemMemorySize, ["gpu"] = SystemInfo.graphicsDeviceName,
@@ -255,7 +258,9 @@ namespace FoxLife
                     ["graphics"] = new Dictionary<string, object> { ["detail"] = GfxSettings.Detail, ["mid"] = GfxSettings.Mid,
                         ["view"] = GfxSettings.View, ["trees"] = GfxSettings.Trees, ["shadows"] = GfxSettings.Shadows,
                         ["msaa"] = GfxSettings.Msaa, ["scale"] = GfxSettings.Scale, ["fauna"] = GfxSettings.Fauna },
-                    ["frameTimingEnabled"] = FrameTimingManager.IsFeatureEnabled(), ["profilerCounters"] = available,
+                    ["frameTimingEnabled"] = FrameTimingManager.IsFeatureEnabled(),
+                    ["gpuTimerFrequency"] = FrameTimingManager.GetGpuTimerFrequency(),
+                    ["mainThreadAllocationCounterAvailable"] = allocAvailable, ["profilerCounters"] = available,
                     ["warmupFrames"] = WarmupFrames, ["streamFrames"] = StreamFrames, ["holdFrames"] = HoldFrames,
                     ["startup"] = BenchProbe.Report(startup), ["routeWork"] = BenchProbe.Report(routeEnd, startup),
                     ["allFrames"] = Summarize(all), ["phases"] = reports, ["overlap"] = overlap

@@ -1327,6 +1327,7 @@ namespace FoxLife
 
         GameObject MeshHeights(int x0, int z0, int x1, int z1)
         {
+            BenchProbe.Hit(WorldSource.GroundColor, WorldStep.Represent);
             mv.Clear(); mn.Clear(); mc.Clear(); mt.Clear(); mu.Clear();
             wv.Clear(); wc.Clear(); wtri.Clear();
             var origin = new Vector3(MinX, MinY, MinZ);
@@ -1453,6 +1454,8 @@ namespace FoxLife
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.TwoSided;
             if (wv.Count > 0)
             {
+                BenchProbe.Hit(WorldSource.Water, WorldStep.Generate);
+                BenchProbe.Hit(WorldSource.Water, WorldStep.Represent);
                 if (waterMat == null) waterMat = new Material(Shader.Find("FoxLife/Water"));
                 var wgo = new GameObject("вода");
                 wgo.transform.SetParent(go.transform, false);

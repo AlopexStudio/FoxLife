@@ -31,6 +31,7 @@ namespace FoxLife
         static readonly long[] calls = new long[stages], ticks = new long[stages], allocations = new long[stages];
         static readonly long[,] events = new long[sources, 3];
         static readonly bool hasAllocations = AllocationSupported();
+        internal static bool AllocationsAvailable => hasAllocations;
 
         static string FindOutput(string[] args)
         {
@@ -42,7 +43,14 @@ namespace FoxLife
 
         static bool AllocationSupported()
         {
-            try { GC.GetAllocatedBytesForCurrentThread(); return true; }
+            try
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                var test = new byte[4096];
+                long after = GC.GetAllocatedBytesForCurrentThread();
+                GC.KeepAlive(test);
+                return after - before >= 4096;
+            }
             catch (NotSupportedException) { return false; }
         }
 

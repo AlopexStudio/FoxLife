@@ -108,6 +108,7 @@ namespace FoxLife
                             if (kind == Kind.Flowers || kind == Kind.Rock || kind == Kind.Reed) continue; // издали мелочь не видна
                             int hx = Mathf.RoundToInt(pl.x * 4f), hz = Mathf.RoundToInt(pl.z * 4f);
                             if (Hs(hx, 24, hz) > 0.55f) continue;
+                            BenchProbe.Hit(WorldSource.Plants, WorldStep.Represent);
                             float sc = pl.sc, yaw = pl.yaw, r = pl.seed / 255f;
                             var p = new Vector3(pl.x, pl.y - 0.1f, pl.z);
                             switch (kind.Value)

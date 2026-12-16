@@ -259,6 +259,7 @@ namespace FoxLife
 
         static void DecodeRegion(int r, byte[] raw, out short[] top, out byte[] surf)
         {
+            BenchProbe.Hit(WorldSource.GroundColor, WorldStep.Decode);
             int n = Region * Region, rx = r % RX, rz = r / RX;
             top = new short[n]; surf = new byte[n];
             for (int k = 0; k < Region; k++)

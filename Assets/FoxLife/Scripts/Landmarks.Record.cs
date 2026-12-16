@@ -99,6 +99,8 @@ namespace FoxLife
 
         void PlayRecipe(WorldFile.ObjRec o, IList<string> strings)
         {
+            BenchProbe.Hit(WorldSource.Landmarks, WorldStep.Generate);
+            BenchProbe.Hit(WorldSource.Landmarks, WorldStep.Represent);
             var r = new Reader(o, captureTrams);
             switch (o.k)
             {
@@ -380,6 +382,7 @@ namespace FoxLife
 
         void PlayBakedRail(WorldFile.ObjRec obj, IList<string> strings)
         {
+            BenchProbe.Hit(WorldSource.Landmarks, WorldStep.Represent);
             var source = WorldFile.ReadPolygonMesh(obj.i[0]);
             decodeArrayBytes += source.arrayBytes;
             peakPartArrayBytes = Math.Max(peakPartArrayBytes, source.arrayBytes);
