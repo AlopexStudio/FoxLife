@@ -67,6 +67,8 @@ namespace FoxLife
         void Start()
         {
             chatShow = (ChatShow)PlayerPrefs.GetInt("fox_chatshow", 0);
+            nameMode = (LabelMode)PlayerPrefs.GetInt("fox_names", 0);
+            phraseMode = (LabelMode)PlayerPrefs.GetInt("fox_phrases", 0);
             housePalette.Add(StyleData.Make("Доски", "#A0703C"));
             housePalette.Add(StyleData.Make("Ткань", "#EDEAE4"));
             housePalette.Add(StyleData.Make("Вельвет", "#2F5D50"));
@@ -365,7 +367,7 @@ namespace FoxLife
         /// вещи и холмы) или никогда.</summary>
         public enum LabelMode { Always = 0, Visible = 1, Never = 2 }
         public static readonly string[] LabelModeNames = { "всегда", "только видимых", "никогда" };
-        LabelMode nameMode = (LabelMode)PlayerPrefs.GetInt("fox_names", 0), phraseMode = (LabelMode)PlayerPrefs.GetInt("fox_phrases", 0);
+        LabelMode nameMode, phraseMode;
         public LabelMode NameMode { get => nameMode; set { nameMode = value; PlayerPrefs.SetInt("fox_names", (int)value); } }
         public LabelMode PhraseMode { get => phraseMode; set { phraseMode = value; PlayerPrefs.SetInt("fox_phrases", (int)value); } }
 

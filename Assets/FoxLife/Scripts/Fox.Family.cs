@@ -28,7 +28,8 @@ namespace FoxLife
         public bool IsChild => stage <= LifeStage.Teen;
         public Fox Partner => string.IsNullOrEmpty(partnerId) ? null : G.foxes.Find(f => f.id == partnerId);
 
-        float speedQuirk = Random.Range(0.92f, 1.08f);
+        float speedQuirk;
+        void Awake() { speedQuirk = Random.Range(0.92f, 1.08f); }
 
         /// <summary>
         /// Скорость шага: лисята и подростки шустрые, старички неспешные; любопытные и общительные — бегом;
