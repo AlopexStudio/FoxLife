@@ -38,7 +38,7 @@ namespace FoxLife
 
     public class StylePart
     {
-        public string name;
+        public string name, id;
         public StyleData style;
         public Material mat;
         public List<Renderer> renderers = new List<Renderer>();
@@ -51,6 +51,7 @@ namespace FoxLife
         public SurfaceKind kind = SurfaceKind.Object;
         public bool hidden;   // служебная поверхность: не подсвечивается и не красится
         [System.NonSerialized] public bool fromBakedEditable;
+        [System.NonSerialized] public string bakedId;
         public float depthLayer; // добавка к слою глубины (одежда: чем «внешнее», тем выше)
         [System.NonSerialized] public int primCount;
         public readonly List<StylePart> parts = new List<StylePart>();

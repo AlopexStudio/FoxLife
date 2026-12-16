@@ -211,11 +211,18 @@ namespace FoxLife
         void PlayBakedEditable(WorldFile.ObjRec obj, IList<string> strings)
         {
             BenchProbe.Hit(WorldSource.Landmarks, WorldStep.Represent);
-            string name = obj.displayName;
-            var go = new GameObject(name); go.transform.SetParent(root, false);
-            go.transform.position = new Vector3(obj.f[0], obj.f[1], obj.f[2]);
+            RestoreEditable(obj, strings, root, Vector3.zero);
+            restoredParts++;
+        }
+
+        // Один способ восстановления для построек острова и украшений долины.
+        internal static Styleable RestoreEditable(WorldFile.ObjRec obj, IList<string> strings, Transform parent, Vector3 offset)
+        {
+            var go = new GameObject(obj.displayName); go.transform.SetParent(parent, false);
+            go.transform.position = new Vector3(obj.f[0], obj.f[1], obj.f[2]) + offset;
             go.transform.rotation = Quaternion.Euler(0, obj.f[3], 0);
-            var style = go.AddComponent<Styleable>(); style.displayName = name; style.kind = SurfaceKind.Outdoor; style.fromBakedEditable = true;
+            var style = go.AddComponent<Styleable>(); style.displayName = obj.displayName;
+            style.kind = SurfaceKind.Outdoor; style.fromBakedEditable = true; style.bakedId = obj.id;
             for (int i = 0; i < obj.styles.Length; i++)
             {
                 int k = i * 10; var d = new StyleData { pattern = obj.patterns[i],
@@ -223,6 +230,7 @@ namespace FoxLife
                     c2 = new Color(obj.styleData[k + 4], obj.styleData[k + 5], obj.styleData[k + 6], obj.styleData[k + 7]),
                     scale = obj.styleData[k + 8], gloss = obj.styleData[k + 9] };
                 style.AddPart(strings[obj.styles[i]], d);
+                if (obj.partIds != null) style.parts[i].id = obj.partIds[i];
             }
             Voxelizer.RestoreGrid(style, WorldFile.ReadEditableGrid(obj.i[0]));
             if (obj.lanternParts != null)
@@ -237,7 +245,7 @@ namespace FoxLife
                     light.color = new Color(c.v[3], c.v[4], c.v[5]); light.enabled = false;
                     Props.LampLights.Add(light);
                 }
-            restoredParts++;
+            return style;
         }
 
         void PlayBakedComposite(WorldFile.ObjRec obj, IList<string> strings)
@@ -267,7 +275,7 @@ namespace FoxLife
             styleRoot.transform.rotation = Quaternion.Euler(0, obj.f[3], 0);
             styleRoot.transform.localScale = new Vector3(obj.f[4], obj.f[5], obj.f[6]);
             var style = styleRoot.AddComponent<Styleable>();
-            style.displayName = obj.displayName; style.kind = SurfaceKind.Outdoor; style.fromBakedEditable = true;
+            style.displayName = obj.displayName; style.kind = SurfaceKind.Outdoor; style.fromBakedEditable = true; style.bakedId = obj.id;
             for (int i = 0; i < obj.styles.Length; i++)
             {
                 int k = i * 10; var d = new StyleData { pattern = obj.patterns[i],
@@ -275,6 +283,7 @@ namespace FoxLife
                     c2 = new Color(obj.styleData[k + 4], obj.styleData[k + 5], obj.styleData[k + 6], obj.styleData[k + 7]),
                     scale = obj.styleData[k + 8], gloss = obj.styleData[k + 9] };
                 style.AddPart(strings[obj.styles[i]], d);
+                if (obj.partIds != null) style.parts[i].id = obj.partIds[i];
             }
             if (obj.lanternParts != null)
                 foreach (int part in obj.lanternParts) Props.RegisterLantern(style.parts[part].mat);

@@ -17,8 +17,8 @@ PART = struct.Struct("<3H2B8fiHHi")
 
 def models(directory):
     manifest = json.loads((directory / "world.json").read_bytes())
-    if manifest["version"] not in (5, 6, 7, 8, 9, 10, 11, 12, 13):
-        raise ValueError("Для просмотра нужна карта формата 5–13.")
+    if manifest["version"] not in (5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
+        raise ValueError("Для просмотра нужна карта формата 5–14.")
     names = []
     mesh_refs = []
     for site, record in enumerate(manifest["sites"]):
@@ -221,19 +221,61 @@ def models(directory):
         grid_count, = struct.unpack_from("<i", data, offset)
         offset += 4
         editable = []
+        ids = {}
+        def add_editable(si, oi, obj, slot):
+            styles = obj.get("styles") or []
+            patterns = obj.get("patterns") or []
+            strings = manifest["strings"]
+            if (not styles or len(styles) > 255 or len(patterns) != len(styles) or
+                len(obj.get("styleData") or []) != len(styles) * 10 or
+                any(not 0 <= i < len(strings) or not strings[i] for i in styles)):
+                raise ValueError(f"Неверные стили объекта {si}/{oi}.")
+            if (not all(isinstance(p, int) and 0 <= p < 25 for p in patterns) or
+                not all(math.isfinite(v) for v in obj["styleData"]) or
+                any(not isinstance(i, int) or not 0 <= i < len(styles) for i in obj.get("lanternParts") or [])):
+                raise ValueError(f"Неверные параметры стилей объекта {si}/{oi}.")
+            if obj["k"] == "BakedEditable":
+                if (len(obj.get("i") or []) != 1 or len(obj.get("f") or []) != 4 or
+                    not all(math.isfinite(v) for v in obj["f"])):
+                    raise ValueError(f"Неверная ссылка или положение объекта {si}/{oi}.")
+                for c in obj.get("components") or []:
+                    v, p, q = c.get("v") or [], c.get("p") or [], c.get("r") or []
+                    if (c.get("kind") != "Light" or not 0 <= c.get("part", -1) < len(styles) or
+                        c.get("parent") != -2 or c.get("type") not in (0, 2) or len(v) != 6 or
+                        len(p) != 3 or len(q) != 4 or not all(math.isfinite(x) for x in v + p + q) or
+                        abs(sum(x*x for x in q) - 1) >= 0.001 or v[0] <= 0 or v[1] < 0):
+                        raise ValueError(f"Неверный свет объекта {si}/{oi}.")
+            if manifest["version"] >= 14:
+                identity, parts = obj.get("id"), obj.get("partIds") or []
+                owner = (si, oi)
+                if (not identity or identity in ids and ids[identity] != owner or len(parts) != len(styles) or
+                    not all(parts) or len(set(parts)) != len(parts)):
+                    raise ValueError(f"Неверные идентификаторы объекта {si}/{oi}.")
+                ids[identity] = owner
+            index = obj["i"][0] if obj["k"] == "BakedEditable" else obj["i"][3 + slot]
+            editable.append((si, oi, obj, slot, index))
         for si, site in enumerate(manifest["sites"]):
             for oi, obj in enumerate(site["objs"]):
                 if obj["k"] == "BakedEditable":
-                    editable.append((si, oi, obj, 0))
+                    add_editable(si, oi, obj, 0)
                 elif obj["k"] == "BakedComposite":
-                    editable.extend((si, oi, obj, slot) for slot in range(obj["i"][2]))
-        if grid_count != len(editable):
-            raise ValueError("Число редактируемых сеток не совпадает с манифестом.")
-        grid_summary = []
-        for expected_index, (si, oi, obj, slot) in enumerate(editable):
-            grid_index = obj["i"][0] if obj["k"] == "BakedEditable" else obj["i"][3 + slot]
-            if grid_index != expected_index:
-                raise ValueError(f"Неверная ссылка на редактируемую сетку в месте {si}.")
+                    for slot in range(obj["i"][2]):
+                        add_editable(si, oi, obj, slot)
+        for pi, prop in enumerate(manifest["valleyProps"]):
+            obj = prop.get("baked") or {}
+            target = prop["k"] in ("StreetLamp", "Well", "Parasol")
+            if manifest["version"] >= 14 and target:
+                if obj.get("k") != "BakedEditable" or obj.get("f") != [prop["x"], prop["y"], prop["z"], prop["yaw"]]:
+                    raise ValueError(f"Неверная геометрия украшения долины {pi}.")
+                add_editable("долина", pi, obj, 0)
+            elif obj.get("k"):
+                raise ValueError(f"Лишняя геометрия украшения долины {pi}.")
+        if manifest["version"] < 14 and [row[4] for row in editable] != list(range(grid_count)):
+            raise ValueError("Неверная последовательность ссылок на сетки.")
+        if {row[4] for row in editable} != set(range(grid_count)):
+            raise ValueError("Неверные ссылки на общие редактируемые сетки.")
+        grids = []
+        for grid_index in range(grid_count):
             if len(data) - offset < 36:
                 raise ValueError("Оборван заголовок редактируемой сетки.")
             nx, ny, nz, size, ox, oy, oz, raw_size, packed_size = struct.unpack_from("<3if3f2i", data, offset)
@@ -242,17 +284,22 @@ def models(directory):
             if (not (0 < nx and 0 < ny and 0 < nz and cells <= 6_000_000 and raw_size == cells and
                     math.isfinite(size) and 0 < size <= 1 and all(map(math.isfinite, (ox, oy, oz))) and
                     packed_size > 0 and packed_size <= len(data) - offset)):
-                raise ValueError(f"Неверная сетка редактируемой модели в месте {si}.")
+                raise ValueError(f"Неверная сетка {grid_index}.")
             decoder = zlib.decompressobj(wbits=-15)
             raw = decoder.decompress(data[offset:offset + packed_size], raw_size + 1)
             offset += packed_size
-            if len(raw) != raw_size or not decoder.eof or decoder.unused_data or any(v > len(obj["styles"]) for v in raw):
-                raise ValueError(f"Повреждённая сетка или ссылка на стиль в месте {si}.")
+            if len(raw) != raw_size or not decoder.eof or decoder.unused_data:
+                raise ValueError(f"Повреждённая сетка {grid_index}.")
+            grids.append(((nx, ny, nz, size, ox, oy, oz), raw))
+        grid_summary = []
+        for si, oi, obj, slot, index in editable:
+            shape, raw = grids[index]
+            if any(v > len(obj["styles"]) for v in raw):
+                raise ValueError(f"Сетка ссылается на отсутствующую часть объекта {si}/{oi}.")
             grid_summary.append({"site": si, "object": oi, "slot": slot, "name": obj["displayName"],
-                                 "shape": (nx, ny, nz), "voxel_m": size, "origin": (ox, oy, oz),
-                                 "filled": sum(value != 0 for value in raw), "parts": len(obj["styles"])})
-        print(f"Редактируемые сетки: {grid_count}; заполненные клетки "
-              f"{sum(model['filled'] for model in grid_summary):,}.")
+                                 "shape": shape[:3], "voxel_m": shape[3], "origin": shape[4:],
+                                 "filled": len(raw) - raw.count(0), "parts": len(obj["styles"])})
+        print(f"Редактируемые сетки: {grid_count}; ссылок {len(editable)}.")
         for model in grid_summary:
             print(f"  место {model['site']} объект {model['object']} сетка {model['slot']}: {model['name']}, "
                   f"{model['shape']} × {model['voxel_m']:g} м, "

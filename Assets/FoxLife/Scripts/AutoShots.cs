@@ -687,7 +687,7 @@ namespace FoxLife
                 int registeredStreetLampLights = 0;
                 var nightLamps = FindObjectsByType<Styleable>(FindObjectsSortMode.None)
                     .Where(s => s != null && s.fromBakedEditable && s.displayName == "Фонарь").ToArray();
-                bool streetLampNight = nightLamps.Length == 81;
+                bool streetLampNight = nightLamps.Length == 153;
                 foreach (var lamp in nightLamps)
                 {
                     var light = lamp.GetComponentInChildren<Light>();
@@ -697,8 +697,8 @@ namespace FoxLife
                         glass != null && Props.Lanterns.Contains(glass) && glass.GetColor("_Highlight").maxColorComponent > 0.01f;
                     if (light != null && Props.LampLights.Contains(light)) registeredStreetLampLights++;
                 }
-                Expect("baked.street-lamp-night-light", streetLampNight && registeredStreetLampLights == 81,
-                    $"Ночью включены все фонари ({registeredStreetLampLights}/81), стекло зарегистрировано и светится.");
+                Expect("baked.street-lamp-night-light", streetLampNight && registeredStreetLampLights == 153,
+                    $"Ночью включены все фонари ({registeredStreetLampLights}/153), стекло зарегистрировано и светится.");
                 var campsiteLights = FindObjectsByType<Light>(FindObjectsSortMode.None)
                     .Where(light => light != null && light.gameObject.name == "огонь" &&
                         light.transform.parent != null && light.transform.parent.name == "Костёр").ToArray();
@@ -1339,13 +1339,17 @@ namespace FoxLife
             var wells = editableProps.Where(s => s.displayName == "Колодец").ToArray();
             var parasols = editableProps.Where(s => s.displayName == "Зонтик").ToArray();
             var streetLamps = editableProps.Where(s => s.displayName == "Фонарь").ToArray();
+            // После заселения и пересчёта троп фонари на новых участках и дорогах исчезают.
+            int expectedLamps = WorldFile.Data.sites.Sum(site => site.objs.Count(obj =>
+                obj.k == WorldFile.BakedEditable && obj.displayName == "Фонарь")) +
+                WorldFile.Data.valleyProps.Count(p => p.k == "StreetLamp" && Town.ResolvePropPosition(g.house, p, out _));
             var marketStalls = editableProps.Where(s => s.displayName == "Рыночный прилавок").ToArray();
             var windmills = bakedStyles.Where(s => s.displayName == "Мельница").ToArray();
             var tents = bakedStyles.Where(s => s.displayName == "Палатка").ToArray();
-            Expect("baked.editable-prop-counts", wells.Length == 11 && parasols.Length == 1 &&
-                streetLamps.Length == 81 && marketStalls.Length == 7,
-                $"Запечено редактируемых объектов: колодцев {wells.Length}/11, зонтиков {parasols.Length}/1, " +
-                $"фонарей {streetLamps.Length}/81, прилавков {marketStalls.Length}/7.");
+            Expect("baked.editable-prop-counts", wells.Length == 12 && parasols.Length == 3 &&
+                streetLamps.Length == expectedLamps && marketStalls.Length == 7,
+                $"Запечено редактируемых объектов: колодцев {wells.Length}/12, зонтиков {parasols.Length}/3, " +
+                $"фонарей {streetLamps.Length}/{expectedLamps}, прилавков {marketStalls.Length}/7.");
             bool tentsReady = tents.Length == 4 && tents.All(t => t.parts.Count == 4 &&
                 new[] { "Ткань", "Вход", "Коврик", "Колышки" }.Select((name, i) => t.parts[i].name == name &&
                     t.parts[i].renderers.Count > 0 && t.parts[i].renderers.All(r => r != null &&
@@ -1382,6 +1386,67 @@ namespace FoxLife
                 $"положение осей прошло: {string.Join(", ", millAxisValid)}; углы за 1 с: " +
                 string.Join(", ", millAngles.Select(angle => angle.ToString("0.0"))) +
                 $"; всего Spinner у мельниц: {allMillSpinners.Length}");
+            var valleyBaked = WorldFile.Data.valleyProps.Where(p => WorldFile.IsBakedValleyKind(p.k)).ToArray();
+            bool valleyIdentity = valleyBaked.Length == 75 && valleyBaked.All(p => p.baked?.k == WorldFile.BakedEditable) &&
+                valleyBaked.Select(p => p.baked.id).Distinct().Count() == 75 &&
+                valleyBaked.All(p => p.baked.partIds.Length == p.baked.styles.Length);
+            Expect("baked.valley-shared-geometry-and-ids", valleyIdentity && Town.BakedValleyRecipeCalls == 0,
+                $"Записи долины: {valleyBaked.Length}, вызовы перенесённых рецептов: {Town.BakedValleyRecipeCalls}.");
+            bool shared = valleyBaked.Where(p => p.k == "StreetLamp").Select(p => p.baked.i[0]).Distinct().Count() == 1 &&
+                valleyBaked.Where(p => p.k == "Parasol").Select(p => p.baked.i[0]).Distinct().Count() == 1;
+            Expect("baked.valley-shared-grid", shared, "Одинаковые фонари и зонтики используют общую сетку.");
+            var lampMeshes = streetLamps.Select(t => t.parts[0].renderers[0].GetComponent<MeshFilter>().sharedMesh).Distinct().Count();
+            bool separateMaterials = streetLamps.Select(t => t.parts[0].mat).Distinct().Count() == streetLamps.Length;
+            Expect("baked.valley-shared-mesh-independent-material", lampMeshes == 1 && separateMaterials,
+                $"Общих мешей фонарей: {lampMeshes}, отдельных материалов: {streetLamps.Select(t => t.parts[0].mat).Distinct().Count()}.");
+            bool savedStyles = false, oldKeys = false, lotEdits = false;
+            var valleyLamps = streetLamps.Where(t => t.bakedId != null && t.bakedId.StartsWith("map/valley/")).ToArray();
+            if (valleyLamps.Length >= 2 && wells.Length > 0)
+            {
+                var one = valleyLamps[0]; var two = valleyLamps[1];
+                var beforeOne = one.Get(0).Clone(); var beforeTwo = two.Get(0).Clone();
+                var changed = beforeOne.Clone(); changed.c1 = new Color(0.11f, 0.32f, 0.71f, 1);
+                bool notify = Styleable.notify; Styleable.notify = false;
+                try
+                {
+                    SaveSystem.ApplySurfaceStyles(new System.Collections.Generic.List<Styleable> { one, two },
+                        new System.Collections.Generic.List<SaveSurface> {
+                            new SaveSurface { name = "Фонарь", styles = new System.Collections.Generic.List<StyleData> { changed } }
+                        });
+                    bool legacy = one.Get(0).c1 == changed.c1 && two.Get(0).c1 == beforeTwo.c1;
+                    one.SetStyle(0, beforeOne);
+                    SaveSystem.ApplySurfaceStyles(new System.Collections.Generic.List<Styleable> { two, one },
+                        new System.Collections.Generic.List<SaveSurface> {
+                            new SaveSurface { name = "Прежнее имя", id = one.bakedId,
+                                partIds = new[] { one.parts[0].id },
+                                styles = new System.Collections.Generic.List<StyleData> { changed } }
+                        });
+                    savedStyles = legacy && one.Get(0).c1 == changed.c1 && two.Get(0).c1 == beforeTwo.c1;
+                    var pr = one.GetComponent<PropRecipe>();
+                    oldKeys = pr != null && Game.MatchesPropKey(one.transform, one.bakedId) &&
+                        Game.MatchesPropKey(one.transform, Game.LegacyPropKey(one.transform));
+                }
+                finally { one.SetStyle(0, beforeOne); Styleable.notify = notify; }
+                var wellRec = wells.Select(w => w.GetComponent<PropRecipe>()).FirstOrDefault(p => p != null && p.rec.lot >= 0);
+                if (wellRec != null)
+                {
+                    var r = wellRec.rec; int lot = r.lot;
+                    var probe = new WorldFile.VPropRec { x = r.x, y = r.y, z = r.z, lot = lot, lk = r.lk, le = r.le - 1f };
+                    bool removed = Town.Lots[lot].removed;
+                    try
+                    {
+                        bool moved = Town.ResolvePropPosition(g.house, probe, out var p) &&
+                            Mathf.Abs(p.y - (r.y + Town.LotElev(lot) - r.le + 1f)) < 0.001f;
+                        Town.Lots[lot].removed = true;
+                        lotEdits = moved && !Town.ResolvePropPosition(g.house, probe, out _);
+                    }
+                    finally { Town.Lots[lot].removed = removed; }
+                }
+            }
+            Expect("baked.valley-save-compatibility", savedStyles && oldKeys,
+                "Старые стили и ключи удаления распознаются, новые стили сопоставляются по идентификаторам.");
+            Expect("baked.valley-lot-edits", lotEdits,
+                "Украшение следует за высотой участка и исчезает при его удалении.");
             Expect("baked.editable-props-no-recipes-stayed", Landmarks.EditableMapRecipeCalls == editableMapRecipeCallsAfterLoad,
                 $"После загрузки не запускались рецепты перенесённых объектов ({Landmarks.EditableMapRecipeCalls} вызовов).");
             Expect("baked.static-landmarks-no-recipes-stayed", Landmarks.StaticMapRecipePlaybackCalls == staticMapRecipeCallsAfterLoad,
@@ -1420,7 +1485,7 @@ namespace FoxLife
             Expect("baked.editable-prop-style-isolation", isolatedStyle,
                 "Перекраска одного колодца, фонаря или прилавка не меняет материал и стиль другого экземпляра.");
             int raySelectedParts = 0, nonEmptyParts = 0, emptyParts = 0;
-            bool partRenderersValid = true, lampFlowersEmpty = streetLamps.Length == 81;
+            bool partRenderersValid = true, lampFlowersEmpty = streetLamps.Length == expectedLamps;
             foreach (var editable in editableProps)
                 for (int partIndex = 0; partIndex < editable.parts.Count; partIndex++)
                 {

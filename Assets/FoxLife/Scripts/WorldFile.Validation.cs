@@ -355,6 +355,21 @@ namespace FoxLife
                 Require(Index(overlap.a, d.sites.Count + d.valleyProps.Count) && Index(overlap.b, d.sites.Count + d.valleyProps.Count),
                     "Пересечение ссылается на отсутствующее место.");
             foreach (var prop in d.valleyProps) ValidateProp(d, prop);
+            if (d.version >= 14)
+            {
+                var ids = new HashSet<string>(StringComparer.Ordinal);
+                void Identity(ObjRec obj)
+                {
+                    Require(!string.IsNullOrEmpty(obj.id) && ids.Add(obj.id) && obj.partIds?.Length == obj.styles.Length,
+                        "Повторяющийся или отсутствующий идентификатор редактируемого объекта.");
+                    var parts = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (string part in obj.partIds)
+                        Require(!string.IsNullOrEmpty(part) && parts.Add(part), "Повторяющийся идентификатор части.");
+                }
+                foreach (var site in d.sites) foreach (var obj in site.objs)
+                    if (obj.k == BakedEditable || obj.k == BakedComposite) Identity(obj);
+                foreach (var prop in d.valleyProps) if (prop.baked?.k == BakedEditable) Identity(prop.baked);
+            }
             foreach (var decor in d.valleyDecor) Require(Index(decor.k, 4), "Неизвестный вид лесного украшения долины.");
         }
 
@@ -584,7 +599,7 @@ namespace FoxLife
                 Require(d.version >= HouseGeometryVersion && obj.i?.Length == 2 && obj.i[1] >= 1 && obj.i[1] <= 2,
                     $"Неверная запись запечённого дома в месте №{site}.");
             if (IsStaticRecipe(obj.k))
-                Require(d.version < Version && (obj.k != "House" || d.version == 4),
+                Require(d.version < 13 && (obj.k != "House" || d.version == 4),
                     $"Рецепт статической постройки «{obj.k}» в месте №{site} недопустим для этой версии карты.");
             var shape = objectShapes[obj.k];
             Require(obj.i?.Length == shape.ints, $"Неверные параметры постройки «{obj.k}», место №{site}.");
@@ -643,6 +658,16 @@ namespace FoxLife
             Floats(prop.a, n, "valleyProps.a", optional: n == 0);
             Require(prop.k.Length == 0 || prop.lot == -1 || Index(prop.lot, d.valleyLots.Count) && d.valleyLots[prop.lot].kind == prop.lk,
                 "Украшение долины ссылается на отсутствующий участок или неверный вид участка.");
+            if (d.version >= 14 && IsBakedValleyKind(prop.k))
+            {
+                Require(prop.baked != null && prop.baked.k == BakedEditable, "Нет запечённой геометрии украшения долины.");
+                ValidateObject(d, prop.baked, -1);
+                var f = prop.baked.f;
+                Require(f[0] == prop.x && f[1] == prop.y && f[2] == prop.z && f[3] == prop.yaw,
+                    "Положение запечённого украшения не совпадает с записью долины.");
+            }
+            else Require(prop.baked == null || string.IsNullOrEmpty(prop.baked.k),
+                "Неожиданная геометрия украшения долины.");
             if (prop.blk == null) return;
             Require(prop.blk.Length % 4 == 0, "Неверная длина массива занятых клеток украшения.");
             for (int i = 0; i < prop.blk.Length; i += 4)

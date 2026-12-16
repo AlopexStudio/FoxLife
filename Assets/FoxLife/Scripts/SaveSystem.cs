@@ -72,7 +72,8 @@ namespace FoxLife
     [Serializable]
     public class SaveSurface
     {
-        public string name;
+        public string name, id;
+        public string[] partIds;
         public List<StyleData> styles = new List<StyleData>();
     }
 
@@ -346,6 +347,42 @@ namespace FoxLife
                 }
         }
 
+        internal static void ApplySurfaceStyles(List<Styleable> surfaces, List<SaveSurface> saved)
+        {
+            if (saved == null) return;
+            // Старые сохранения сопоставляют поверхности по имени и порядку внутри имени.
+            var surfByName = new Dictionary<string, List<Styleable>>();
+            foreach (var sf in surfaces) { if (!surfByName.TryGetValue(sf.displayName, out var l)) surfByName[sf.displayName] = l = new List<Styleable>(); l.Add(sf); }
+            var surfById = new Dictionary<string, Styleable>();
+            foreach (var sf in surfaces)
+                if (!string.IsNullOrEmpty(sf.bakedId)) surfById.Add(sf.bakedId, sf);
+            var used = new Dictionary<string, int>();
+            foreach (var ss in saved)
+            {
+                List<Styleable> l = null;
+                if (ss.name != null) surfByName.TryGetValue(ss.name, out l);
+                if (l == null && string.IsNullOrEmpty(ss.id)) continue;
+                int n = 0;
+                if (ss.name != null) { used.TryGetValue(ss.name, out n); used[ss.name] = n + 1; }
+                if (!string.IsNullOrEmpty(ss.id))
+                {
+                    if (!surfById.TryGetValue(ss.id, out var target) || ss.styles == null) continue;
+                    if (ss.partIds == null) { ApplyStyles(target, ss.styles); continue; }
+                    var indices = new Dictionary<string, int>();
+                    for (int i = 0; i < target.parts.Count; i++)
+                        if (!string.IsNullOrEmpty(target.parts[i].id)) indices.Add(target.parts[i].id, i);
+                    for (int i = 0; i < ss.partIds.Length && i < ss.styles.Count; i++)
+                        if (ss.partIds[i] != null && indices.TryGetValue(ss.partIds[i], out int part) && ss.styles[i] != null)
+                        {
+                            ss.styles[i].pattern = Mathf.Clamp(ss.styles[i].pattern, 0, Patterns.Count - 1);
+                            target.SetStyle(part, ss.styles[i]);
+                        }
+                }
+                else if (l != null && n < l.Count) ApplyStyles(l[n], ss.styles);
+            }
+
+        }
+
         static void ApplyStyles(Styleable st, List<StyleData> styles)
         {
             if (styles == null) return;
@@ -422,7 +459,8 @@ namespace FoxLife
                     if (r.cells.Count > 0)
                         s.rooms.Add(new SaveRoom { level = r.level, x = r.cells[0].x, z = r.cells[0].y, name = r.name, roofType = r.roofType, roofDir = r.roofDir, roofPitch = r.roofPitch, floor = r.st.Get(0).Clone(), wall = r.st.Get(1).Clone() });
                 foreach (var st in g.house.Surfaces())
-                    s.surfaces.Add(new SaveSurface { name = st.displayName, styles = Styles(st) });
+                    s.surfaces.Add(new SaveSurface { name = st.displayName, id = st.bakedId,
+                        partIds = st.bakedId == null ? null : st.parts.ConvertAll(p => p.id).ToArray(), styles = Styles(st) });
                 foreach (var p in g.ui.housePalette) s.palette.Add(p.Clone());
                 return JsonUtility.ToJson(s, pretty);
             }
@@ -582,20 +620,7 @@ namespace FoxLife
                 }
             foreach (var lot in g.house.lots) g.house.RebuildRoofs(lot);
             var surfaces = g.house.Surfaces();
-            // по имени и по порядку внутри имени: n-я «Крыша» сохранения — n-й крыше города. Раньше искали по общему
-            // порядку: если фонари и кусты шли в другом порядке, поиск проскакивал крыши, и у всех домов оставалась
-            // крыша по умолчанию — одинаковая рыжая
-            var surfByName = new Dictionary<string, List<Styleable>>();
-            foreach (var sf in surfaces) { if (!surfByName.TryGetValue(sf.displayName, out var l)) surfByName[sf.displayName] = l = new List<Styleable>(); l.Add(sf); }
-            var used = new Dictionary<string, int>();
-            foreach (var ss in s.surfaces)
-            {
-                if (ss.name == null || !surfByName.TryGetValue(ss.name, out var l)) continue;
-                used.TryGetValue(ss.name, out int n);
-                if (n >= l.Count) continue;
-                ApplyStyles(l[n], ss.styles);
-                used[ss.name] = n + 1;
-            }
+            ApplySurfaceStyles(surfaces, s.surfaces);
 
             yield return null;
             g.loadingText = "Расставляем мебель…";

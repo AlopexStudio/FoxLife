@@ -172,28 +172,41 @@ namespace FoxLife
         }
 
         /// <summary>Строит украшение долины по записи карты (если его участок цел).</summary>
-        static void PlayProp(House h, WorldFile.VPropRec r)
+        internal static int BakedValleyRecipeCalls;
+
+        internal static bool ResolvePropPosition(House h, WorldFile.VPropRec r, out Vector3 pos)
         {
-            var root = h.propsRoot;
-            var pos = new Vector3(r.x, r.y, r.z);
+            pos = new Vector3(r.x, r.y, r.z);
             if (r.lot >= 0)
             {
-                if (!Alive(r.lot, (LotKind)r.lk)) return;
-                if ((LotKind)r.lk == LotKind.Home && Lots[r.lot].template < 0) return;
+                if (!Alive(r.lot, (LotKind)r.lk)) return false;
+                if ((LotKind)r.lk == LotKind.Home && Lots[r.lot].template < 0) return false;
                 pos.y += LotElev(r.lot) - r.le; // участок подняли или опустили в редакторе — украшение вместе с ним
             }
             else if (WorldFile.Loaded && LiveAt(r.x, r.z)) // без карты (запекание) LiveAt — везде; высота — из записи
             {
                 // правка редактора города: на новом жилом участке, дороге или в ручье украшений не бывает
                 int lot = LotIdAt(r.x, r.z);
-                if (r.k == "StreetLamp" && ((lot >= 0 && Lots[lot].kind == LotKind.Home) || OnRoad(r.x, r.z) || IsCreek(r.x, r.z))) return;
+                if (r.k == "StreetLamp" && ((lot >= 0 && Lots[lot].kind == LotKind.Home) || OnRoad(r.x, r.z) || IsCreek(r.x, r.z))) return false;
                 if (r.k != "Bridge" && r.k != "LilyPads" && r.k != "Windmill" && r.k != "AncientTree") pos.y = h.terrain.GroundAt(r.x, r.z);
             }
-            BenchProbe.Hit(WorldSource.ValleyProps, WorldStep.Generate);
+            return true;
+        }
+
+        static void PlayProp(House h, WorldFile.VPropRec r)
+        {
+            if (!ResolvePropPosition(h, r, out var pos)) return;
+            var root = h.propsRoot;
             BenchProbe.Hit(WorldSource.ValleyProps, WorldStep.Represent);
             float A(int i, float def = 0f) => r.a != null && i < r.a.Length ? r.a[i] : def;
             Styleable st;
-            switch (r.k)
+            if (r.baked?.k == WorldFile.BakedEditable)
+                st = Landmarks.RestoreEditable(r.baked, WorldFile.Data.strings, root, pos - new Vector3(r.x, r.y, r.z));
+            else
+            {
+                if (WorldFile.Loaded && WorldFile.IsBakedValleyKind(r.k)) BakedValleyRecipeCalls++;
+                BenchProbe.Hit(WorldSource.ValleyProps, WorldStep.Generate);
+                switch (r.k)
             {
                 case "Bridge": st = Props.Bridge(root, pos, r.yaw, A(0), A(1), r.s == "w"); break;
                 case "ClockTower": st = Props.ClockTower(root, pos, r.yaw); break;
@@ -216,6 +229,7 @@ namespace FoxLife
                 case "Bush": st = Props.Bush(root, pos, (int)A(0)); break;
                 case "Rock": st = Props.Rock(root, pos, (int)A(0), A(1, 1f)); break;
                 default: Debug.LogWarning("FoxLife: неизвестное украшение долины " + r.k); return;
+                }
             }
             st.gameObject.AddComponent<PropRecipe>().rec = r;
             if (r.blk != null)

@@ -17,6 +17,8 @@ namespace FoxLife
             public Vector3 origin;
             public int nx, ny, nz;
             public byte[] cells;
+            internal string meshKey;
+            internal int keyPartCount;
         }
 
         /// <summary>Перехват сетки редактируемой постройки при запекании карты.</summary>
@@ -288,6 +290,7 @@ namespace FoxLife
 
         static string GridKey(BakedGrid grid, int partCount)
         {
+            if (grid.meshKey != null && grid.keyPartCount == partCount) return grid.meshKey;
             using var sha = System.Security.Cryptography.SHA256.Create();
             var head = new List<byte>();
             head.AddRange(System.BitConverter.GetBytes(grid.size)); head.AddRange(System.BitConverter.GetBytes(grid.origin.x));
@@ -297,7 +300,8 @@ namespace FoxLife
             byte[] header = head.ToArray();
             var bytes = new byte[header.Length + grid.cells.Length]; System.Buffer.BlockCopy(header, 0, bytes, 0, header.Length);
             System.Buffer.BlockCopy(grid.cells, 0, bytes, header.Length, grid.cells.Length);
-            return System.Convert.ToBase64String(sha.ComputeHash(bytes));
+            grid.keyPartCount = partCount;
+            return grid.meshKey = System.Convert.ToBase64String(sha.ComputeHash(bytes));
         }
 
         static GameObject MakeVoxelObject(Transform space, Mesh mesh, List<Material> mats, float vox, Transform parentOverride)

@@ -1,4 +1,4 @@
-"""Проверка миграций запечённой геометрии, включая формат 12 → 13."""
+"""Проверка миграций запечённой геометрии, включая формат 13 → 14."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -55,6 +55,8 @@ def check(before, after):
         check_1212(old_dir, new_dir, old, new)
     elif (old["version"], new["version"]) == (12, 13):
         check_1213(old_dir, new_dir, old, new)
+    elif (old["version"], new["version"]) == (13, 14):
+        check_1314(old_dir, new_dir, old, new)
     else:
         raise AssertionError(f"Неподдерживаемый переход форматов: {old['version']} → {new['version']}.")
 
@@ -735,7 +737,7 @@ def check_changed_count(before, unity, project, scratch):
     subprocess.run(command, check=True)
     migrated_dir = resolve_world(map_root)
     migrated = read_manifest(migrated_dir)
-    assert migrated["version"] == 13
+    assert migrated["version"] == 14
     assert sum(obj["k"] == "Garden" for site in migrated["sites"] for obj in site["objs"]) == 0
     duplicate = migrated["sites"][change_site]["objs"][duplicate_index]
     if change_kind == "Campsite":
@@ -793,7 +795,7 @@ def check_changed_count(before, unity, project, scratch):
     subprocess.run(repeat_command, check=True)
     repeated_dir = resolve_world(map_root)
     repeated = read_manifest(repeated_dir)
-    assert repeated["version"] == 13
+    assert repeated["version"] == 14
     assert raw_parts(repeated_dir) == before_repeat_parts
     assert polygon_arrays(repeated_dir) == before_repeat_meshes
     assert raw_grids(repeated_dir) == before_repeat_grids
@@ -801,6 +803,83 @@ def check_changed_count(before, unity, project, scratch):
     print(f"Изменённое количество прошло запекание: добавлен рецепт {change_kind}, "
           f"{expected_parts} моделей; "
           f"прежние части BakedModel сохранены ({preserved_models}).")
+
+
+def check_1314(old_dir, new_dir, old, new):
+    # Все слои, следы, участки и исходные записи остаются на своих местах.
+    for key in old.keys() - {"version", "sha256", "sites", "strings", "valleyProps"}:
+        assert old[key] == new[key], key
+    assert {k: v for k, v in old["sha256"].items() if k != "geometry"} == {
+        k: v for k, v in new["sha256"].items() if k != "geometry"}
+    assert new["strings"][:len(old["strings"])] == old["strings"]
+    assert len(old["sites"]) == len(new["sites"])
+    for a, b in zip(old["sites"], new["sites"]):
+        assert {k: v for k, v in a.items() if k != "objs"} == {k: v for k, v in b.items() if k != "objs"}
+        assert len(a["objs"]) == len(b["objs"])
+        for src, dst in zip(a["objs"], b["objs"]):
+            assert src == {k: v for k, v in dst.items() if k not in ("id", "partIds")}, src["k"]
+    old_grids, new_grids = raw_grids(old_dir), raw_grids(new_dir)
+    assert len(new_grids) >= len(old_grids)
+    assert all(grid_equal(a, b) for a, b in zip(old_grids, new_grids))
+    assert raw_parts(old_dir) == raw_parts(new_dir)
+    assert polygon_arrays(old_dir) == polygon_arrays(new_dir)
+    assert len(old["valleyProps"]) == len(new["valleyProps"])
+    counts, refs, ids = Counter(), defaultdict(set), set()
+    for src, dst in zip(old["valleyProps"], new["valleyProps"]):
+        assert src == {k: v for k, v in dst.items() if k != "baked"}, src["k"]
+        if src["k"] not in ("StreetLamp", "Well", "Parasol"):
+            assert not (dst.get("baked") or {}).get("k")
+            continue
+        obj = dst["baked"]
+        assert obj["k"] == "BakedEditable" and obj["f"] == [src["x"], src["y"], src["z"], src["yaw"]]
+        assert obj["id"] and obj["id"] not in ids and len(set(obj["partIds"])) == len(obj["styles"])
+        ids.add(obj["id"])
+        counts[src["k"]] += 1
+        refs[src["k"]].add(obj["i"][0])
+        assert all(v <= len(obj["styles"]) for v in zlib.decompress(new_grids[obj["i"][0]][8], wbits=-15))
+        if src["k"] == "StreetLamp":
+            light, = obj["components"]
+            assert light["kind"] == "Light" and light["part"] == 1 and light["type"] == 2
+            assert obj["lanternParts"] == [1] and len(light["v"]) == 6 and all(
+                math.isclose(a, b, abs_tol=1e-6) for a, b in zip(light["v"], [8, 1.3, 0, 1, 0.82, 0.55]))
+        if src["k"] == "Parasol":
+            color = obj["styleData"][4:7]
+            expected = bytes.fromhex(src["s"].lstrip("#"))
+            assert all(math.isclose(c, b / 255, abs_tol=1e-6) for c, b in zip(color, expected))
+    assert counts == {"StreetLamp": 72, "Well": 1, "Parasol": 2}
+    assert len(refs["StreetLamp"]) == len(refs["Parasol"]) == 1
+    print(f"Формат 13 → 14: {dict(counts)}, общих сеток {len(new_grids)}, прежних {len(old_grids)}.")
+
+
+def check_valley_count(source, unity, project, scratch):
+    source_dir = resolve_world(source)
+    manifest = read_manifest(source_dir)
+    assert manifest["version"] == 13
+    scratch.mkdir(parents=True)
+    edited = copy.deepcopy(manifest)
+    for kind in ("StreetLamp", "Well", "Parasol"):
+        prop = copy.deepcopy(next(p for p in edited["valleyProps"] if p["k"] == kind))
+        edited["valleyProps"].append(prop)
+    raw = (json.dumps(edited, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+    generation = hashlib.sha256(raw).hexdigest()
+    root = scratch / "map"
+    directory = root / "generations" / generation
+    directory.mkdir(parents=True)
+    for path in source_dir.iterdir():
+        if path.is_file() and path.name not in ("world.json",) and not path.name.endswith(".meta"):
+            shutil.copyfile(path, directory / path.name)
+    (directory / "world.json").write_bytes(raw)
+    (root / "active.txt").write_text(generation + "\n", encoding="ascii", newline="\n")
+    log = scratch / "migration.log"
+    subprocess.run([str(unity), "-batchmode", "-quit", "-projectPath", str(project),
+                    "-executeMethod", "FoxLifeSetup.UpgradeWorldGeometryAtPath",
+                    "-foxgeometry-root", str(root), "-logFile", str(log)], check=True)
+    result = read_manifest(resolve_world(root))
+    for prop in result["valleyProps"][-3:]:
+        peers = [p for p in result["valleyProps"][:-3] if p["k"] == prop["k"] and p["s"] == prop["s"]]
+        assert peers and prop["baked"]["i"] == peers[0]["baked"]["i"]
+        assert prop["baked"]["id"] not in {p["baked"]["id"] for p in peers}
+    print("Добавленные фонарь, колодец и зонтик получили отдельные идентификаторы и общие сетки.")
 
 
 def check_repeat_migration(source, unity, project, scratch):
@@ -821,7 +900,7 @@ def check_repeat_migration(source, unity, project, scratch):
     assert "тестовая геометрия опубликована" in text and "Exception:" not in text and "error CS" not in text
     after_dir = resolve_world(scratch)
     after_manifest = read_manifest(after_dir)
-    assert manifest["version"] == after_manifest["version"] == 13
+    assert manifest["version"] == after_manifest["version"] and manifest["version"] in (13, 14)
     assert manifest["strings"] == after_manifest["strings"]
     for old_site, new_site in zip(manifest["sites"], after_manifest["sites"]):
         for old_obj, new_obj in zip(old_site["objs"], new_site["objs"]):
@@ -833,6 +912,10 @@ def check_repeat_migration(source, unity, project, scratch):
     assert before == raw_parts(after_dir), "Повторная миграция изменила Vox-модели"
     assert meshes == polygon_arrays(after_dir), "Повторная миграция изменила массивы полигональной геометрии"
     assert grids == raw_grids(after_dir), "Повторная миграция изменила редактируемые сетки"
+    assert manifest["valleyProps"] == after_manifest["valleyProps"], "Повторная миграция изменила украшения долины"
+    for a, b in zip(manifest["sites"], after_manifest["sites"]):
+        for x, y in zip(a["objs"], b["objs"]):
+            assert x.get("id") == y.get("id") and x.get("partIds") == y.get("partIds")
     print(f"Повторная миграция сохранила {len(before)} Vox-моделей и {len(meshes)} полигональных мешей.")
 
 
@@ -891,8 +974,10 @@ if __name__ == "__main__":
     parser.add_argument("after", type=Path, help="Корень новой карты с active.txt")
     parser.add_argument("--changed-count-test", action="store_true",
                         help="Добавить огород или кемпинг и башню с шаром к копии исходной карты")
+    parser.add_argument("--valley-count-test", action="store_true",
+                        help="Добавить по одной записи трёх видов в копию карты 13 и проверить общие сетки")
     parser.add_argument("--repeat-migration-test", action="store_true",
-                        help="Повторно мигрировать копию карты формата 13 и сравнить всю геометрию")
+                        help="Повторно мигрировать копию текущей карты и сравнить всю геометрию")
     parser.add_argument("--balloon-with-balloon-test", action="store_true",
                         help="Добавить BalloonTower с шаром в копию карты 10 и проверить её запекание")
     parser.add_argument("--repair-published-editable-indices", action="store_true",
@@ -910,6 +995,10 @@ if __name__ == "__main__":
             parser.error(f"Временная папка должна быть новой: {args.scratch}")
         args.scratch.mkdir(parents=True)
         check_changed_count(args.before, args.unity, args.project, args.scratch)
+    if args.valley_count_test:
+        if args.scratch.exists():
+            parser.error(f"Временная папка должна быть новой: {args.scratch}")
+        check_valley_count(args.before, args.unity, args.project, args.scratch)
     if args.repeat_migration_test:
         if args.scratch.exists():
             parser.error(f"Временная папка должна быть новой: {args.scratch}")

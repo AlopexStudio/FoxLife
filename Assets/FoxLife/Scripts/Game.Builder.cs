@@ -268,7 +268,13 @@ namespace FoxLife
 
         // ---------- декорации ----------
 
-        static string PropKey(Transform t)
+        internal static string PropKey(Transform t)
+        {
+            var id = t.GetComponent<PropRecipe>()?.rec?.baked?.id;
+            return !string.IsNullOrEmpty(id) ? id : LegacyPropKey(t);
+        }
+
+        internal static string LegacyPropKey(Transform t)
         {
             var p = t.position;
             return t.name + "@" + p.x.ToString("0.0", CultureInfo.InvariantCulture) + "," + p.z.ToString("0.0", CultureInfo.InvariantCulture);
@@ -300,11 +306,13 @@ namespace FoxLife
             Destroy(root.gameObject);
         }
 
+        internal static bool MatchesPropKey(Transform t, string key) => PropKey(t) == key || LegacyPropKey(t) == key;
+
         public void RemovePropByKey(string key)
         {
             if (house == null || house.propsRoot == null) return;
             foreach (Transform t in house.propsRoot)
-                if (PropKey(t) == key)
+                if (MatchesPropKey(t, key))
                 {
                     removedProps.Add(key); Unblock(t);
                     bool bridge = t.GetComponentInChildren<BridgeMark>(true) != null;

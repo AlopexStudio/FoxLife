@@ -182,7 +182,8 @@ namespace FoxLife
                     {
                         if (obj.k == BakedEditable)
                         {
-                            Require(obj.i?.Length == 1 && obj.i[0] == expectedGrid++ && obj.i[0] < grids.Length,
+                            Require(obj.i?.Length == 1 && obj.i[0] >= 0 && obj.i[0] < grids.Length &&
+                                (manifest.version >= 14 || obj.i[0] == expectedGrid++),
                                 "Неверная ссылка на редактируемую сетку.");
                             var grid = grids[obj.i[0]];
                             Require(obj.styles != null && obj.patterns != null && obj.styles.Length > 0 &&
@@ -197,14 +198,35 @@ namespace FoxLife
                             for (int slot = 0; slot < objectGridCount; slot++)
                             {
                                 int index = obj.i[3 + slot];
-                                Require(index == expectedGrid++ && index < grids.Length,
+                                Require(index >= 0 && index < grids.Length && (manifest.version >= 14 || index == expectedGrid++),
                                     "Неверная ссылка на сетку составной постройки.");
                                 foreach (byte cell in grids[index].cells) Require(cell <= obj.styles.Length,
                                     "Сетка составной постройки ссылается на отсутствующую часть стиля.");
                             }
                         }
                     }
-                Require(expectedGrid == grids.Length, "Число редактируемых сеток не совпадает с манифестом.");
+                if (manifest.version >= 14)
+                {
+                    var used = new HashSet<int>();
+                    foreach (var site in manifest.sites) foreach (var obj in site.objs)
+                    {
+                        if (obj.k == BakedEditable) used.Add(obj.i[0]);
+                        if (obj.k == BakedComposite) for (int i = 0; i < obj.i[2]; i++) used.Add(obj.i[3 + i]);
+                    }
+                    foreach (var prop in manifest.valleyProps)
+                        if (prop.baked?.k == BakedEditable)
+                        {
+                            Require(prop.baked.i?.Length == 1 && prop.baked.styles != null,
+                                "Неверная ссылка на сетку украшения долины.");
+                            int index = prop.baked.i[0];
+                            Require(index >= 0 && index < grids.Length, "Неверная сетка украшения долины.");
+                            used.Add(index);
+                            foreach (byte cell in grids[index].cells) Require(cell <= prop.baked.styles.Length,
+                                "Сетка украшения долины ссылается на отсутствующую часть.");
+                        }
+                    Require(used.Count == grids.Length, "В слое есть сетки без ссылок.");
+                }
+                else Require(expectedGrid == grids.Length, "Число редактируемых сеток не совпадает с манифестом.");
             }
             else
                 foreach (var site in manifest.sites) foreach (var obj in site.objs)
@@ -341,6 +363,22 @@ namespace FoxLife
             long cells = 0, filled = 0, verifyTicks = 0;
             var polygonRecords = new List<byte[]>();
             var gridRecords = new List<byte[]>();
+            var gridIndices = new Dictionary<string, int>(StringComparer.Ordinal);
+            if (previous?.grids != null)
+                foreach (var grid in previous.grids)
+                {
+                    byte[] record = WriteBakedGrid(grid);
+                    gridIndices.TryAdd(Sha256(record), gridRecords.Count);
+                    gridRecords.Add(record);
+                }
+            int SharedGrid(Voxelizer.BakedGrid grid)
+            {
+                byte[] record = WriteBakedGrid(grid);
+                string key = Sha256(record);
+                if (gridIndices.TryGetValue(key, out int index)) return index;
+                index = gridRecords.Count; gridIndices.Add(key, index); gridRecords.Add(record);
+                return index;
+            }
             var stringIndices = new Dictionary<string, int>(StringComparer.Ordinal);
             for (int i = 0; i < manifest.strings.Count; i++) stringIndices.TryAdd(manifest.strings[i], i);
             writer.Write(GeometryFile, stream =>
@@ -388,8 +426,7 @@ namespace FoxLife
                                     int oldGrid = obj.i[3 + slot];
                                     Require(previous?.grids != null && oldGrid >= 0 && oldGrid < previous.grids.Length,
                                         "Не удалось сохранить прежнюю сетку составной постройки.");
-                                    gridRecords.Add(WriteBakedGrid(previous.grids[oldGrid]));
-                                    refs[3 + slot] = gridRecords.Count - 1;
+                                    refs[3 + slot] = oldGrid;
                                 }
                                 obj.i = refs;
                             }
@@ -399,11 +436,54 @@ namespace FoxLife
                             int oldGrid = obj.i[0];
                             Require(previous?.grids != null && obj.i?.Length == 1 && oldGrid >= 0 && oldGrid < previous.grids.Length,
                                 "Не удалось сохранить прежнюю редактируемую сетку.");
-                            gridRecords.Add(WriteBakedGrid(previous.grids[oldGrid]));
-                            obj.i[0] = gridRecords.Count - 1;
+                            // Прежние сетки уже записаны в исходном порядке.
+                            EnsureEditableIds(obj, $"map/site/{site}/{manifest.sites[site].objs.IndexOf(obj)}");
                         }
-                        else if (IsStaticRecipe(obj.k) || obj.k == "Rails" || obj.k == "RailLoop") Capture(site, obj);
+                        else if (IsStaticRecipe(obj.k) || obj.k == "Rails" || obj.k == "RailLoop")
+                        {
+                            Capture(site, obj);
+                            if (obj.k == BakedEditable || obj.k == BakedComposite)
+                                EnsureEditableIds(obj, $"map/site/{site}/{manifest.sites[site].objs.IndexOf(obj)}");
+                        }
+                        if (obj.k == BakedComposite)
+                            EnsureEditableIds(obj, $"map/site/{site}/{manifest.sites[site].objs.IndexOf(obj)}");
                     }
+                var prototypes = new Dictionary<string, ObjRec>(StringComparer.Ordinal);
+                for (int pi = 0; pi < manifest.valleyProps.Count; pi++)
+                {
+                    var prop = manifest.valleyProps[pi];
+                    if (!IsBakedValleyKind(prop.k)) continue;
+                    if (prop.baked?.k != BakedEditable)
+                    {
+                        string key = prop.k == "Parasol" ? prop.k + "/" + prop.s : prop.k;
+                        if (!prototypes.TryGetValue(key, out var prototype))
+                        {
+                            int color = -1;
+                            if (prop.k == "Parasol")
+                            {
+                                if (!stringIndices.TryGetValue(prop.s, out color))
+                                { color = manifest.strings.Count; manifest.strings.Add(prop.s); stringIndices.Add(prop.s, color); }
+                            }
+                            prototype = new ObjRec { k = prop.k == "StreetLamp" ? "PStreetLamp" :
+                                prop.k == "Well" ? "PWell" : "PParasol", f = new[] { 0f, 0f, 0f, 0f },
+                                i = color < 0 ? Array.Empty<int>() : new[] { color } };
+                            Capture(-1, prototype);
+                            prototypes.Add(key, prototype);
+                        }
+                        prop.baked = new ObjRec { k = BakedEditable, displayName = prototype.displayName,
+                            i = (int[])prototype.i.Clone(), f = new[] { prop.x, prop.y, prop.z, prop.yaw },
+                            styles = (int[])prototype.styles.Clone(), patterns = (int[])prototype.patterns.Clone(),
+                            styleData = (float[])prototype.styleData.Clone(), lanternParts = prototype.lanternParts,
+                            components = prototype.components };
+                    }
+                    else
+                    {
+                        Require(prop.baked.k == BakedEditable && previous?.grids != null &&
+                            prop.baked.i?.Length == 1 && prop.baked.i[0] >= 0 && prop.baked.i[0] < previous.grids.Length,
+                            "Неверная прежняя сетка украшения долины.");
+                    }
+                    EnsureEditableIds(prop.baked, $"map/valley/{pi}");
+                }
                 output.Write(polygonRecords.Count);
                 foreach (byte[] record in polygonRecords) output.Write(record);
                 output.Write(gridRecords.Count);
@@ -414,7 +494,7 @@ namespace FoxLife
                 void Capture(int site, ObjRec obj)
                 {
                     int first = parts;
-                    int depth = Landmarks.DepthSlot(manifest.sites[site].kind, site);
+                    int depth = site < 0 ? 0 : Landmarks.DepthSlot(manifest.sites[site].kind, site);
                     bool house = obj.k == "House";
                     bool rails = obj.k == "Rails" || obj.k == "RailLoop";
                     int polygonIndex = -1;
@@ -455,7 +535,7 @@ namespace FoxLife
                     }, editable ? (styleable, grid) =>
                     {
                         Require(styleable != null && gridIndex < 0, $"Рецепт «{obj.k}» создал неверную редактируемую сетку.");
-                        gridRecords.Add(WriteBakedGrid(grid)); gridIndex = gridRecords.Count - 1;
+                        gridIndex = SharedGrid(grid);
                         obj.displayName = styleable.displayName;
                         editableTransform = new[] { styleable.transform.position.x, styleable.transform.position.y,
                             styleable.transform.position.z, styleable.transform.eulerAngles.y };
@@ -481,8 +561,7 @@ namespace FoxLife
                         if (compositeStyle == null) compositeStyle = styleable;
                         Require(compositeStyle == styleable,
                             $"Рецепт «{obj.k}» использует несколько независимых владельцев стиля.");
-                        gridRecords.Add(WriteBakedGrid(grid));
-                        compositeGrids.Add((gridRecords.Count - 1, space));
+                        compositeGrids.Add((SharedGrid(grid), space));
                     } : null,
                     composite ? (space, speed) => compositeSpinners.Add((space, speed)) : null);
                     int count = parts - first;
@@ -567,6 +646,18 @@ namespace FoxLife
             log($"ВОКСЕЛИ запечено: записей {captured}, новых частей {newParts}, прежних частей {copied}, " +
                 $"в новых частях клеток {cells}, занято {filled}, точная сверка {verifyTicks * 1000.0 / Stopwatch.Frequency:0.0} мс. " +
                 $"Всего воксельных частей {parts}, полигональных мешей {polygonRecords.Count}, слой {bytes} Б.");
+        }
+
+        internal static bool IsBakedValleyKind(string kind) => kind == "StreetLamp" || kind == "Well" || kind == "Parasol";
+
+        static void EnsureEditableIds(ObjRec obj, string fallback)
+        {
+            if (string.IsNullOrEmpty(obj.id)) obj.id = fallback;
+            if (obj.partIds == null || obj.partIds.Length == 0)
+            {
+                obj.partIds = new string[obj.styles.Length];
+                for (int i = 0; i < obj.partIds.Length; i++) obj.partIds[i] = "part/" + i;
+            }
         }
 
         static void SaveEditableStyle(Styleable styleable, ObjRec obj,
