@@ -6,12 +6,14 @@
 
 ```powershell
 python -B Tools/house_geometry.py Assets/StreamingAssets/World
-python -B Tools/test_static_geometry.py D:/FoxLife-tests/source-13 Assets/StreamingAssets/World
-python -B Tools/test_static_geometry.py D:/FoxLife-tests/source-13 Assets/StreamingAssets/World --valley-count-test --scratch D:/FoxLife-tests/task/valley-count
-python -B Tools/test_static_geometry.py D:/FoxLife-tests/source-13 Assets/StreamingAssets/World --repeat-migration-test --scratch D:/FoxLife-tests/task/repeat
+python -B Tools/test_static_geometry.py D:/FoxLife-tests/task/source-13 Assets/StreamingAssets/World
+python -B Tools/test_static_geometry.py D:/FoxLife-tests/task/source-13 Assets/StreamingAssets/World --valley-count-test --scratch D:/FoxLife-tests/task/valley-count
+python -B Tools/test_static_geometry.py D:/FoxLife-tests/task/source-13 D:/FoxLife-tests/task/source-14 --repeat-migration-test --scratch D:/FoxLife-tests/task/repeat
 ```
 
 Исходную карту 13 можно скопировать из соответствующего поколения вместе с указателем `active.txt`. Папки испытаний должны быть новыми. AutoShots проверяет ночной свет, общие меши, независимость материалов, старые ключи стилей и удаления, изменение высоты и удаление участка.
+
+В серии 0.65 AutoShots прошёл 68 проверок, проверка собственного отказа пропущена. После изменения троп число видимых фонарей сверяется с правилами размещения. Повторная миграция и добавление трёх записей прошли успешно. Отчёты находятся в [Benchmarks/0.65](../Benchmarks/0.65).
 
 
 ## Замеры без ограничения FPS

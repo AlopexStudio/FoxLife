@@ -1,0 +1,8 @@
+test_adjacent_different_parts_hide_internal_faces (test_bench_reference.ReferenceTests.test_adjacent_different_parts_hide_internal_faces) ... ok
+test_ao_and_input_validation (test_bench_reference.ReferenceTests.test_ao_and_input_validation) ... ok
+test_single_voxel (test_bench_reference.ReferenceTests.test_single_voxel) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.061s
+
+OK
