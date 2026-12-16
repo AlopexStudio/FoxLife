@@ -1,5 +1,24 @@
 ﻿# Проверки FoxLife
 
+## Замеры без ограничения FPS
+
+После сборки Windows запустите три видимых прогона в новую папку
+
+```powershell
+& .\Tools\run_foxbench.ps1 -OutputRoot D:/FoxLife-tests/unlimited-new `
+  -Revision (git rev-parse HEAD).Trim() -Runs 3 -Unlimited -RequireDrawCalls
+```
+
+Для проверки выделений соберите Development через
+`FoxLifeSetup.BuildDevelopmentBench` и передайте
+`-PlayerPath D:/FoxLife-tests/dev-bench/FoxLife.exe`.
+Проверьте `gcAllocatedFrameBytes` и размер выборки в отчёте.
+Методика и результаты находятся в [BENCHMARKS.md](../BENCHMARKS.md).
+
+В версии 0.64 обе сборки завершились успешно. Три прогона без лимита
+и Development-прогон завершились успешно. Обычная игра запустилась
+в видимом окне, журнал запуска не содержал `Exception` или `[Error]`.
+
 ## Игровой прогон
 
 Запускайте Windows-сборку в обычном видимом окне, в активном сеансе рабочего стола. Для каждого запуска используйте отдельную пустую папку.

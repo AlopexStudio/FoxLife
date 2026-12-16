@@ -1,0 +1,480 @@
+Mono path[0] = 'D:/FoxLife-tests/dev-bench/FoxLife_Data/Managed'
+Mono config path = 'D:/FoxLife-tests/dev-bench/MonoBleedingEdge/etc'
+CodeReloadManager initialized
+Found 3 interfaces on host : 0) 172.24.213.231 1) 26.108.56.231 2) 172.19.0.1
+
+
+
+
+
+Input System module state changed to: Initialized.
+[Physics::Module] Initialized fallback backend.
+[Physics::Module] Id: 0xdecafbad
+Initialize engine version: 6000.5.5f1 (d16e074b49fd)
+[Subsystems] Discovering subsystems at path D:/FoxLife-tests/dev-bench/FoxLife_Data/UnitySubsystems
+Forcing GfxDevice: Direct3D 11
+GfxDevice: creating device client; kGfxThreadingModeClientWorkerJobs
+Direct3D:
+    Version:  Direct3D 11.0 [level 11.1]
+    Renderer: NVIDIA GeForce GTX 1060 6GB (ID=0x1c03)
+    Vendor:   NVIDIA
+    VRAM:     6029 MB
+    Driver:   32.0.15.8157
+Begin MonoManager ReloadAssembly
+- Finished resetting the current domain, in  0.050 seconds
+[Physics::Module] Selected backend.
+[Physics::Module] Name: PhysX
+[Physics::Module] Id: 0xf2b8ea05
+[Physics::Module] SDK Version: 4.1.2
+[Physics::Module] Integration Version: 1.0.0
+[Physics::Module] Threading Mode: Multi-Threaded
+<RI> Initializing input.
+<RI> Input initialized.
+UnloadTime: 1.647000 ms
+FoxLife: ВОКСЕЛИ проверено 596 частей, 9592749 Б сжатых данных, 669,9 мс.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[]) (at C:/build/output/unity/unity/Runtime/Export/Logging/DebugLogHandler.cs:9)
+UnityEngine.Logger:Log (UnityEngine.LogType,object) (at C:/build/output/unity/unity/Runtime/Export/Logging/Logger.cs:60)
+UnityEngine.Debug:Log (object) (at C:/build/output/unity/unity/Runtime/Export/Debug/Debug.bindings.cs:123)
+FoxLife.WorldFile:ReadMap (string,string,bool) (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/WorldFile.Validation.cs:74)
+FoxLife.WorldFile:ReadGeneration (string,string) (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/WorldFile.Publication.cs:49)
+FoxLife.WorldFile:Load () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/WorldFile.cs:171)
+FoxLife.Game:Awake () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Game.cs:127)
+
+(Filename: C:/build/output/unity/unity/Runtime/Export/Debug/Debug.bindings.cs Line: 123)
+
+FoxLife: поколение карты d3d51e5a62f84a14cfe1978ab88fe94f28d74ba8dc54c1120147d7fced7ae35d проверено и загружено за 2277 мс.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[]) (at C:/build/output/unity/unity/Runtime/Export/Logging/DebugLogHandler.cs:9)
+UnityEngine.Logger:Log (UnityEngine.LogType,object) (at C:/build/output/unity/unity/Runtime/Export/Logging/Logger.cs:60)
+UnityEngine.Debug:Log (object) (at C:/build/output/unity/unity/Runtime/Export/Debug/Debug.bindings.cs:123)
+FoxLife.WorldFile:Load () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/WorldFile.cs:180)
+FoxLife.Game:Awake () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Game.cs:127)
+
+(Filename: C:/build/output/unity/unity/Runtime/Export/Debug/Debug.bindings.cs Line: 123)
+
+FoxLife: время постройки — земля 1346 мс, деревья 849 мс, дом 5 мс
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[]) (at C:/build/output/unity/unity/Runtime/Export/Logging/DebugLogHandler.cs:9)
+UnityEngine.Logger:Log (UnityEngine.LogType,object) (at C:/build/output/unity/unity/Runtime/Export/Logging/Logger.cs:60)
+UnityEngine.Debug:Log (object) (at C:/build/output/unity/unity/Runtime/Export/Debug/Debug.bindings.cs:123)
+FoxLife.House/<BuildAsync>d__118:MoveNext () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/House.cs:529)
+FoxLife.Game/<ResetWorldAsync>d__141:MoveNext () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Game.Town.cs:85)
+FoxLife.Game/<LoadMappedTown>d__144:MoveNext () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Game.Town.cs:146)
+UnityEngine.SetupCoroutine:InvokeMoveNext (System.Collections.IEnumerator,intptr) (at C:/build/output/unity/unity/Runtime/Export/Scripting/Coroutines.cs:17)
+
+(Filename: C:/build/output/unity/unity/Runtime/Export/Debug/Debug.bindings.cs Line: 123)
+
+FoxLife: ВОКСЕЛИ восстановлено 714 частей, распаковка 586,7 мс, сборка мешей 5521,5 мс, массивы распаковки 218851019 Б суммарно, максимум на часть 3450516 Б.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[]) (at C:/build/output/unity/unity/Runtime/Export/Logging/DebugLogHandler.cs:9)
+UnityEngine.Logger:Log (UnityEngine.LogType,object) (at C:/build/output/unity/unity/Runtime/Export/Logging/Logger.cs:60)
+UnityEngine.Debug:Log (object) (at C:/build/output/unity/unity/Runtime/Export/Debug/Debug.bindings.cs:123)
+FoxLife.Landmarks/<BuildAll>d__349:MoveNext () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.cs:569)
+UnityEngine.SetupCoroutine:InvokeMoveNext (System.Collections.IEnumerator,intptr) (at C:/build/output/unity/unity/Runtime/Export/Scripting/Coroutines.cs:17)
+
+(Filename: C:/build/output/unity/unity/Runtime/Export/Debug/Debug.bindings.cs Line: 123)
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 856.705078, NaN, -368.805328 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 856.815186, NaN, -368.869781 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 856.866455, NaN, -368.899780 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 856.918518, NaN, -368.930267 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 856.961792, NaN, -368.955566 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.010925, NaN, -368.984344 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.047241, NaN, -369.005585 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.083862, NaN, -369.027039 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.134338, NaN, -369.056549 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.170776, NaN, -369.077881 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.214539, NaN, -369.103485 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.258362, NaN, -369.129150 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.292725, NaN, -369.149231 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.332764, NaN, -369.172668 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.368225, NaN, -369.193420 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.410278, NaN, -369.218048 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.459656, NaN, -369.246918 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.502686, NaN, -369.272095 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.542664, NaN, -369.295532 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.577576, NaN, -369.315948 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.617249, NaN, -369.339172 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.648376, NaN, -369.357391 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.685608, NaN, -369.379181 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.735352, NaN, -369.408295 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.766724, NaN, -369.426636 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.818176, NaN, -369.456726 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.864502, NaN, -369.483856 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.903137, NaN, -369.506470 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 857.990295, NaN, -369.557465 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.033875, NaN, -369.582977 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.085571, NaN, -369.613220 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.121521, NaN, -369.634277 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.156311, NaN, -369.654602 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.191833, NaN, -369.675415 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.246765, NaN, -369.707550 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.378906, NaN, -369.784912 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.473511, NaN, -369.840240 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.651428, NaN, -369.944366 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.704712, NaN, -369.975555 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.755127, NaN, -370.005035 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.793457, NaN, -370.027466 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.842834, NaN, -370.056396 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.887634, NaN, -370.082581 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.933777, NaN, -370.109619 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 858.985657, NaN, -370.139954 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 859.042297, NaN, -370.173096 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+transform.position assign attempt for 'Воздушный шар' is not valid. Input position is { 859.100464, NaN, -370.207123 }.
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.Transform:set_position (UnityEngine.Vector3)
+FoxLife.Landmarks/BalloonShuttle:Update () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs:1096)
+
+[D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/Landmarks.Country.cs line 1096]
+
+FoxLife: замеры завершены: D:\FoxLife-tests\bench-dev-9b6\run-1
+UnityEngine.Debug:ExtractStackTraceNoAlloc (byte*,int,string)
+UnityEngine.StackTraceUtility:ExtractStackTrace () (at C:/build/output/unity/unity/Runtime/Export/Scripting/StackTrace.cs:35)
+UnityEngine.DebugLogHandler:Internal_Log (UnityEngine.LogType,UnityEngine.LogOption,string,UnityEngine.Object)
+UnityEngine.DebugLogHandler:LogFormat (UnityEngine.LogType,UnityEngine.Object,string,object[]) (at C:/build/output/unity/unity/Runtime/Export/Logging/DebugLogHandler.cs:9)
+UnityEngine.Logger:Log (UnityEngine.LogType,object) (at C:/build/output/unity/unity/Runtime/Export/Logging/Logger.cs:60)
+UnityEngine.Debug:Log (object) (at C:/build/output/unity/unity/Runtime/Export/Debug/Debug.bindings.cs:123)
+FoxLife.FoxBench/<Finish>d__41:MoveNext () (at D:/UnityProject/FoxLife/Assets/FoxLife/Scripts/FoxBench.cs:333)
+UnityEngine.SetupCoroutine:InvokeMoveNext (System.Collections.IEnumerator,intptr) (at C:/build/output/unity/unity/Runtime/Export/Scripting/Coroutines.cs:17)
+
+(Filename: C:/build/output/unity/unity/Runtime/Export/Debug/Debug.bindings.cs Line: 123)
+
+[Physics::Module] Cleanup current backend.
+[Physics::Module] Id: 0xf2b8ea05
+Input System module state changed to: ShutdownInProgress.
+Input Polling Thread exited.
+Input System module state changed to: Shutdown.
+CodeReloadManager destroyed
+PlayerConnection::Cleanup##utp:{"type":"MemoryLeaks","version":2,"phase":"Immediate","time":1797455886978,"processId":23012,"allocatedMemory":563637,"memoryLabels":[{"Default":5248},{"NewDelete":104},{"Thread":5120},{"Manager":532884},{"Shader":8},{"GfxDevice":72},{"GfxThread":15384},{"Serialization":520},{"BaseObject":14352},{"String":450},{"PoolAlloc":240},{"CodeReload":440},{"CloudService":144},{"VR":1928},{"Video":144},{"Subsystems":96},{"Gui":519},{"CoreBusinessMetrics":128}]}
