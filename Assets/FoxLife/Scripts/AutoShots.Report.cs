@@ -48,6 +48,7 @@ namespace FoxLife
             "baked.campsite-tent-geometry-position", "baked.windmill-axis-and-rotation",
             "baked.windmill-wing-style-isolation",
             "baked.valley-shared-geometry-and-ids", "baked.valley-shared-grid",
+            "baked.valley-variants-and-placement", "baked.valley-editor-links-and-materials", "baked.valley-excluded-recipes",
             "baked.valley-shared-mesh-independent-material", "baked.valley-save-compatibility", "baked.valley-lot-edits",
             "voxelizer.style-part-index-order", "baked.editable-prop-ray-selection",
             "baked.sky-islet-waterfall-motion", "baked.bridge-walkability", "baked.lighthouse-components", "baked.crystal-light"

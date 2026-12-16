@@ -1,4 +1,4 @@
-"""Проверка миграций запечённой геометрии, включая формат 13 → 14."""
+"""Проверка миграций запечённой геометрии, включая формат 14 → 15."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -14,7 +14,7 @@ import zlib
 
 from house_geometry import models
 from house_geometry import HEADER as GEOMETRY_HEADER, PART as PART_HEADER
-from world_generation import GEOMETRY_FILE, resolve_world
+from world_generation import GEOMETRY_FILE, resolve_world, VALLEY_BAKED_14, VALLEY_BAKED_15, valley_baked_transform
 
 
 STATIC_057 = frozenset("""
@@ -57,6 +57,10 @@ def check(before, after):
         check_1213(old_dir, new_dir, old, new)
     elif (old["version"], new["version"]) == (13, 14):
         check_1314(old_dir, new_dir, old, new)
+    elif (old["version"], new["version"]) == (14, 15):
+        check_1415(old_dir, new_dir, old, new)
+    elif (old["version"], new["version"]) == (15, 15):
+        check_1515(old_dir, new_dir, old, new)
     else:
         raise AssertionError(f"Неподдерживаемый переход форматов: {old['version']} → {new['version']}.")
 
@@ -737,7 +741,7 @@ def check_changed_count(before, unity, project, scratch):
     subprocess.run(command, check=True)
     migrated_dir = resolve_world(map_root)
     migrated = read_manifest(migrated_dir)
-    assert migrated["version"] == 14
+    assert migrated["version"] in (14, 15)
     assert sum(obj["k"] == "Garden" for site in migrated["sites"] for obj in site["objs"]) == 0
     duplicate = migrated["sites"][change_site]["objs"][duplicate_index]
     if change_kind == "Campsite":
@@ -795,7 +799,7 @@ def check_changed_count(before, unity, project, scratch):
     subprocess.run(repeat_command, check=True)
     repeated_dir = resolve_world(map_root)
     repeated = read_manifest(repeated_dir)
-    assert repeated["version"] == 14
+    assert repeated["version"] == migrated["version"]
     assert raw_parts(repeated_dir) == before_repeat_parts
     assert polygon_arrays(repeated_dir) == before_repeat_meshes
     assert raw_grids(repeated_dir) == before_repeat_grids
@@ -851,6 +855,154 @@ def check_1314(old_dir, new_dir, old, new):
     print(f"Формат 13 → 14: {dict(counts)}, общих сеток {len(new_grids)}, прежних {len(old_grids)}.")
 
 
+VALLEY_066_COUNTS = {
+    "Pole": 4, "Bunting": 5, "FoxStatue": 2, "LilyPads": 1, "FlowerArch": 5,
+    "Mailbox": 5, "Sign": 2, "Awning": 2, "Tent": 2,
+}
+VALLEY_066_PARTS = {
+    "Pole": ["Дерево", "Шар"], "Bunting": ["Верёвка", "Флажки 1", "Флажки 2", "Флажки 3", "Флажки 4"],
+    "FoxStatue": ["Постамент", "Бронза", "Цветы"], "LilyPads": ["Листья", "Цветы", "Камыш"],
+    "FlowerArch": ["Решётка", "Листва", "Цветы"], "Mailbox": ["Ящик", "Столбик", "Флажок"],
+    "Sign": ["Кронштейн", "Доска", "Знак"], "Awning": ["Ткань", "Кронштейны"],
+    "Tent": ["Ткань", "Вход", "Коврик", "Колышки"],
+}
+
+
+def check_1415(old_dir, new_dir, old, new):
+    # Проверяем все прежние слои, записи, связи и сетки, включая идентификаторы.
+    for key in old.keys() - {"version", "sha256", "sites", "strings", "valleyProps"}:
+        assert old[key] == new[key], key
+    assert {k: v for k, v in old["sha256"].items() if k != "geometry"} == {
+        k: v for k, v in new["sha256"].items() if k != "geometry"}
+    assert new["strings"][:len(old["strings"])] == old["strings"]
+    assert old["sites"] == new["sites"]
+    assert raw_parts(old_dir) == raw_parts(new_dir)
+    assert polygon_arrays(old_dir) == polygon_arrays(new_dir)
+    old_grids, new_grids = raw_grids(old_dir), raw_grids(new_dir)
+    assert len(new_grids) >= len(old_grids)
+    assert all(grid_equal(a, b) for a, b in zip(old_grids, new_grids))
+    assert len(old["valleyProps"]) == len(new["valleyProps"])
+    counts, refs, ids = Counter(), defaultdict(set), set()
+    for site in new["sites"]:
+        ids.update(o["id"] for o in site["objs"] if o.get("id"))
+    for src, dst in zip(old["valleyProps"], new["valleyProps"]):
+        assert {k: v for k, v in src.items() if k != "baked"} == {k: v for k, v in dst.items() if k != "baked"}, src["k"]
+        kind = src["k"]
+        if kind in VALLEY_BAKED_14:
+            assert src["baked"] == dst["baked"], kind
+        if kind not in VALLEY_BAKED_15:
+            assert not (dst.get("baked") or {}).get("k"), kind
+            continue
+        obj = dst["baked"]
+        assert obj["k"] == "BakedEditable" and len(obj["i"]) == 1
+        assert all(math.isclose(a, b, abs_tol=0.0001) for a, b in zip(obj["f"], valley_baked_transform(src)))
+        assert obj["id"] and obj["id"] not in ids
+        ids.add(obj["id"])
+        assert len(obj["partIds"]) == len(set(obj["partIds"])) == len(obj["styles"])
+        index = obj["i"][0]
+        grid = new_grids[index]
+        cells = zlib.decompress(grid[8], wbits=-15)
+        assert any(cells) and max(cells) <= len(obj["styles"])
+        if kind not in VALLEY_066_COUNTS:
+            continue
+        counts[kind] += 1
+        refs[kind].add(index)
+        assert [new["strings"][i] for i in obj["styles"]] == VALLEY_066_PARTS[kind], kind
+        if kind in ("Mailbox", "Tent", "Awning"):
+            rgb = bytes.fromhex(src["s"].lstrip("#"))
+            start = 4 if kind == "Awning" else 0
+            assert all(math.isclose(a, b / 255, abs_tol=1e-6)
+                       for a, b in zip(obj["styleData"][start:start + 3], rgb)), kind
+        if kind == "Bunting":
+            # Обе высоты и длина линии должны помещаться в локальной сетке.
+            delta = [src["a"][i] - src[k] for i, k in enumerate(("x", "y", "z"))]
+            length = math.sqrt(sum(v*v for v in delta))
+            nx, ny, nz, step, ox, oy, oz = grid[:7]
+            assert oz <= -length / 2 + step and oz + nz * step >= length / 2 - step
+            n = max(4, round(length / 0.6))
+            heights = [(i / n - 0.5) * delta[1] - math.sin(i / n * math.pi) * 0.8 for i in range(n)]
+            assert min(heights) >= oy - step and max(heights) <= oy + ny * step + step
+        if kind == "Pole":
+            assert grid[4] <= 0 <= grid[4] + grid[0] * grid[3]
+            assert grid[5] + grid[1] * grid[3] >= src["a"][0]
+    assert counts == VALLEY_066_COUNTS, counts
+    assert len(refs["Bunting"]) == 5 and len(refs["FoxStatue"]) == 2 and len(refs["Sign"]) == 2
+    for kind in ("Pole", "FlowerArch", "Mailbox", "Awning", "Tent"):
+        assert len(refs[kind]) == 1, (kind, refs[kind])
+    print(f"Формат 14 → 15: {sum(counts.values())} украшений, варианты и прежние идентификаторы сохранены; "
+          f"добавлено {len(new_grids) - len(old_grids)} сеток.")
+
+
+def check_1515(old_dir, new_dir, old, new):
+    check_common(old, new)
+    assert old["valleyProps"] == new["valleyProps"]
+    assert old["sites"] == new["sites"]
+    assert raw_parts(old_dir) == raw_parts(new_dir)
+    assert polygon_arrays(old_dir) == polygon_arrays(new_dir)
+    assert raw_grids(old_dir) == raw_grids(new_dir)
+
+
+def check_reordered_valley(source, unity, project, scratch):
+    # Меняем местами две записи с блокировками и переносим их ссылки в build.bin и overlaps.
+    source_dir = resolve_world(source)
+    original = read_manifest(source_dir)
+    assert original["version"] == 15
+    edited = copy.deepcopy(original)
+    props = edited["valleyProps"]
+    a = next(i for i, p in enumerate(props) if p["k"] == "FoxStatue" and p.get("blk"))
+    b = next(i for i, p in enumerate(props) if p["k"] == "Tent" and p.get("blk"))
+    props[a], props[b] = props[b], props[a]
+    site_count = len(edited["sites"])
+    remap = {site_count + a: site_count + b, site_count + b: site_count + a}
+    for overlap in edited["overlaps"]:
+        for key in ("a", "b"):
+            overlap[key] = remap.get(overlap[key], overlap[key])
+    from array import array
+    import sys
+    raw = zlib.decompress((source_dir / "build.bin").read_bytes(), wbits=-15)
+    cells = len(raw) // 6
+    codes = array("H")
+    codes.frombytes(raw[:cells * 2])
+    if sys.byteorder != "little":
+        codes.byteswap()
+    swaps = {site_count + a + 1: site_count + b + 1, site_count + b + 1: site_count + a + 1}
+    changed = 0
+    for i, code in enumerate(codes):
+        target = swaps.get(code & 0x7fff)
+        if target is not None:
+            codes[i] = (code & 0x8000) | target
+            changed += 1
+    assert changed > 0
+    if sys.byteorder != "little":
+        codes.byteswap()
+    build = zlib.compress(codes.tobytes() + raw[cells * 2:], wbits=-15)
+    edited["sha256"]["build"] = hashlib.sha256(build).hexdigest()
+    world = (json.dumps(edited, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+    generation = hashlib.sha256(world).hexdigest()
+    directory = scratch / "generations" / generation
+    directory.mkdir(parents=True)
+    for path in source_dir.iterdir():
+        if path.is_file() and path.name not in ("world.json", "build.bin") and not path.name.endswith(".meta"):
+            shutil.copyfile(path, directory / path.name)
+    (directory / "world.json").write_bytes(world)
+    (directory / "build.bin").write_bytes(build)
+    (scratch / "active.txt").write_text(generation + "\n", encoding="ascii", newline="\n")
+    log = scratch.parent / (scratch.name + "-migration.log")
+    subprocess.run([str(unity), "-batchmode", "-quit", "-projectPath", str(project),
+                    "-executeMethod", "FoxLifeSetup.UpgradeWorldGeometryAtPath",
+                    "-foxgeometry-root", str(scratch), "-logFile", str(log)], check=True)
+    result_dir = resolve_world(scratch)
+    result = read_manifest(result_dir)
+    assert result["valleyProps"] == props, "Перестановка изменила записи или идентификаторы"
+    assert result["overlaps"] == edited["overlaps"]
+    assert raw_grids(result_dir) == raw_grids(source_dir)
+    assert raw_parts(result_dir) == raw_parts(source_dir)
+    assert polygon_arrays(result_dir) == polygon_arrays(source_dir)
+    assert (result_dir / "build.bin").read_bytes() == build
+    print(f"Переставлены две запечённые записи, перенесено {changed} клеток следа. "
+          "Идентификаторы, стили, сетки и связи сохранены после повторного запекания.")
+
+
 def check_valley_count(source, unity, project, scratch):
     source_dir = resolve_world(source)
     manifest = read_manifest(source_dir)
@@ -900,7 +1052,7 @@ def check_repeat_migration(source, unity, project, scratch):
     assert "тестовая геометрия опубликована" in text and "Exception:" not in text and "error CS" not in text
     after_dir = resolve_world(scratch)
     after_manifest = read_manifest(after_dir)
-    assert manifest["version"] == after_manifest["version"] and manifest["version"] in (13, 14)
+    assert manifest["version"] == after_manifest["version"] and manifest["version"] in (13, 14, 15)
     assert manifest["strings"] == after_manifest["strings"]
     for old_site, new_site in zip(manifest["sites"], after_manifest["sites"]):
         for old_obj, new_obj in zip(old_site["objs"], new_site["objs"]):
@@ -976,6 +1128,8 @@ if __name__ == "__main__":
                         help="Добавить огород или кемпинг и башню с шаром к копии исходной карты")
     parser.add_argument("--valley-count-test", action="store_true",
                         help="Добавить по одной записи трёх видов в копию карты 13 и проверить общие сетки")
+    parser.add_argument("--reorder-valley-test", action="store_true",
+                        help="Переставить запечённые украшения карты 15 и проверить идентификаторы")
     parser.add_argument("--repeat-migration-test", action="store_true",
                         help="Повторно мигрировать копию текущей карты и сравнить всю геометрию")
     parser.add_argument("--balloon-with-balloon-test", action="store_true",
@@ -999,6 +1153,10 @@ if __name__ == "__main__":
         if args.scratch.exists():
             parser.error(f"Временная папка должна быть новой: {args.scratch}")
         check_valley_count(args.before, args.unity, args.project, args.scratch)
+    if args.reorder_valley_test:
+        if args.scratch.exists():
+            parser.error(f"Временная папка должна быть новой: {args.scratch}")
+        check_reordered_valley(args.after, args.unity, args.project, args.scratch)
     if args.repeat_migration_test:
         if args.scratch.exists():
             parser.error(f"Временная папка должна быть новой: {args.scratch}")

@@ -193,12 +193,41 @@ namespace FoxLife
             return true;
         }
 
+        // Общий вход для исходного рецепта и захвата его геометрии при запекании.
+        internal static Styleable CreateValleyProp(Transform root, WorldFile.VPropRec r, Vector3 pos)
+        {
+            float A(int i, float def = 0f) => r.a != null && i < r.a.Length ? r.a[i] : def;
+            switch (r.k)
+            {
+                case "Bridge": return Props.Bridge(root, pos, r.yaw, A(0), A(1), r.s == "w");
+                case "ClockTower": return Props.ClockTower(root, pos, r.yaw);
+                case "Well": return Props.Well(root, pos, r.yaw);
+                case "Pole": return Props.Pole(root, pos, A(0, 3.4f));
+                case "Bunting": return Props.Bunting(root, pos, new Vector3(A(0), A(1), A(2)) + (pos - new Vector3(r.x, r.y, r.z)));
+                case "StreetLamp": return Props.StreetLamp(root, pos, r.yaw);
+                case "Parasol": return Props.Parasol(root, pos, r.s);
+                case "AncientTree": return Props.AncientTree(root, pos);
+                case "Windmill": return Props.Windmill(root, pos, r.yaw);
+                case "FoxStatue": return Props.FoxStatue(root, pos, r.yaw, A(0) > 0.5f);
+                case "LilyPads": return Props.LilyPads(root, pos, (int)A(0, 5));
+                case "Hedge": return Props.Hedge(root, pos, r.yaw, A(0), (int)A(1));
+                case "FlowerArch": return Props.FlowerArch(root, pos, r.yaw);
+                case "Mailbox": return Props.Mailbox(root, pos, r.yaw, r.s);
+                case "Sign": return Props.Sign(root, pos, r.yaw, (int)A(0));
+                case "Awning": return Props.Awning(root, pos, r.yaw, A(0), r.s);
+                case "Dome": return Props.Dome(root, pos);
+                case "Tent": return Props.Tent(root, pos, r.yaw, r.s);
+                case "Bush": return Props.Bush(root, pos, (int)A(0));
+                case "Rock": return Props.Rock(root, pos, (int)A(0), A(1, 1f));
+                default: return null;
+            }
+        }
+
         static void PlayProp(House h, WorldFile.VPropRec r)
         {
             if (!ResolvePropPosition(h, r, out var pos)) return;
             var root = h.propsRoot;
             BenchProbe.Hit(WorldSource.ValleyProps, WorldStep.Represent);
-            float A(int i, float def = 0f) => r.a != null && i < r.a.Length ? r.a[i] : def;
             Styleable st;
             if (r.baked?.k == WorldFile.BakedEditable)
                 st = Landmarks.RestoreEditable(r.baked, WorldFile.Data.strings, root, pos - new Vector3(r.x, r.y, r.z));
@@ -206,31 +235,10 @@ namespace FoxLife
             {
                 if (WorldFile.Loaded && WorldFile.IsBakedValleyKind(r.k)) BakedValleyRecipeCalls++;
                 BenchProbe.Hit(WorldSource.ValleyProps, WorldStep.Generate);
-                switch (r.k)
-            {
-                case "Bridge": st = Props.Bridge(root, pos, r.yaw, A(0), A(1), r.s == "w"); break;
-                case "ClockTower": st = Props.ClockTower(root, pos, r.yaw); break;
-                case "Well": st = Props.Well(root, pos, r.yaw); break;
-                case "Pole": st = Props.Pole(root, pos, A(0, 3.4f)); break;
-                case "Bunting": st = Props.Bunting(root, pos, new Vector3(A(0), A(1), A(2)) + (pos - new Vector3(r.x, r.y, r.z))); break;
-                case "StreetLamp": st = Props.StreetLamp(root, pos, r.yaw); break;
-                case "Parasol": st = Props.Parasol(root, pos, r.s); break;
-                case "AncientTree": st = Props.AncientTree(root, pos); break;
-                case "Windmill": st = Props.Windmill(root, pos, r.yaw); break;
-                case "FoxStatue": st = Props.FoxStatue(root, pos, r.yaw, A(0) > 0.5f); break;
-                case "LilyPads": st = Props.LilyPads(root, pos, (int)A(0, 5)); break;
-                case "Hedge": st = Props.Hedge(root, pos, r.yaw, A(0), (int)A(1)); break;
-                case "FlowerArch": st = Props.FlowerArch(root, pos, r.yaw); break;
-                case "Mailbox": st = Props.Mailbox(root, pos, r.yaw, r.s); break;
-                case "Sign": st = Props.Sign(root, pos, r.yaw, (int)A(0)); break;
-                case "Awning": st = Props.Awning(root, pos, r.yaw, A(0), r.s); break;
-                case "Dome": st = Props.Dome(root, pos); h.RoofProp(r.lot, st.gameObject); break;
-                case "Tent": st = Props.Tent(root, pos, r.yaw, r.s); break;
-                case "Bush": st = Props.Bush(root, pos, (int)A(0)); break;
-                case "Rock": st = Props.Rock(root, pos, (int)A(0), A(1, 1f)); break;
-                default: Debug.LogWarning("FoxLife: неизвестное украшение долины " + r.k); return;
-                }
+                st = CreateValleyProp(root, r, pos);
+                if (st == null) { Debug.LogWarning("FoxLife: неизвестное украшение долины " + r.k); return; }
             }
+            if (r.k == "Dome") h.RoofProp(r.lot, st.gameObject);
             st.gameObject.AddComponent<PropRecipe>().rec = r;
             if (r.blk != null)
                 for (int i = 0; i + 3 < r.blk.Length; i += 4)

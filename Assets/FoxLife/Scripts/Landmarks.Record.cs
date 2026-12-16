@@ -179,9 +179,10 @@ namespace FoxLife
             Action<List<Vector3>, List<Vector3>, List<Color32>, List<int>> polygonMesh = null,
             Action<Styleable, Voxelizer.BakedGrid> editableGrid = null, IList<string> recipeStrings = null,
             Action<Styleable, Voxelizer.BakedGrid, Transform> compositeGrid = null,
-            Action<Transform, float> spinner = null)
+            Action<Transform, float> spinner = null, Action play = null)
         {
-            if ((!WorldFile.IsStaticRecipe(recipe.k) && recipe.k != "Rails" && recipe.k != "RailLoop") || captureMesh != null || recTo != null)
+            if ((play == null ? !WorldFile.IsStaticRecipe(recipe.k) && recipe.k != "Rails" && recipe.k != "RailLoop"
+                : !WorldFile.IsBakedValleyKind(recipe.k)) || captureMesh != null || recTo != null)
                 throw new InvalidOperationException($"Нельзя снять геометрию рецепта «{recipe.k}».");
             captureHeight = height;
             captureMesh = mesh;
@@ -193,7 +194,7 @@ namespace FoxLife
             capturePartCount = 0;
             capturedDescriptorCount = 0;
             captureTrams = tramLines;
-            try { PlayRecipe(recipe, recipeStrings); }
+            try { if (play != null) play(); else PlayRecipe(recipe, recipeStrings); }
             finally { captureMesh = null; capturePolygonMesh = null; captureComponent = null; captureSpinner = null;
                 captureHeight = null; captureTrams = null; Voxelizer.GridCaptured = null; Voxelizer.GridSpaceCaptured = null; }
         }

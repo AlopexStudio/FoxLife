@@ -1345,7 +1345,7 @@ namespace FoxLife
                 WorldFile.Data.valleyProps.Count(p => p.k == "StreetLamp" && Town.ResolvePropPosition(g.house, p, out _));
             var marketStalls = editableProps.Where(s => s.displayName == "Рыночный прилавок").ToArray();
             var windmills = bakedStyles.Where(s => s.displayName == "Мельница").ToArray();
-            var tents = bakedStyles.Where(s => s.displayName == "Палатка").ToArray();
+            var tents = bakedStyles.Where(s => s.displayName == "Палатка" && s.GetComponent<PropRecipe>() == null).ToArray();
             Expect("baked.editable-prop-counts", wells.Length == 12 && parasols.Length == 3 &&
                 streetLamps.Length == expectedLamps && marketStalls.Length == 7,
                 $"Запечено редактируемых объектов: колодцев {wells.Length}/12, зонтиков {parasols.Length}/3, " +
@@ -1387,14 +1387,54 @@ namespace FoxLife
                 string.Join(", ", millAngles.Select(angle => angle.ToString("0.0"))) +
                 $"; всего Spinner у мельниц: {allMillSpinners.Length}");
             var valleyBaked = WorldFile.Data.valleyProps.Where(p => WorldFile.IsBakedValleyKind(p.k)).ToArray();
-            bool valleyIdentity = valleyBaked.Length == 75 && valleyBaked.All(p => p.baked?.k == WorldFile.BakedEditable) &&
-                valleyBaked.Select(p => p.baked.id).Distinct().Count() == 75 &&
+            bool valleyIdentity = valleyBaked.Length == 103 && valleyBaked.All(p => p.baked?.k == WorldFile.BakedEditable) &&
+                valleyBaked.Select(p => p.baked.id).Distinct().Count() == 103 &&
                 valleyBaked.All(p => p.baked.partIds.Length == p.baked.styles.Length);
             Expect("baked.valley-shared-geometry-and-ids", valleyIdentity && Town.BakedValleyRecipeCalls == 0,
                 $"Записи долины: {valleyBaked.Length}, вызовы перенесённых рецептов: {Town.BakedValleyRecipeCalls}.");
             bool shared = valleyBaked.Where(p => p.k == "StreetLamp").Select(p => p.baked.i[0]).Distinct().Count() == 1 &&
                 valleyBaked.Where(p => p.k == "Parasol").Select(p => p.baked.i[0]).Distinct().Count() == 1;
             Expect("baked.valley-shared-grid", shared, "Одинаковые фонари и зонтики используют общую сетку.");
+            var migratedCounts = new System.Collections.Generic.Dictionary<string, int> {
+                { "Pole", 4 }, { "Bunting", 5 }, { "FoxStatue", 2 }, { "LilyPads", 1 }, { "FlowerArch", 5 },
+                { "Mailbox", 5 }, { "Sign", 2 }, { "Awning", 2 }, { "Tent", 2 }
+            };
+            var valleyObjects = FindObjectsByType<PropRecipe>(FindObjectsSortMode.None)
+                .Where(p => p.rec != null && migratedCounts.ContainsKey(p.rec.k)).ToArray();
+            bool placements = migratedCounts.All(pair => valleyBaked.Count(p => p.k == pair.Key) == pair.Value);
+            bool links = true, materials = true;
+            foreach (var item in valleyObjects)
+            {
+                var rec = item.rec; var style = item.GetComponent<Styleable>();
+                var expected = WorldFile.ValleyBakedTransform(rec);
+                bool resolved = Town.ResolvePropPosition(g.house, rec, out var pos);
+                var target = new Vector3(expected[0], expected[1], expected[2]) + pos - new Vector3(rec.x, rec.y, rec.z);
+                placements &= resolved && (item.transform.position - target).sqrMagnitude < 0.0001f &&
+                    Quaternion.Angle(item.transform.rotation, Quaternion.Euler(0, expected[3], 0)) < 0.05f;
+                links &= style != null && style.fromBakedEditable && style.bakedId == rec.baked.id &&
+                    Game.MatchesPropKey(item.transform, style.bakedId) &&
+                    Game.MatchesPropKey(item.transform, Game.LegacyPropKey(item.transform)) &&
+                    style.parts.Select(p => p.id).SequenceEqual(rec.baked.partIds);
+            }
+            foreach (var group in valleyObjects.GroupBy(p => p.rec.k))
+            {
+                var styles = group.Select(p => p.GetComponent<Styleable>()).ToArray();
+                if (styles.Length < 2) continue;
+                for (int i = 0; i < styles[0].parts.Count; i++)
+                    materials &= styles.Select(s => s.parts[i].mat).Distinct().Count() == styles.Length;
+            }
+            bool variants = valleyBaked.Where(p => p.k == "Bunting").Select(p => p.baked.i[0]).Distinct().Count() == 5 &&
+                valleyBaked.Where(p => p.k == "FoxStatue").Select(p => p.baked.i[0]).Distinct().Count() == 2 &&
+                valleyBaked.Where(p => p.k == "Sign").Select(p => p.baked.i[0]).Distinct().Count() == 2;
+            Expect("baked.valley-variants-and-placement", placements && variants &&
+                valleyObjects.Length == valleyBaked.Count(p => migratedCounts.ContainsKey(p.k) && Town.ResolvePropPosition(g.house, p, out _)),
+                $"Проверены варианты, концы гирлянд и положения {valleyObjects.Length} украшений.");
+            Expect("baked.valley-editor-links-and-materials", links && materials,
+                "Связи редактора, прежние ключи и отдельные материалы сохранены.");
+            Expect("baked.valley-excluded-recipes", WorldFile.Data.valleyProps.Where(p =>
+                p.k == "ClockTower" || p.k == "AncientTree" || p.k == "Windmill" || p.k == "Dome")
+                .All(p => p.baked == null || string.IsNullOrEmpty(p.baked.k)),
+                "Часовая башня, древнее дерево, мельница и купол остаются на прежних рецептах.");
             var lampMeshes = streetLamps.Select(t => t.parts[0].renderers[0].GetComponent<MeshFilter>().sharedMesh).Distinct().Count();
             bool separateMaterials = streetLamps.Select(t => t.parts[0].mat).Distinct().Count() == streetLamps.Length;
             Expect("baked.valley-shared-mesh-independent-material", lampMeshes == 1 && separateMaterials,

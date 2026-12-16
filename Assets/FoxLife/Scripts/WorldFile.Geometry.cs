@@ -449,11 +449,28 @@ namespace FoxLife
                             EnsureEditableIds(obj, $"map/site/{site}/{manifest.sites[site].objs.IndexOf(obj)}");
                     }
                 var prototypes = new Dictionary<string, ObjRec>(StringComparer.Ordinal);
+                var usedIds = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var site in manifest.sites) foreach (var obj in site.objs)
+                    if (!string.IsNullOrEmpty(obj.id)) usedIds.Add(obj.id);
+                foreach (var p in manifest.valleyProps)
+                    if (!string.IsNullOrEmpty(p.baked?.id)) usedIds.Add(p.baked.id);
                 for (int pi = 0; pi < manifest.valleyProps.Count; pi++)
                 {
                     var prop = manifest.valleyProps[pi];
                     if (!IsBakedValleyKind(prop.k)) continue;
-                    if (prop.baked?.k != BakedEditable)
+                    if (prop.baked?.k != BakedEditable && !IsOriginalValleyKind(prop.k))
+                    {
+                        // Снимаем варианты в локальных координатах. SharedGrid объединяет совпавшие сетки,
+                        // а параметры и материалы остаются у каждой записи.
+                        var local = new VPropRec { k = prop.k, s = prop.s, a = prop.a };
+                        if (prop.k == "Bunting")
+                            local.a = new[] { prop.a[0] - prop.x, prop.a[1] - prop.y, prop.a[2] - prop.z };
+                        var prototype = new ObjRec { k = prop.k, f = Array.Empty<float>(), i = Array.Empty<int>() };
+                        Capture(-1, prototype, local);
+                        prototype.f = ValleyBakedTransform(prop);
+                        prop.baked = prototype;
+                    }
+                    else if (prop.baked?.k != BakedEditable)
                     {
                         string key = prop.k == "Parasol" ? prop.k + "/" + prop.s : prop.k;
                         if (!prototypes.TryGetValue(key, out var prototype))
@@ -482,7 +499,13 @@ namespace FoxLife
                             prop.baked.i?.Length == 1 && prop.baked.i[0] >= 0 && prop.baked.i[0] < previous.grids.Length,
                             "Неверная прежняя сетка украшения долины.");
                     }
-                    EnsureEditableIds(prop.baked, $"map/valley/{pi}");
+                    string id = prop.baked.id;
+                    if (string.IsNullOrEmpty(id))
+                    {
+                        int number = pi;
+                        do { id = $"map/valley/{number++}"; } while (!usedIds.Add(id));
+                    }
+                    EnsureEditableIds(prop.baked, id);
                 }
                 output.Write(polygonRecords.Count);
                 foreach (byte[] record in polygonRecords) output.Write(record);
@@ -491,7 +514,7 @@ namespace FoxLife
                 output.Flush();
                 stream.Position = 8;
                 output.Write(parts);
-                void Capture(int site, ObjRec obj)
+                void Capture(int site, ObjRec obj, VPropRec valley = null)
                 {
                     int first = parts;
                     int depth = site < 0 ? 0 : Landmarks.DepthSlot(manifest.sites[site].kind, site);
@@ -500,7 +523,7 @@ namespace FoxLife
                     int polygonIndex = -1;
                     var bakedPortalNames = new List<string>();
                     var names = new List<int>(3) { first };
-                    bool editable = obj.k == "PWell" || obj.k == "PParasol" || obj.k == "PStreetLamp" || obj.k == "PMarketStall";
+                    bool editable = valley != null || obj.k == "PWell" || obj.k == "PParasol" || obj.k == "PStreetLamp" || obj.k == "PMarketStall";
                     bool composite = obj.k == "Windmill" || obj.k == "Campsite";
                     int gridIndex = -1;
                     float[] editableTransform = null;
@@ -563,7 +586,12 @@ namespace FoxLife
                             $"Рецепт «{obj.k}» использует несколько независимых владельцев стиля.");
                         compositeGrids.Add((SharedGrid(grid), space));
                     } : null,
-                    composite ? (space, speed) => compositeSpinners.Add((space, speed)) : null);
+                    composite ? (space, speed) => compositeSpinners.Add((space, speed)) : null,
+                    valley == null ? null : () =>
+                    {
+                        Require(Town.CreateValleyProp(landmarks.transform, valley, Vector3.zero) != null,
+                            $"Не удалось снять украшение «{valley.k}».");
+                    });
                     int count = parts - first;
                     int expectedParts = obj.k == "SkyIslet" || obj.k == "Barn" || obj.k == "Garden" ||
                         obj.k == "BalloonTower" && obj.i.Length > 0 && obj.i[0] != 0 ? 2 : 1;
@@ -648,7 +676,28 @@ namespace FoxLife
                 $"Всего воксельных частей {parts}, полигональных мешей {polygonRecords.Count}, слой {bytes} Б.");
         }
 
-        internal static bool IsBakedValleyKind(string kind) => kind == "StreetLamp" || kind == "Well" || kind == "Parasol";
+        static bool IsOriginalValleyKind(string kind) => kind == "StreetLamp" || kind == "Well" || kind == "Parasol";
+
+        internal static bool IsBakedValleyKind(string kind) => IsOriginalValleyKind(kind) || kind switch
+        {
+            "Pole" or "Bunting" or "FoxStatue" or "LilyPads" or "FlowerArch" or "Mailbox" or "Sign" or "Awning" or "Tent" => true,
+            _ => false
+        };
+
+        internal static bool RequiresBakedValleyKind(string kind, int version) =>
+            version >= 15 ? IsBakedValleyKind(kind) : version >= 14 && IsOriginalValleyKind(kind);
+
+        // У гирлянды запись задаёт концы, а Styleable находится в середине и смотрит вдоль линии.
+        internal static float[] ValleyBakedTransform(VPropRec prop)
+        {
+            if (prop.k != "Bunting") return new[] { prop.x, prop.y, prop.z, prop.yaw };
+            var a = new Vector3(prop.x, prop.y, prop.z);
+            var b = new Vector3(prop.a[0], prop.a[1], prop.a[2]);
+            var mid = (a + b) / 2f;
+            var dir = b - a;
+            float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+            return new[] { mid.x, mid.y, mid.z, yaw };
+        }
 
         static void EnsureEditableIds(ObjRec obj, string fallback)
         {

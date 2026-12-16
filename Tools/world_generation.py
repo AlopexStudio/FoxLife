@@ -16,6 +16,28 @@ LAYER_FILES = {
     "town_items": "town_items.json",
 }
 GEOMETRY_FILE = "geometry.bin"
+VALLEY_BAKED_14 = frozenset(("StreetLamp", "Well", "Parasol"))
+VALLEY_BAKED_15 = VALLEY_BAKED_14 | frozenset((
+    "Pole", "Bunting", "FoxStatue", "LilyPads", "FlowerArch", "Mailbox", "Sign", "Awning", "Tent",
+))
+
+
+def requires_baked_valley(kind, version):
+    return kind in (VALLEY_BAKED_15 if version >= 15 else VALLEY_BAKED_14 if version >= 14 else ())
+
+
+def valley_baked_transform(prop):
+    """Мировая трансформация Styleable с учётом двух концов гирлянды."""
+    import math
+    if prop["k"] != "Bunting":
+        return [prop[k] for k in ("x", "y", "z", "yaw")]
+    a = [prop[k] for k in ("x", "y", "z")]
+    b = prop.get("a") or []
+    if len(b) != 3 or not all(math.isfinite(v) for v in a + b):
+        raise ValueError("У гирлянды должны быть две конечные точки.")
+    return [(x + y) / 2 for x, y in zip(a, b)] + [
+        math.degrees(math.atan2(b[0] - a[0], b[2] - a[2]))
+    ]
 
 
 def resolve_world(root):
@@ -34,7 +56,7 @@ def resolve_world(root):
             raise ValueError(f"{manifest}: SHA-256 не совпадает с указателем")
         document = json.loads(data)
         version = document.get("version")
-        if version not in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
+        if version not in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15):
             raise ValueError(f"{manifest}: несовместимая версия карты")
         layers = {**LAYER_FILES, "geometry": GEOMETRY_FILE} if version >= 5 else LAYER_FILES
         for key, name in layers.items():

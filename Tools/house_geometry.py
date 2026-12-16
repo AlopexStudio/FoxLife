@@ -8,7 +8,7 @@ import struct
 import zlib
 from pathlib import Path
 
-from world_generation import GEOMETRY_FILE, resolve_world
+from world_generation import GEOMETRY_FILE, resolve_world, requires_baked_valley, valley_baked_transform
 
 
 HEADER = struct.Struct("<4sHHi")
@@ -17,8 +17,8 @@ PART = struct.Struct("<3H2B8fiHHi")
 
 def models(directory):
     manifest = json.loads((directory / "world.json").read_bytes())
-    if manifest["version"] not in (5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
-        raise ValueError("Для просмотра нужна карта формата 5–14.")
+    if manifest["version"] not in (5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15):
+        raise ValueError("Для просмотра нужна карта формата 5–15.")
     names = []
     mesh_refs = []
     for site, record in enumerate(manifest["sites"]):
@@ -263,9 +263,11 @@ def models(directory):
                         add_editable(si, oi, obj, slot)
         for pi, prop in enumerate(manifest["valleyProps"]):
             obj = prop.get("baked") or {}
-            target = prop["k"] in ("StreetLamp", "Well", "Parasol")
-            if manifest["version"] >= 14 and target:
-                if obj.get("k") != "BakedEditable" or obj.get("f") != [prop["x"], prop["y"], prop["z"], prop["yaw"]]:
+            if requires_baked_valley(prop["k"], manifest["version"]):
+                expected = valley_baked_transform(prop)
+                actual = obj.get("f") or []
+                if (obj.get("k") != "BakedEditable" or len(actual) != 4 or
+                    not all(math.isfinite(a) and abs(a - b) < 0.0001 for a, b in zip(actual, expected))):
                     raise ValueError(f"Неверная геометрия украшения долины {pi}.")
                 add_editable("долина", pi, obj, 0)
             elif obj.get("k"):

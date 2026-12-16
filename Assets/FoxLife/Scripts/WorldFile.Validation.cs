@@ -658,13 +658,15 @@ namespace FoxLife
             Floats(prop.a, n, "valleyProps.a", optional: n == 0);
             Require(prop.k.Length == 0 || prop.lot == -1 || Index(prop.lot, d.valleyLots.Count) && d.valleyLots[prop.lot].kind == prop.lk,
                 "Украшение долины ссылается на отсутствующий участок или неверный вид участка.");
-            if (d.version >= 14 && IsBakedValleyKind(prop.k))
+            if (RequiresBakedValleyKind(prop.k, d.version))
             {
                 Require(prop.baked != null && prop.baked.k == BakedEditable, "Нет запечённой геометрии украшения долины.");
                 ValidateObject(d, prop.baked, -1);
                 var f = prop.baked.f;
-                Require(f[0] == prop.x && f[1] == prop.y && f[2] == prop.z && f[3] == prop.yaw,
-                    "Положение запечённого украшения не совпадает с записью долины.");
+                var expected = ValleyBakedTransform(prop);
+                for (int i = 0; i < 4; i++)
+                    Require(Mathf.Abs(f[i] - expected[i]) < 0.0001f,
+                        "Положение запечённого украшения не совпадает с записью долины.");
             }
             else Require(prop.baked == null || string.IsNullOrEmpty(prop.baked.k),
                 "Неожиданная геометрия украшения долины.");
