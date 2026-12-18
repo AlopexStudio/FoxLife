@@ -21,6 +21,13 @@ Shader "FoxLife/VoxelColor"
             float4 _TopOrigin;
             float _DepthBias;
         CBUFFER_END
+
+        // Дальний лес исчезает целым растением вместе с его ближней плиткой.
+        // Для остальных видов маска по-прежнему выбирается в мировой точке пикселя.
+        float3 FoxVoxelLodPosition(float3 wp, float2 ownerCenter)
+        {
+            return _LodClip > 1.5 && _LodClip < 2.5 ? float3(ownerCenter.x, wp.y, ownerCenter.y) : wp;
+        }
         ENDHLSL
 
         Pass
@@ -39,7 +46,7 @@ Shader "FoxLife/VoxelColor"
             #pragma multi_compile_fog
             #include "FoxLit.hlsl"
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; float2 uv : TEXCOORD0; };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float4 color : COLOR; float2 uv : TEXCOORD0; float2 ownerCenter : TEXCOORD1; };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -48,6 +55,7 @@ Shader "FoxLife/VoxelColor"
                 float3 normalWS : TEXCOORD1;
                 float fogCoord : TEXCOORD2;
                 float top : TEXCOORD3;   // 1 — слитая верхняя грань земли: цвет воксела берём из текстуры куска
+                float2 ownerCenter : TEXCOORD4;
             };
 
             TEXTURE2D(_TopTex); SAMPLER(sampler_TopTex);
@@ -62,6 +70,7 @@ Shader "FoxLife/VoxelColor"
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.color = v.color;
                 o.top = v.uv.x;
+                o.ownerCenter = v.ownerCenter;
                 o.fogCoord = ComputeFogFactor(o.positionCS.z);
                 return o;
             }
@@ -70,7 +79,7 @@ Shader "FoxLife/VoxelColor"
 
             half4 frag (Varyings i) : SV_Target
             {
-                FoxLodClip(_LodClip, i.positionWS); // упрощённые виды — только там, где нет более подробного
+                FoxLodClip(_LodClip, FoxVoxelLodPosition(i.positionWS, i.ownerCenter));
                 half3 c;
                 if (i.top > 0.5)
                 {
@@ -118,10 +127,10 @@ Shader "FoxLife/VoxelColor"
             #pragma vertex dv
             #pragma fragment df
             #include "FoxLit.hlsl"
-            struct DA { float4 positionOS : POSITION; };
-            struct DV { float4 positionCS : SV_POSITION; float3 wp : TEXCOORD0; };
-            DV dv (DA v) { DV o; o.wp = TransformObjectToWorld(v.positionOS.xyz); o.positionCS = TransformWorldToHClip(FoxDepthBias(o.wp, _DepthBias)); return o; }
-            half df (DV i) : SV_Target { FoxLodClip(_LodClip, i.wp); return i.positionCS.z; }
+            struct DA { float4 positionOS : POSITION; float2 ownerCenter : TEXCOORD1; };
+            struct DV { float4 positionCS : SV_POSITION; float3 wp : TEXCOORD0; float2 ownerCenter : TEXCOORD1; };
+            DV dv (DA v) { DV o; o.wp = TransformObjectToWorld(v.positionOS.xyz); o.ownerCenter = v.ownerCenter; o.positionCS = TransformWorldToHClip(FoxDepthBias(o.wp, _DepthBias)); return o; }
+            half df (DV i) : SV_Target { FoxLodClip(_LodClip, FoxVoxelLodPosition(i.wp, i.ownerCenter)); return i.positionCS.z; }
             ENDHLSL
         }
     }

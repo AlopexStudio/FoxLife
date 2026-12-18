@@ -1,4 +1,4 @@
-"""Проверка миграций запечённой геометрии, включая формат 14 → 15."""
+"""Проверка миграций запечённой геометрии, включая формат 15 → 16."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -14,7 +14,7 @@ import zlib
 
 from house_geometry import models
 from house_geometry import HEADER as GEOMETRY_HEADER, PART as PART_HEADER
-from world_generation import GEOMETRY_FILE, resolve_world, VALLEY_BAKED_14, VALLEY_BAKED_15, valley_baked_transform
+from world_generation import FOLIAGE_FILE, GEOMETRY_FILE, LAYER_FILES, resolve_world, VALLEY_BAKED_14, VALLEY_BAKED_15, valley_baked_transform
 
 
 STATIC_057 = frozenset("""
@@ -59,7 +59,9 @@ def check(before, after):
         check_1314(old_dir, new_dir, old, new)
     elif (old["version"], new["version"]) == (14, 15):
         check_1415(old_dir, new_dir, old, new)
-    elif (old["version"], new["version"]) == (15, 15):
+    elif (old["version"], new["version"]) == (15, 16):
+        check_1516(old_dir, new_dir, old, new)
+    elif (old["version"], new["version"]) in ((15, 15), (16, 16)):
         check_1515(old_dir, new_dir, old, new)
     else:
         raise AssertionError(f"Неподдерживаемый переход форматов: {old['version']} → {new['version']}.")
@@ -741,7 +743,7 @@ def check_changed_count(before, unity, project, scratch):
     subprocess.run(command, check=True)
     migrated_dir = resolve_world(map_root)
     migrated = read_manifest(migrated_dir)
-    assert migrated["version"] in (14, 15)
+    assert migrated["version"] in (14, 15, 16)
     assert sum(obj["k"] == "Garden" for site in migrated["sites"] for obj in site["objs"]) == 0
     duplicate = migrated["sites"][change_site]["objs"][duplicate_index]
     if change_kind == "Campsite":
@@ -940,13 +942,26 @@ def check_1515(old_dir, new_dir, old, new):
     assert raw_parts(old_dir) == raw_parts(new_dir)
     assert polygon_arrays(old_dir) == polygon_arrays(new_dir)
     assert raw_grids(old_dir) == raw_grids(new_dir)
+    if old["version"] >= 16:
+        assert (old_dir / FOLIAGE_FILE).read_bytes() == (new_dir / FOLIAGE_FILE).read_bytes()
+
+
+def check_1516(old_dir, new_dir, old, new):
+    # Миграция растительности сохраняет прежнюю карту целиком.
+    assert {k: v for k, v in old.items() if k not in ("version", "sha256")} == {
+        k: v for k, v in new.items() if k not in ("version", "sha256")}
+    assert old["sha256"] == {k: v for k, v in new["sha256"].items() if k != "foliage"}
+    for name in (*LAYER_FILES.values(), GEOMETRY_FILE):
+        assert (old_dir / name).read_bytes() == (new_dir / name).read_bytes(), name
+    assert (new_dir / FOLIAGE_FILE).stat().st_size > 0
+    print("Формат 15 → 16: прежние слои сохранены побайтно, добавлены сетки растений.")
 
 
 def check_reordered_valley(source, unity, project, scratch):
     # Меняем местами две записи с блокировками и переносим их ссылки в build.bin и overlaps.
     source_dir = resolve_world(source)
     original = read_manifest(source_dir)
-    assert original["version"] == 15
+    assert original["version"] in (15, 16)
     edited = copy.deepcopy(original)
     props = edited["valleyProps"]
     a = next(i for i, p in enumerate(props) if p["k"] == "FoxStatue" and p.get("blk"))
@@ -1052,7 +1067,9 @@ def check_repeat_migration(source, unity, project, scratch):
     assert "тестовая геометрия опубликована" in text and "Exception:" not in text and "error CS" not in text
     after_dir = resolve_world(scratch)
     after_manifest = read_manifest(after_dir)
-    assert manifest["version"] == after_manifest["version"] and manifest["version"] in (13, 14, 15)
+    assert manifest["version"] == after_manifest["version"] and manifest["version"] in (13, 14, 15, 16)
+    if manifest["version"] >= 16:
+        assert (before_dir / FOLIAGE_FILE).read_bytes() == (after_dir / FOLIAGE_FILE).read_bytes()
     assert manifest["strings"] == after_manifest["strings"]
     for old_site, new_site in zip(manifest["sites"], after_manifest["sites"]):
         for old_obj, new_obj in zip(old_site["objs"], new_site["objs"]):

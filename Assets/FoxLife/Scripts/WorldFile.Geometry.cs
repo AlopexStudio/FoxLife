@@ -327,32 +327,51 @@ namespace FoxLife
         static void WriteVector(BinaryWriter w, Vector3 v) { w.Write(v.x); w.Write(v.y); w.Write(v.z); }
 
 #if UNITY_EDITOR
-        /// <summary>Перевод карты формата 4–6 с сохранением прежних слоёв.</summary>
+        /// <summary>Обновляет геометрию старых карт и добавляет сетки растений. Публикация атомарна.</summary>
         public static string UpgradeStaticGeometry(string root)
         {
             string previous = ActiveGeneration(root);
             string source = Path.Combine(root, Generations, previous);
             var old = ReadMap(source, previous, upgrade: true);
-            var capture = new GameObject("Запекание статических построек") { hideFlags = HideFlags.HideAndDontSave };
+            if (old.manifest.version == Version) return previous;
+
+            // В формате 15 вся геометрия построек уже готова. Сохраняем её побайтно.
+            // Более старым картам требуется прежняя миграция геометрии в этом же поколении.
+            bool upgradeBuildings = old.manifest.version < 15;
+            GameObject capture = null;
             try
             {
-                var landmarks = capture.AddComponent<Landmarks>();
+                Landmarks landmarks = null;
+                if (upgradeBuildings)
+                {
+                    capture = new GameObject("Запекание статических построек") { hideFlags = HideFlags.HideAndDontSave };
+                    landmarks = capture.AddComponent<Landmarks>();
+                }
                 return Publish(root, writer =>
                 {
                     foreach (string file in new[] { "height.bin", "zone.bin", "ground.bin", "plants.bin",
                         "build.bin", "town.foxtown", "town_items.json" })
-                        writer.Write(file, output =>
-                        {
-                            using var input = File.OpenRead(Path.Combine(source, file));
-                            input.CopyTo(output);
-                        });
-                    BakeStaticGeometry(writer, old.manifest, old.heights, landmarks, Debug.Log, old.geometry, LoadTrams(old.manifest));
+                        CopyLayer(file);
+                    if (upgradeBuildings)
+                    {
+                        BakeStaticGeometry(writer, old.manifest, old.heights, landmarks, Debug.Log, old.geometry, LoadTrams(old.manifest));
+                        old.manifest.sha256.geometry = Sha256(File.ReadAllBytes(Path.Combine(writer.DirectoryPath, GeometryFile)));
+                    }
+                    else CopyLayer(GeometryFile);
+
+                    WriteFoliage(writer, old.plants, File.ReadAllBytes(Path.Combine(source, "plants.bin")), Debug.Log);
+                    old.manifest.sha256.foliage = Sha256(File.ReadAllBytes(Path.Combine(writer.DirectoryPath, FoliageFile)));
                     old.manifest.version = Version;
-                    old.manifest.sha256.geometry = Sha256(File.ReadAllBytes(Path.Combine(writer.DirectoryPath, GeometryFile)));
                     writer.Write("world.json", JsonUtility.ToJson(old.manifest));
+
+                    void CopyLayer(string file) => writer.Write(file, output =>
+                    {
+                        using var input = File.OpenRead(Path.Combine(source, file));
+                        input.CopyTo(output);
+                    });
                 });
             }
-            finally { UnityEngine.Object.DestroyImmediate(capture); }
+            finally { if (capture != null) UnityEngine.Object.DestroyImmediate(capture); }
         }
 #endif
 

@@ -16,7 +16,7 @@ namespace FoxLife
         [Serializable]
         public class Checksums
         {
-            public string height, zone, ground, plants, build, town, town_items, geometry;
+            public string height, zone, ground, plants, build, town, town_items, geometry, foliage;
         }
 
         sealed class Map
@@ -28,6 +28,7 @@ namespace FoxLife
             public IslandFoliage.Plant[][] plants;
             public string townJson;
             public Geometry geometry;
+            public FoliageGeometry.Data foliage;
         }
 
         static string ManifestHash(string dir) => Sha256(File.ReadAllBytes(Path.Combine(dir, "world.json")));
@@ -39,7 +40,7 @@ namespace FoxLife
             {
                 height = Hash("height.bin"), zone = Hash("zone.bin"), ground = Hash("ground.bin"),
                 plants = Hash("plants.bin"), build = Hash("build.bin"), town = Hash("town.foxtown"),
-                town_items = Hash("town_items.json"), geometry = Hash(GeometryFile)
+                town_items = Hash("town_items.json"), geometry = Hash(GeometryFile), foliage = Hash(FoliageFile)
             };
         }
 
@@ -81,8 +82,13 @@ namespace FoxLife
                 foreach (byte zone in m.zones)
                     Require(zone <= (byte)Zone.Birchwood, "Неизвестный номер зоны.");
                 m.ground = ReadGround(Read("ground.bin", h.ground));
-                int plantBytes = checked(4 + IslandFoliage.TilesX * IslandFoliage.TilesZ * 4 + d.plants * 10);
-                m.plants = ReadPlants(InflateExact(Read("plants.bin", h.plants), plantBytes), d.plants);
+                byte[] packedPlants = Read("plants.bin", h.plants);
+                m.plants = ReadPackedPlants(packedPlants, d.plants);
+                if (d.version >= FoliageVersion)
+                {
+                    m.foliage = FoliageGeometry.Read(Read(FoliageFile, h.foliage));
+                    FoliageGeometry.ValidatePlants(m.foliage, (x, z) => m.plants[x + z * IslandFoliage.TilesX], packedPlants);
+                }
 
                 const int cells = Island.W * Island.H * 4;
                 var footprint = InflateExact(Read("build.bin", h.build), cells * 6);
@@ -106,6 +112,9 @@ namespace FoxLife
                 ValidateTownItems(DecodeText(Read("town_items.json", h.town_items)), town);
                 if (BenchProbe.Enabled)
                 {
+                    if (m.foliage != null)
+                        foreach (var tile in m.foliage.far)
+                            BenchProbe.Hit(WorldSource.FarPlants, WorldStep.Decode, tile.ranges.Length);
                     BenchProbe.Hit(WorldSource.ValleyProps, WorldStep.Decode, d.valleyProps.Count);
                     BenchProbe.Hit(WorldSource.ValleyDecor, WorldStep.Decode, d.valleyDecor.Count);
                     BenchProbe.Hit(WorldSource.Plants, WorldStep.Decode, d.plants);
@@ -231,6 +240,12 @@ namespace FoxLife
                 regions[i] = packed;
             }
             return regions;
+        }
+
+        static IslandFoliage.Plant[][] ReadPackedPlants(byte[] packed, int count)
+        {
+            int size = checked(4 + IslandFoliage.TilesX * IslandFoliage.TilesZ * 4 + count * 10);
+            return ReadPlants(InflateExact(packed, size), count);
         }
 
         static IslandFoliage.Plant[][] ReadPlants(byte[] raw, int count)

@@ -20,42 +20,77 @@ namespace FoxLife
         float timer;
         readonly List<Vector2Int> wanted = new List<Vector2Int>();
 
+        internal static int BenchPrototypeCaptures { get; private set; }
+        internal bool BenchFarComplete => farComplete;
+        internal Mesh BenchPrototype(int kind, int variant) =>
+            protos.TryGetValue((Kind)kind, out var meshes) && variant >= 0 && variant < meshes.Length ? meshes[variant] : null;
+        internal Mesh BenchFarTile(int x, int z) =>
+            x >= 0 && x < FoliageGeometry.FarX && z >= 0 && z < FoliageGeometry.FarZ
+                ? farGos[x + z * FoliageGeometry.FarX]?.GetComponent<MeshFilter>()?.sharedMesh : null;
+
         public void Init(Material m)
         {
+            // В режиме запекания растительность создаётся отдельно из исходных записей.
+            if (WorldFile.BakeMode) return;
             using var benchPrototypes = BenchProbe.Measure(BenchStage.PlantPrototype);
             mat = m;
-            protos[Kind.Tree] = new[] { MakeTree(1, 1.8f, false), MakeTree(2, 2.2f, false), MakeTree(3, 1.6f, false) };
-            protos[Kind.Orchard] = new[] { MakeTree(4, 1.5f, false, true), MakeTree(5, 1.4f, false, true) };
-            protos[Kind.Blossom] = new[] { MakeTree(6, 1.7f, true), MakeTree(7, 2.0f, true) };
-            protos[Kind.Pine] = new[] { MakePine(8, 4.5f), MakePine(9, 6f) };
-            protos[Kind.Elder] = new[] { MakeElder(10), MakeElder(11) };
-            protos[Kind.Shroom] = new[] { MakeShroom(12, false), MakeShroom(13, true) };
-            protos[Kind.Bush] = new[] { MakeBush(14), MakeBush(15) };
-            protos[Kind.Birch] = new[] { MakeBirch(16), MakeBirch(17) };
-            protos[Kind.Flowers] = new[] { MakeFlowers(18, H("#F27C9B")), MakeFlowers(19, H("#F6D365")), MakeFlowers(20, H("#A9C3F0")), MakeFlowers(21, H("#FFF8EE")), MakeFlowers(22, H("#E8504A")), MakeFlowers(23, H("#B98BE0")) };
-            protos[Kind.Rock] = new[] { MakeRock(24, 3.5f), MakeRock(25, 5f), MakeRock(26, 2.5f) };
-            protos[Kind.Reed] = new[] { MakeReed(27), MakeReed(28) };
-            protos[Kind.Palm] = new[] { MakePalm(29), MakePalm(30) };
-            protos[Kind.Willow] = new[] { MakeWillow(31, 2.6f), MakeWillow(32, 3.1f) };
+            var data = WorldFile.Foliage ?? throw new System.InvalidOperationException("Сетки растений карты не загружены.");
+            for (int k = 0; k < FoliageGeometry.KindCount; k++)
+            {
+                var meshes = new Mesh[FoliageGeometry.Variants[k]];
+                for (int v = 0; v < meshes.Length; v++) meshes[v] = data.CreatePrototype(k, v);
+                protos.Add((Kind)k, meshes);
+            }
             farMat = new Material(m);
             farMat.SetFloat("_LodClip", 2f);
             StartCoroutine(BuildFarAsync());
         }
 
-        // ---------- дальний лес: весь остров простыми кронами-кубиками ----------
-        // Вблизи стоят настоящие деревья (плитки ниже), а издалека остров без леса выглядел бы голым полем.
-        // Кроны-кубики рисуются только дальше NearRadius (шейдер вырезает круг вокруг камеры).
+        internal static void DestroyTemporary(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) Destroy(obj); else DestroyImmediate(obj);
+        }
+
+        /// <summary>Исходные рецепты вызываются только при запекании файла растительности.</summary>
+        internal Mesh[][] CapturePrototypeMeshes()
+        {
+            BenchPrototypeCaptures++;
+            var result = new Mesh[FoliageGeometry.KindCount][];
+            result[(int)Kind.Tree] = new[] { MakeTree(1, 1.8f, false), MakeTree(2, 2.2f, false), MakeTree(3, 1.6f, false) };
+            result[(int)Kind.Orchard] = new[] { MakeTree(4, 1.5f, false, true), MakeTree(5, 1.4f, false, true) };
+            result[(int)Kind.Blossom] = new[] { MakeTree(6, 1.7f, true), MakeTree(7, 2.0f, true) };
+            result[(int)Kind.Pine] = new[] { MakePine(8, 4.5f), MakePine(9, 6f) };
+            result[(int)Kind.Elder] = new[] { MakeElder(10), MakeElder(11) };
+            result[(int)Kind.Shroom] = new[] { MakeShroom(12, false), MakeShroom(13, true) };
+            result[(int)Kind.Bush] = new[] { MakeBush(14), MakeBush(15) };
+            result[(int)Kind.Birch] = new[] { MakeBirch(16), MakeBirch(17) };
+            result[(int)Kind.Flowers] = new[] { MakeFlowers(18, H("#F27C9B")), MakeFlowers(19, H("#F6D365")), MakeFlowers(20, H("#A9C3F0")), MakeFlowers(21, H("#FFF8EE")), MakeFlowers(22, H("#E8504A")), MakeFlowers(23, H("#B98BE0")) };
+            result[(int)Kind.Rock] = new[] { MakeRock(24, 3.5f), MakeRock(25, 5f), MakeRock(26, 2.5f) };
+            result[(int)Kind.Reed] = new[] { MakeReed(27), MakeReed(28) };
+            result[(int)Kind.Palm] = new[] { MakePalm(29), MakePalm(30) };
+            result[(int)Kind.Willow] = new[] { MakeWillow(31, 2.6f), MakeWillow(32, 3.1f) };
+            return result;
+        }
+
+        // ---------- дальний лес из сохранённых сеток ----------
 
         Material farMat;
-        readonly List<GameObject> farGos = new List<GameObject>();
+        readonly GameObject[] farGos = new GameObject[FoliageGeometry.FarX * FoliageGeometry.FarZ];
+        readonly bool[][] farMasks = new bool[FoliageGeometry.FarX * FoliageGeometry.FarZ][];
+        bool farComplete;
+        int farCheckIndex;
+        float farCheckTimer;
 
         void OnDestroy()
         {
             foreach (var t in tiles.Values) VoxelTerrain.KillMeshes(t);
             foreach (var g in farGos) VoxelTerrain.KillMeshes(g);
-            foreach (var arr in protos.Values) foreach (var m in arr) if (m != null) Destroy(m);
+            foreach (var arr in protos.Values) foreach (var m in arr) DestroyTemporary(m);
+            DestroyTemporary(farMat);
         }
-        /// <summary>До скольких метров от камеры точно стоят настоящие деревья (дальше — дальний лес).</summary>
+
+        /// <summary>До скольких метров от камеры точно стоят настоящие деревья.</summary>
         public float NearRadius { get; private set; }
 
         static readonly Color FLeafA = H("#6FA857"), FLeafB = H("#83BB66"), FPink = H("#F0A9C8"), FPine = H("#3F6D47"), FPineB = H("#4B7B51"),
@@ -83,33 +118,27 @@ namespace FoxLife
 
         static Color Jit(Color c, float r) => new Color(Mathf.Clamp01(c.r + (r - 0.5f) * 0.08f), Mathf.Clamp01(c.g + (r - 0.5f) * 0.1f), Mathf.Clamp01(c.b + (r - 0.5f) * 0.06f));
 
-        System.Collections.IEnumerator BuildFarAsync()
+        /// <summary>Запекает прежние дальние формы вместе с диапазоном каждого растения.</summary>
+        internal static FoliageGeometry.MeshData CaptureFarTile(int x, int z,
+            System.Func<int, int, IList<Plant>> plantsAt, out FoliageGeometry.Range[] ranges)
         {
-            const float tile = 256f, step = 6f;
             var v = new List<Vector3>(); var n = new List<Vector3>(); var c = new List<Color32>(); var t = new List<int>();
-            for (float tx = Town.MinX; tx < Town.MinX + Town.W; tx += tile)
-            {
-                for (float tz = Town.MinZ; tz < Town.MinZ + Town.H; tz += tile)
+            var refs = new List<FoliageGeometry.Range>();
+            int span = FoliageGeometry.FarTile / (int)Tile;
+            for (int ptx = 0; ptx < span; ptx++)
+                for (int ptz = 0; ptz < span; ptz++)
                 {
-                    v.Clear(); n.Clear(); c.Clear(); t.Clear();
-                    var budget = System.Diagnostics.Stopwatch.StartNew();
-                    // дальний лес — те же растения карты (каждое второе дерево), только кронами-кубиками
-                    for (int ptx = 0; ptx < tile / Tile; ptx++)
-                        for (int ptz = 0; ptz < tile / Tile; ptz++)
-                        {
-                            if (budget.ElapsedMilliseconds > 5) { yield return null; budget.Restart(); } // не больше ~5 мс за кадр
-                            int ti = Mathf.RoundToInt((tx - Town.MinX) / Tile) + ptx, tk = Mathf.RoundToInt((tz - Town.MinZ) / Tile) + ptz;
-                            IList<Plant> plants;
-                            if (WorldFile.Loaded) plants = WorldFile.PlantsIn(ti, tk);
-                            else { genBuf.Clear(); GenTile(ti, tk, genBuf); plants = genBuf; }
-                            foreach (var pl in plants)
-                            {
+                    int ti = x * span + ptx, tk = z * span + ptz;
+                    if (ti >= TilesX || tk >= TilesZ) continue;
+                    var plants = plantsAt(ti, tk);
+                    for (int i = 0; i < plants.Count; i++)
+                    {
+                        var pl = plants[i];
+                        int firstV = v.Count, firstI = t.Count;
                             var kind = (Kind?)(Kind)pl.kind;
                             if (kind == Kind.Flowers || kind == Kind.Rock || kind == Kind.Reed) continue; // издали мелочь не видна
                             int hx = Mathf.RoundToInt(pl.x * 4f), hz = Mathf.RoundToInt(pl.z * 4f);
                             if (Hs(hx, 24, hz) > 0.55f) continue;
-                            BenchProbe.Hit(WorldSource.FarPlants, WorldStep.Generate);
-                            BenchProbe.Hit(WorldSource.FarPlants, WorldStep.Represent);
                             float sc = pl.sc, yaw = pl.yaw, r = pl.seed / 255f;
                             var p = new Vector3(pl.x, pl.y - 0.1f, pl.z);
                             switch (kind.Value)
@@ -142,26 +171,88 @@ namespace FoxLife
                                     Box(v, n, c, t, p, new Vector3(2.1f * sc, 1.2f * sc, 2.1f * sc), yaw, Jit(FBush, r));
                                     break;
                             }
-                        }
+                            refs.Add(new FoliageGeometry.Range { tile = ti + tk * TilesX, plant = i,
+                                vertices = v.Count - firstV, indices = t.Count - firstI });
                     }
-                    if (v.Count > 0)
-                    {
-                        BenchProbe.Hit(WorldSource.FarPlants, WorldStep.Represent);
-                        var mesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-                        mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetColors(c); mesh.SetTriangles(t, 0);
-                        mesh.RecalculateBounds();
-                        mesh.UploadMeshData(true);
-                        var go = new GameObject("дальний лес");
-                        farGos.Add(go);
-                        go.transform.SetParent(transform, false);
-                        go.AddComponent<MeshFilter>().sharedMesh = mesh;
-                        var mr = go.AddComponent<MeshRenderer>();
-                        mr.sharedMaterial = farMat;
-                        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    }
+                }
+            ranges = refs.ToArray();
+            return new FoliageGeometry.MeshData { vertices = v.ToArray(), normals = n.ToArray(), colors = c.ToArray(), indices = t.ToArray() };
+        }
+
+        bool[] FarVisibility(int x, int z)
+        {
+            float x0 = Town.MinX + x * FoliageGeometry.FarTile, z0 = Town.MinZ + z * FoliageGeometry.FarTile;
+            if (!Town.LiveNear(x0, z0, FoliageGeometry.FarTile)) return null;
+            return WorldFile.Foliage.Visibility(x, z, WorldFile.PlantVisible);
+        }
+
+        static bool SameMask(bool[] a, bool[] b)
+        {
+            if (a == null || b == null) return a == b;
+            if (a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+            return true;
+        }
+
+        void SetFarTile(int x, int z, bool[] mask)
+        {
+            int index = x + z * FoliageGeometry.FarX;
+            var mesh = WorldFile.Foliage.CreateFar(x, z, mask);
+            var go = farGos[index];
+            if (mesh == null)
+            {
+                VoxelTerrain.KillMeshes(go); farGos[index] = null; farMasks[index] = mask;
+                return;
+            }
+            if (go == null)
+            {
+                go = new GameObject("дальний лес"); farGos[index] = go;
+                go.transform.SetParent(transform, false);
+                go.AddComponent<MeshFilter>();
+                var mr = go.AddComponent<MeshRenderer>(); mr.sharedMaterial = farMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            var filter = go.GetComponent<MeshFilter>();
+            var old = filter.sharedMesh; filter.sharedMesh = mesh; DestroyTemporary(old);
+            farMasks[index] = mask;
+            if (BenchProbe.Enabled)
+            {
+                int count = 0;
+                if (mask == null) count = WorldFile.Foliage.far[index].ranges.Length;
+                else foreach (bool visible in mask) if (visible) count++;
+                // Представление учитывает растения и одну созданную сетку плитки.
+                BenchProbe.Hit(WorldSource.FarPlants, WorldStep.Represent, count + 1);
+            }
+        }
+
+        System.Collections.IEnumerator BuildFarAsync()
+        {
+            for (int z = 0; z < FoliageGeometry.FarZ; z++)
+                for (int x = 0; x < FoliageGeometry.FarX; x++)
+                {
+                    SetFarTile(x, z, FarVisibility(x, z));
                     yield return null;
                 }
+            farCheckIndex = FoliageGeometry.FarX * FoliageGeometry.FarZ;
+            farCheckTimer = 0.4f;
+            farComplete = true;
+        }
+
+        // Правки города могут появиться после загрузки или измениться ещё раз.
+        // За кадр проверяем одну плитку, перестраиваем только плитки с изменившейся маской.
+        void UpdateFarVisibility()
+        {
+            if (!farComplete || WorldFile.Foliage == null) return;
+            int count = FoliageGeometry.FarX * FoliageGeometry.FarZ;
+            if (farCheckIndex >= count)
+            {
+                farCheckTimer -= Time.unscaledDeltaTime;
+                if (farCheckTimer > 0) return;
+                farCheckTimer = 0.4f; farCheckIndex = 0;
             }
+            int index = farCheckIndex++, x = index % FoliageGeometry.FarX, z = index / FoliageGeometry.FarX;
+            var mask = FarVisibility(x, z);
+            if (!SameMask(farMasks[index], mask)) SetFarTile(x, z, mask);
         }
 
         static Color H(string hex) { ColorUtility.TryParseHtmlString(hex, out var c); return c; }
@@ -177,7 +268,7 @@ namespace FoxLife
             var go = VoxelTerrain.MeshColored((x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < r && y < ht && z < r && cache[(y * r + z) * r + x].HasValue,
                 (x, y, z) => cache[(y * r + z) * r + x].Value, 0, 0, 0, r, ht, r, s, new Vector3(-r * s / 2, 0, -r * s / 2), mat, transform, "заготовка");
             var mesh = go.GetComponent<MeshFilter>().sharedMesh;
-            Destroy(go);
+            DestroyTemporary(go);
             return mesh;
         }
 
@@ -395,6 +486,7 @@ namespace FoxLife
         {
             fw.Restart();
             UpdateTiles();
+            UpdateFarVisibility();
             VoxelTerrain.MaxFoliageMs = Mathf.Max(VoxelTerrain.MaxFoliageMs, (float)fw.Elapsed.TotalMilliseconds);
         }
 

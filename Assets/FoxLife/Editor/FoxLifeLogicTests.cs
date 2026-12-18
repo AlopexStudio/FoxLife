@@ -87,6 +87,12 @@ public static class FoxLifeLogicTests
                 Reject("truncated-geometry", WorldFile.GeometryFile, "Контрольная сумма");
                 Reject("corrupt-geometry", WorldFile.GeometryFile, "материал");
                 Reject("corrupt-geometry-stream", WorldFile.GeometryFile, "поток сжатых данных");
+                Reject("missing-foliage", WorldFile.FoliageFile, "отсутствует");
+                Reject("truncated-foliage", WorldFile.FoliageFile, "Контрольная сумма");
+                Reject("corrupt-foliage", WorldFile.FoliageFile);
+                Reject("bad-foliage-plant-binding", WorldFile.FoliageFile);
+                Reject("bad-foliage-mesh-checksum", WorldFile.FoliageFile);
+                Reject("changed-plants", WorldFile.FoliageFile);
                 Reject("bad-geometry-reference", WorldFile.GeometryFile, "Неверная ссылка");
                 Reject("bad-polygon-mesh-size", WorldFile.GeometryFile, "размер блока полигонального меша");
                 Reject("bad-polygon-mesh-checksum", WorldFile.GeometryFile, "Контрольная сумма полигонального меша");

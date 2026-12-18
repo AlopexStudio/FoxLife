@@ -16,6 +16,7 @@ namespace FoxLife
     /// <item><c>ground.bin</c> — каждый столбик 25 см: верх (число вокселов) и вид поверхности с оттенком.</item>
     /// <item><c>height.bin</c> — высота земли по сетке 1 м (для постановки вещей и путей), <c>zone.bin</c> — зоны по сетке 2 м.</item>
     /// <item><c>plants.bin</c> — каждое растение острова (вид, заготовка, место, поворот, размер), плитками 64 м.</item>
+    /// <item><c>foliage.bin</c> — готовые сетки заготовок растений и дальних плиток леса.</item>
     /// <item><c>build.bin</c> — след построек по сетке 0,5 м: номер места, низ и верх вокселов (для проверок).</item>
     /// </list>
     /// Игра ничего из этого не генерирует и не досчитывает: земля, растения, пути и постройки — из карты; поверх
@@ -25,7 +26,7 @@ namespace FoxLife
     /// </summary>
     public static partial class WorldFile
     {
-        public const int Version = 15;
+        public const int Version = 16;
         public const int Region = 256;                  // столбиков в куске земли (64 м)
         public const int CX = Island.W * 4, CZ = Island.H * 4; // столбиков 25 см
         public const int RX = (CX + Region - 1) / Region, RZ = (CZ + Region - 1) / Region;
@@ -174,6 +175,7 @@ namespace FoxLife
             groundPacked = map.ground;
             plantTiles = map.plants;
             geometry = map.geometry;
+            foliage = map.foliage;
             TownJson = map.townJson;
             data = map.manifest;
             LoadMs = sw.ElapsedMilliseconds;
@@ -274,6 +276,10 @@ namespace FoxLife
 
         // ---------- растения: плитки 64 м, в каждой — список (сдвиг в плитке в мм, высота в см, вид, заготовка, поворот, размер) ----------
 
+        /// <summary>Растение остаётся на месте, если новая тропа города его не перекрыла.</summary>
+        internal static bool PlantVisible(float x, float z) =>
+            !Town.LiveAt(x, z) || WorldGraph.LaneEdge(x, z, out _, out _) > 0.8f;
+
         /// <summary>Растения плитки 64 м (пусто — за краем острова).</summary>
         public static IslandFoliage.Plant[] PlantsIn(int tx, int tz)
         {
@@ -282,7 +288,7 @@ namespace FoxLife
             // там, где пути долины пересчитаны после правок участков, растения на новых тропах не растут
             if (!Town.LiveNear(Island.X0 + tx * 64f, Island.Z0 + tz * 64f, 64f)) return all;
             var keep = new List<IslandFoliage.Plant>(all.Length);
-            foreach (var p in all) if (!Town.LiveAt(p.x, p.z) || WorldGraph.LaneEdge(p.x, p.z, out _, out _) > 0.8f) keep.Add(p);
+            foreach (var p in all) if (PlantVisible(p.x, p.z)) keep.Add(p);
             return keep.ToArray();
         }
 

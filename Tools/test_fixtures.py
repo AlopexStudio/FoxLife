@@ -9,7 +9,7 @@ import zlib
 from pathlib import Path
 
 
-from world_generation import GEOMETRY_FILE, LAYER_FILES, resolve_world
+from world_generation import FOLIAGE_FILE, GEOMETRY_FILE, LAYER_FILES, resolve_world
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +53,9 @@ def write_saves(root, town):
 
 def write_maps(root, files, legacy):
     layers = {**LAYER_FILES, "geometry": GEOMETRY_FILE}
+    document = json.loads(files["world.json"].decode("utf-8-sig"))
+    if document["version"] >= 16:
+        layers["foliage"] = FOLIAGE_FILE
 
     def manifest(members, document):
         document["sha256"] = {
@@ -74,9 +77,8 @@ def write_maps(root, files, legacy):
         compressor = zlib.compressobj(wbits=-15)
         return compressor.compress(data) + compressor.flush()
 
-    document = json.loads(files["world.json"].decode("utf-8-sig"))
-    if document["version"] not in (7, 8, 9, 10, 11, 12, 13, 14, 15):
-        raise ValueError("Для фикстур требуется опубликованная карта формата 7–15.")
+    if document["version"] not in (7, 8, 9, 10, 11, 12, 13, 14, 15, 16):
+        raise ValueError("Для фикстур требуется опубликованная карта формата 7–16.")
     complete = manifest(files.copy(), document)
     no_trees = json.loads(files["town.foxtown"].decode("utf-8-sig"))
     no_trees.update(trees=[], flowers=[])
@@ -140,6 +142,20 @@ def write_maps(root, files, legacy):
         "missing-generation": ("Указатель ведёт в отсутствующий каталог", complete),
         "empty-layers": ("Улицы, деревья, цветы и лесные украшения долины намеренно пусты", empty),
     }
+    if document["version"] >= 16:
+        cases.update({
+            "missing-foliage": ("Отсутствует слой сеток растений", {k: v for k, v in complete.items() if k != FOLIAGE_FILE}),
+            "truncated-foliage": ("Нарушена контрольная сумма сеток растений",
+                                  change_file(FOLIAGE_FILE, lambda b: b[:-1], update_checksum=False)),
+            "corrupt-foliage": ("Неверная сигнатура сеток растений при корректном SHA-256",
+                                change_file(FOLIAGE_FILE, lambda b: b"BAD!" + b[4:], update_checksum=True)),
+            "bad-foliage-plant-binding": ("Сетки привязаны к другому набору растений",
+                                          change_file(FOLIAGE_FILE, lambda b: flip_byte(b, 24), update_checksum=True)),
+            "bad-foliage-mesh-checksum": ("Неверная внутренняя SHA-256 первой сетки",
+                                          change_file(FOLIAGE_FILE, lambda b: flip_byte(b, 80), update_checksum=True)),
+            "changed-plants": ("Изменено положение растения без обновления сеток",
+                               change_file("plants.bin", move_first_plant, update_checksum=True)),
+        })
     for case, (_, members) in cases.items():
         folder = root / case
         generation = hashlib.sha256(members.get("world.json", complete["world.json"])).hexdigest()
@@ -153,6 +169,26 @@ def write_maps(root, files, legacy):
             pointer = {"bad-pointer": "../other", "missing-generation": "0" * 64}.get(case, generation)
             (folder / "active.txt").write_bytes((pointer + "\n").encode("ascii"))
     return {f"maps/{case}": desc for case, (desc, _) in cases.items()}
+
+
+def flip_byte(data, offset):
+    result = bytearray(data)
+    result[offset] ^= 0x80
+    return bytes(result)
+
+
+def move_first_plant(data):
+    raw = bytearray(zlib.decompress(data, -15))
+    tile_count, = struct.unpack_from("<i", raw)
+    offset = 4
+    for _ in range(tile_count):
+        count, = struct.unpack_from("<i", raw, offset)
+        offset += 4
+        if count:
+            x, = struct.unpack_from("<H", raw, offset)
+            struct.pack_into("<H", raw, offset, x ^ 1)
+            return zlib.compress(raw, wbits=-15)
+    raise ValueError("В карте нет растений для проверки привязки.")
 
 
 def wrong_item_size(data):
@@ -261,6 +297,8 @@ def corrupt_ground(data):
 def generate(output, world):
     directory = resolve_world(world)
     files = {name: (directory / name).read_bytes() for name in (*WORLD_FILES, GEOMETRY_FILE)}
+    if json.loads(files["world.json"])["version"] >= 16:
+        files[FOLIAGE_FILE] = (directory / FOLIAGE_FILE).read_bytes()
     legacy_source = subprocess.check_output(
         ["git", "show", "bef1de1:Assets/StreamingAssets/World/active.txt"], cwd=ROOT
     ).decode("ascii").strip()

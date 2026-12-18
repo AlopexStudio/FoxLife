@@ -515,6 +515,7 @@ namespace FoxLife
             g.NewGame();
             yield return new WaitForSeconds(0.3f);
             while (g.loading) yield return null;
+            yield return CheckBakedFoliage(g);
             int editableMapRecipeCallsAfterLoad = Landmarks.EditableMapRecipeCalls;
             int staticMapRecipeCallsAfterLoad = Landmarks.StaticMapRecipePlaybackCalls;
             Expect("baked.editable-props-no-recipes", editableMapRecipeCallsAfterLoad == 0,

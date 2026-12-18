@@ -250,6 +250,8 @@ namespace FoxLife
             writer.Write("plants.bin", pb);
             log($"КАРТА МИРА растения: {plants} (убрано с путей, воды и построек {dropped}), {pb.Length / 1024} КБ — {sw.ElapsedMilliseconds} мс");
             d.plants = plants;
+            // Запекаем сетки по тем же квантованным данным, которые прочитает игра.
+            WriteFoliage(writer, ReadPackedPlants(pb, plants), pb, log);
 
             return d;
         }

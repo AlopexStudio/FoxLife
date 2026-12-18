@@ -16,6 +16,7 @@ LAYER_FILES = {
     "town_items": "town_items.json",
 }
 GEOMETRY_FILE = "geometry.bin"
+FOLIAGE_FILE = "foliage.bin"
 VALLEY_BAKED_14 = frozenset(("StreetLamp", "Well", "Parasol"))
 VALLEY_BAKED_15 = VALLEY_BAKED_14 | frozenset((
     "Pole", "Bunting", "FoxStatue", "LilyPads", "FlowerArch", "Mailbox", "Sign", "Awning", "Tent",
@@ -56,9 +57,11 @@ def resolve_world(root):
             raise ValueError(f"{manifest}: SHA-256 не совпадает с указателем")
         document = json.loads(data)
         version = document.get("version")
-        if version not in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15):
+        if version not in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16):
             raise ValueError(f"{manifest}: несовместимая версия карты")
         layers = {**LAYER_FILES, "geometry": GEOMETRY_FILE} if version >= 5 else LAYER_FILES
+        if version >= 16:
+            layers = {**layers, "foliage": FOLIAGE_FILE}
         for key, name in layers.items():
             path = directory / name
             digest = hashlib.sha256()

@@ -9,7 +9,7 @@ public static class FoxLifePublicationTests
     // В порядке записи -worldbake. Манифест замыкает комплект.
     static readonly string[] Files =
     {
-        "height.bin", "zone.bin", "build.bin", WorldFile.GeometryFile, "ground.bin", "plants.bin",
+        "height.bin", "zone.bin", "build.bin", WorldFile.GeometryFile, WorldFile.FoliageFile, "ground.bin", "plants.bin",
         "town.foxtown", "town_items.json", "world.json"
     };
 
@@ -36,7 +36,7 @@ public static class FoxLifePublicationTests
             CheckActive(root, candidate);
             CheckPrevious(root);
         });
-        foreach (string file in new[] { "height.bin", "ground.bin", "world.json", WorldFile.GeometryFile })
+        foreach (string file in new[] { "height.bin", "ground.bin", "world.json", WorldFile.GeometryFile, WorldFile.FoliageFile })
         {
             test("publication.interrupt-" + file, () =>
             {
