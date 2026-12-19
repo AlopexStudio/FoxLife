@@ -48,6 +48,34 @@ public static class FoxLifeLogicTests
             Require(want.DisplayText == "Поговорить с Рыжиком", "Старое желание отображается без загруженного мира.");
         });
 
+        Test("town.geometry.materials", () =>
+        {
+            var a = new GameObject("А"); var b = new GameObject("Б");
+            try
+            {
+                var x = a.AddComponent<Styleable>(); var y = b.AddComponent<Styleable>();
+                x.displayName = "А"; y.displayName = "Б";
+                x.AddPart("Дерево", StyleData.Make("Гладкий", "#AABBCC"));
+                y.AddPart("Дерево", StyleData.Make("Гладкий", "#AABBCC"));
+                var grid = new Voxelizer.BakedGrid { nx = 2, ny = 1, nz = 1, size = 0.0625f, cells = new byte[] { 1, 1 } };
+                Voxelizer.RestoreGrid(x, grid); Voxelizer.RestoreGrid(y, grid);
+                Require(x.parts[0].mat != y.parts[0].mat, "Материалы экземпляров независимы.");
+                Require(a.GetComponentInChildren<MeshFilter>().sharedMesh == b.GetComponentInChildren<MeshFilter>().sharedMesh, "Сетка разделяется.");
+                var before = y.Get(0).c1; x.SetStyle(0, StyleData.Make("Гладкий", "#EE0011"));
+                Require(y.Get(0).c1 == before && a.GetComponentInChildren<MeshCollider>() != null, "Перекраска и коллизия.");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(a); UnityEngine.Object.DestroyImmediate(b); }
+        });
+        Test("town.geometry.invalid-part", () =>
+        {
+            var d = new TownScene.Data();
+            d.styles.Add(new TownScene.Style { parts = new[] { new TownScene.Part { name = "Часть" } } });
+            d.nodes.Add(new TownScene.Node { style = 0, part = 1 });
+            bool rejected = false;
+            try { TownScene.Validate(d, Array.Empty<Voxelizer.BakedGrid>()); } catch (InvalidDataException) { rejected = true; }
+            Require(rejected, "Отсутствующая часть отвергается.");
+        });
+
         Test("map.mode", () =>
         {
             Require(WorldFile.FindBakeOutput(new[] { "FoxLife.exe" }) == null, "Обычная игра требует карту.");
@@ -87,6 +115,7 @@ public static class FoxLifeLogicTests
                 Reject("truncated-geometry", WorldFile.GeometryFile, "Контрольная сумма");
                 Reject("corrupt-geometry", WorldFile.GeometryFile, "материал");
                 Reject("corrupt-geometry-stream", WorldFile.GeometryFile, "поток сжатых данных");
+                Reject("bad-town-edges", TownScene.FileName, "Число объектов долины");
                 Reject("missing-foliage", WorldFile.FoliageFile, "отсутствует");
                 Reject("truncated-foliage", WorldFile.FoliageFile, "Контрольная сумма");
                 Reject("corrupt-foliage", WorldFile.FoliageFile);

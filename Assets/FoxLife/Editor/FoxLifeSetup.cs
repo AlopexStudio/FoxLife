@@ -258,6 +258,7 @@ public static class FoxLifeSetup
 sealed class FoxLifeWorldBuildCheck : IPreprocessBuildWithReport, IPostprocessBuildWithReport
 {
     static string generation;
+    static bool TownMigration => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-fox-town-migration-build") >= 0;
     public int callbackOrder => 0;
 
     public void OnPreprocessBuild(BuildReport report)
@@ -265,7 +266,7 @@ sealed class FoxLifeWorldBuildCheck : IPreprocessBuildWithReport, IPostprocessBu
         if (report.summary.platform != BuildTarget.StandaloneWindows64) return;
         try
         {
-            generation = FoxLife.WorldFile.ValidateActive(FoxLife.WorldFile.Dir);
+            generation = TownMigration ? FoxLife.WorldFile.ValidateTownMigrationActive(FoxLife.WorldFile.Dir) : FoxLife.WorldFile.ValidateActive(FoxLife.WorldFile.Dir);
         }
         catch (System.Exception e) { throw new BuildFailedException(e); }
     }
@@ -278,7 +279,7 @@ sealed class FoxLifeWorldBuildCheck : IPreprocessBuildWithReport, IPostprocessBu
             string exe = report.summary.outputPath;
             string root = Path.Combine(Path.GetDirectoryName(exe),
                 Path.GetFileNameWithoutExtension(exe) + "_Data", "StreamingAssets", "World");
-            if (FoxLife.WorldFile.ValidateActive(root) != generation)
+            if ((TownMigration ? FoxLife.WorldFile.ValidateTownMigrationActive(root) : FoxLife.WorldFile.ValidateActive(root)) != generation)
                 throw new BuildFailedException("Активное поколение карты изменилось во время сборки.");
         }
         catch (System.Exception e) { throw new BuildFailedException(e); }

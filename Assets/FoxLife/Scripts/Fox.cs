@@ -654,7 +654,7 @@ namespace FoxLife
                 if (Vector3.Dot(tvFront, -to / d) < 0.55f) continue;               // диван — перед экраном
                 if (Vector3.Dot(f.transform.TransformDirection(Vector3.back), to / d) < 0.55f) continue; // и смотрит на него
                 if (!f.FindSlot(this, G.house, out int s, out var st, out var p)) continue;
-                if (f.def.slots[s].pose == Vector3.zero) continue;
+                if (f.Slots[s].pose == Vector3.zero) continue;
                 if (d < bestD) { bestD = d; best = f; bestSlot = s; bestStand = st; bestPath = p; }
             }
             if (best == null) return false;

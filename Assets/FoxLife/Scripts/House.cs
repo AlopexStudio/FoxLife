@@ -15,7 +15,7 @@ namespace FoxLife
     /// У каждого участка свои фасад, окна, перила, забор и крыша. Пересборка идёт по одному участку.
     /// Участок, на который смотрит камера, «открыт»: стены опускаются, крыша прячется, видны этажи по выбору.
     /// </summary>
-    public class House : MonoBehaviour
+    public partial class House : MonoBehaviour
     {
         public const int W = 20, H = 16, Levels = 2;   // W, H — размер участка игрока
         public const float WallH = 2.0f, CutH = 0.25f, FenceH = 0.8f;
@@ -485,7 +485,7 @@ namespace FoxLife
 
         public void Build() { var e = BuildAsync(); while (e.MoveNext()) { } }
 
-        public System.Collections.IEnumerator BuildAsync(bool defaultLayout = true)
+        public System.Collections.IEnumerator BuildAsync(bool defaultLayout = true, bool mappedTown = false)
         {
             Props.Lanterns.Clear();
             Props.LampLights.Clear();
@@ -524,7 +524,7 @@ namespace FoxLife
             var pt = Town.PlantTownTreesAsync(this);
             while (pt.MoveNext()) yield return null;
             long tTrees = sw.ElapsedMilliseconds;
-            BuildYard();
+            if (!mappedTown) BuildYard();
             if (defaultLayout) DefaultLayout();
             Debug.Log($"FoxLife: время постройки — земля {tTerrain} мс, деревья {tTrees - tTerrain} мс, дом {sw.ElapsedMilliseconds - tTrees} мс");
         }
@@ -614,10 +614,11 @@ namespace FoxLife
             return l;
         }
 
-        public System.Collections.IEnumerator SetLayoutAsync(List<(int level, int x, int z, bool v, EdgeKind k)> layout)
+        public System.Collections.IEnumerator SetLayoutAsync(List<(int level, int x, int z, bool v, EdgeKind k)> layout, bool[] mappedLots = null)
         {
             ClearAllEdges();
             foreach (var t in layout) SetEdge(t.level, t.x, t.z, t.v, t.k);
+            if (mappedLots != null) { PrepareMappedLayout(mappedLots); yield break; }
             foreach (var l in lots) { Rebuild(l); yield return null; }
         }
 
@@ -648,6 +649,7 @@ namespace FoxLife
         public void Rebuild(Lot lot)
         {
             if (lot == null) return;
+            if (LoadingMapped) Game.I.townRestorer?.NoteGeneration();
             BenchProbe.Hit(WorldSource.OriginalHouses, WorldStep.Generate);
             BenchProbe.Hit(WorldSource.OriginalHouses, WorldStep.Represent);
             ClearBuildHighlight();
@@ -1195,6 +1197,7 @@ namespace FoxLife
 
         void BuildRoofs(Lot lot)
         {
+            if (LoadingMapped) Game.I.townRestorer?.NoteGeneration();
             for (int i = roofs.Count - 1; i >= 0; i--)
                 if (roofs[i].lot == lot.id) { if (roofs[i].go != null) Destroy(roofs[i].go); roofs.RemoveAt(i); }
             lot.roof.ClearRenderers();
@@ -1492,6 +1495,7 @@ namespace FoxLife
                 Shapes.Ball(f, 1, f.transform, pos + new Vector3(0, 0.12f, 0), new Vector3(0.45f, 0.25f, 0.45f));
                 Shapes.Ball(f, 0, f.transform, pos + new Vector3(0, 0.26f, 0), new Vector3(0.28f, 0.14f, 0.28f));
                 Voxelizer.Bake(f.transform, Voxelizer.FurnitureVoxel);
+                yardStyles.Add(f);
             }
         }
 

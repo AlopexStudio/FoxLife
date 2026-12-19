@@ -1,0 +1,21 @@
+{
+  "revision": "0.68-working-tree",
+  "width": 1600,
+  "height": 900,
+  "graphicsApi": "Direct3D11",
+  "endpoint": "visual.title-frame [passed]",
+  "runs": [
+    {
+      "run": 1,
+      "milliseconds": 37885
+    },
+    {
+      "run": 2,
+      "milliseconds": 22131
+    },
+    {
+      "run": 3,
+      "milliseconds": 25273
+    }
+  ]
+}

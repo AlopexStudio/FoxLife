@@ -327,51 +327,14 @@ namespace FoxLife
         static void WriteVector(BinaryWriter w, Vector3 v) { w.Write(v.x); w.Write(v.y); w.Write(v.z); }
 
 #if UNITY_EDITOR
-        /// <summary>Обновляет геометрию старых карт и добавляет сетки растений. Публикация атомарна.</summary>
+        /// <summary>Проверяет карту перед обновлением геометрии долины в игровом процессе.</summary>
         public static string UpgradeStaticGeometry(string root)
         {
             string previous = ActiveGeneration(root);
-            string source = Path.Combine(root, Generations, previous);
-            var old = ReadMap(source, previous, upgrade: true);
+            var old = ReadMap(Path.Combine(root, Generations, previous), previous, upgrade: true);
             if (old.manifest.version == Version) return previous;
-
-            // В формате 15 вся геометрия построек уже готова. Сохраняем её побайтно.
-            // Более старым картам требуется прежняя миграция геометрии в этом же поколении.
-            bool upgradeBuildings = old.manifest.version < 15;
-            GameObject capture = null;
-            try
-            {
-                Landmarks landmarks = null;
-                if (upgradeBuildings)
-                {
-                    capture = new GameObject("Запекание статических построек") { hideFlags = HideFlags.HideAndDontSave };
-                    landmarks = capture.AddComponent<Landmarks>();
-                }
-                return Publish(root, writer =>
-                {
-                    foreach (string file in new[] { "height.bin", "zone.bin", "ground.bin", "plants.bin",
-                        "build.bin", "town.foxtown", "town_items.json" })
-                        CopyLayer(file);
-                    if (upgradeBuildings)
-                    {
-                        BakeStaticGeometry(writer, old.manifest, old.heights, landmarks, Debug.Log, old.geometry, LoadTrams(old.manifest));
-                        old.manifest.sha256.geometry = Sha256(File.ReadAllBytes(Path.Combine(writer.DirectoryPath, GeometryFile)));
-                    }
-                    else CopyLayer(GeometryFile);
-
-                    WriteFoliage(writer, old.plants, File.ReadAllBytes(Path.Combine(source, "plants.bin")), Debug.Log);
-                    old.manifest.sha256.foliage = Sha256(File.ReadAllBytes(Path.Combine(writer.DirectoryPath, FoliageFile)));
-                    old.manifest.version = Version;
-                    writer.Write("world.json", JsonUtility.ToJson(old.manifest));
-
-                    void CopyLayer(string file) => writer.Write(file, output =>
-                    {
-                        using var input = File.OpenRead(Path.Combine(source, file));
-                        input.CopyTo(output);
-                    });
-                });
-            }
-            finally { if (capture != null) UnityEngine.Object.DestroyImmediate(capture); }
+            throw new InvalidDataException("Для карты 16 запустите сборку 0.68 с -towngeom-bake. " +
+                "Более старую карту сначала обновите до 16 средствами FoxLife 0.67.");
         }
 #endif
 

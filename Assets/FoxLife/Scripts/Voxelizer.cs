@@ -450,6 +450,7 @@ namespace FoxLife
             mesh.subMeshCount = parts;
             for (int i = 0; i < parts; i++) mesh.SetTriangles(tris[i], i);
             mesh.RecalculateBounds();
+            TownScene.CaptureMesh(mesh, cells, nx, ny, nz, vox, origin);
             return mesh;
         }
 

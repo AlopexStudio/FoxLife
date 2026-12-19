@@ -10,7 +10,7 @@ public static class FoxLifePublicationTests
     static readonly string[] Files =
     {
         "height.bin", "zone.bin", "build.bin", WorldFile.GeometryFile, WorldFile.FoliageFile, "ground.bin", "plants.bin",
-        "town.foxtown", "town_items.json", "world.json"
+        "town.foxtown", "town_items.json", TownScene.FileName, "world.json"
     };
 
     sealed class InterruptedWrite : IOException { }
@@ -36,7 +36,7 @@ public static class FoxLifePublicationTests
             CheckActive(root, candidate);
             CheckPrevious(root);
         });
-        foreach (string file in new[] { "height.bin", "ground.bin", "world.json", WorldFile.GeometryFile, WorldFile.FoliageFile })
+        foreach (string file in new[] { "height.bin", "ground.bin", "world.json", WorldFile.GeometryFile, WorldFile.FoliageFile, TownScene.FileName })
         {
             test("publication.interrupt-" + file, () =>
             {

@@ -26,7 +26,7 @@ namespace FoxLife
     /// </summary>
     public static partial class WorldFile
     {
-        public const int Version = 16;
+        public const int Version = 17;
         public const int Region = 256;                  // столбиков в куске земли (64 м)
         public const int CX = Island.W * 4, CZ = Island.H * 4; // столбиков 25 см
         public const int RX = (CX + Region - 1) / Region, RZ = (CZ + Region - 1) / Region;
@@ -157,6 +157,7 @@ namespace FoxLife
         static byte[][] groundPacked;
         static IslandFoliage.Plant[][] plantTiles;
         public static string TownJson { get; private set; }
+        public static SaveGame TownSource { get; private set; }
         public static float LoadMs { get; private set; }
 
         /// <summary>Любое обращение к миру до успешной проверки — ошибка, кроме явного запекания.</summary>
@@ -169,14 +170,15 @@ namespace FoxLife
             using var benchLoad = BenchProbe.Measure(BenchStage.MapLoad);
             var sw = System.Diagnostics.Stopwatch.StartNew();
             string generation = ActiveGeneration(Dir);
-            var map = ReadGeneration(Dir, generation);
+            var map = TownBakeMode ? ReadMap(Path.Combine(Dir, Generations, generation), generation, true) : ReadGeneration(Dir, generation);
             hgrid = map.heights;
             zgrid = map.zones;
             groundPacked = map.ground;
             plantTiles = map.plants;
             geometry = map.geometry;
             foliage = map.foliage;
-            TownJson = map.townJson;
+            TownData = map.townScene; TownGrids = map.townGrids;
+            TownJson = map.townJson; TownSource = map.town;
             data = map.manifest;
             LoadMs = sw.ElapsedMilliseconds;
             Debug.Log($"FoxLife: поколение карты {generation} проверено и загружено за {LoadMs:0} мс.");

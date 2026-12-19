@@ -54,6 +54,7 @@ namespace FoxLife
         }
     }
 
+    [System.Serializable]
     public class UseSlot
     {
         public List<Vector2Int> stands = new List<Vector2Int>(); // локальные клетки, где стоит лиса
@@ -89,6 +90,8 @@ namespace FoxLife
         public float lightLevel = 0.5f;
         public Color lightColor = new Color(1f, 0.82f, 0.58f);
         float baseIntensity = -1f, baseRange;
+        internal float OriginalLightIntensity => lamp == null ? 0 : def.id == "campfire" ? 1.6f : baseIntensity >= 0 ? baseIntensity : lamp.intensity;
+        internal float OriginalLightRange => lamp == null ? 0 : baseIntensity >= 0 ? baseRange : lamp.range;
 
         public void ApplyLight()
         {
@@ -98,6 +101,8 @@ namespace FoxLife
             lamp.range = baseRange * Mathf.Lerp(0.6f, 1.35f, lightLevel);
             if (def.id != "campfire") lamp.color = lightColor;
         }
+        internal List<UseSlot> mappedSlots;
+        public List<UseSlot> Slots => mappedSlots ?? def.slots;
         public int screenPart = -1;
         public int inUse;
         public float lastFinished = -99999f;
@@ -141,8 +146,8 @@ namespace FoxLife
 
         public IEnumerable<Vector2Int> Footprint() => FootprintAt(def, anchor, rot);
 
-        public Vector3 PosePos(int s) => transform.TransformPoint(def.slots[s].pose);
-        public Quaternion PoseRot(int s) => transform.rotation * Quaternion.Euler(0, def.slots[s].yaw, 0);
+        public Vector3 PosePos(int s) => transform.TransformPoint(Slots[s].pose);
+        public Quaternion PoseRot(int s) => transform.rotation * Quaternion.Euler(0, Slots[s].yaw, 0);
 
         public void SetColliders(bool on)
         {
@@ -151,7 +156,7 @@ namespace FoxLife
 
         public bool HasFreeSlot(Fox f)
         {
-            if (def.slots.Count == 0) return false;
+            if (Slots.Count == 0) return false;
             for (int i = 0; i < occupants.Length; i++) if (occupants[i] == null || occupants[i] == f) return true;
             return false;
         }
@@ -163,11 +168,11 @@ namespace FoxLife
             float best = float.MaxValue;
             var grid = house.grids[level];
             var from = f.Cell;
-            for (int s = 0; s < def.slots.Count; s++)
+            for (int s = 0; s < Slots.Count; s++)
             {
                 if (occupants[s] != null && occupants[s] != f) continue;
                 if (only >= 0 && s != only) continue;
-                foreach (var st in def.slots[s].stands)
+                foreach (var st in Slots[s].stands)
                 {
                     var cell = LocalToCell(st);
                     if (!grid.InBounds(cell)) continue;

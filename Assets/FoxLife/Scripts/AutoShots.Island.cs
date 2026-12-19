@@ -26,6 +26,7 @@ namespace FoxLife
                     string town = SaveSystem.ToJson(g, false);
                     writer.Write("town.foxtown", town);
                     writer.Write("town_items.json", WorldFile.CreateTownItems(town));
+                    WorldFile.WriteTownScene(writer, g);
                     map.sha256 = WorldFile.ComputeChecksums(writer.DirectoryPath);
                     writer.Write("world.json", JsonUtility.ToJson(map));
                 });

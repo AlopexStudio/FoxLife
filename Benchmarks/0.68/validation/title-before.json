@@ -1,0 +1,21 @@
+{
+  "revision": "6fbc27e644f7227210680c9187ad1387f3ad424e",
+  "width": 1600,
+  "height": 900,
+  "graphicsApi": "Direct3D11",
+  "endpoint": "visual.title-frame [passed]",
+  "runs": [
+    {
+      "run": 1,
+      "milliseconds": 116163
+    },
+    {
+      "run": 2,
+      "milliseconds": 26759
+    },
+    {
+      "run": 3,
+      "milliseconds": 25644
+    }
+  ]
+}

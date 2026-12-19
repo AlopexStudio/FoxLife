@@ -124,6 +124,7 @@ namespace FoxLife
             Application.runInBackground = true; // игра не встаёт на паузу, когда окно не в фокусе
             ui = gameObject.AddComponent<GameUI>();
             if (BenchProbe.Enabled) BenchConfiguration.Apply();
+            if (WorldFile.BakeMode || WorldFile.TownBakeMode) TownScene.BeginCapture();
             try { WorldFile.Load(); }
             catch (System.Exception e)
             {
@@ -185,6 +186,8 @@ namespace FoxLife
             selected = null;
             styleTarget = null;
             if (house != null) Destroy(house.gameObject);
+            townRestorer?.Dispose();
+            townRestorer = null;
             House.PlayerLotId = 0;
             foreach (var f in stored) if (f != null) Destroy(f.gameObject);
             stored.Clear();
@@ -644,7 +647,7 @@ namespace FoxLife
 
         public int PlatesOn(int lot) { int n = 0; foreach (var f in furniture) if (f.def.id == "plate" && f.lot == lot) n++; return n; }
 
-        public Furniture SpawnFurniture(FurnitureDef def, Vector2Int a, int rot, bool asGhost, int level = 0)
+        public Furniture SpawnFurniture(FurnitureDef def, Vector2Int a, int rot, bool asGhost, int level = 0, int mappedIndex = -1, bool adjustMappedHeight = false)
         {
             var go = new GameObject(def.name);
             var f = go.AddComponent<Furniture>();
@@ -653,15 +656,19 @@ namespace FoxLife
             f.occupants = new Fox[Mathf.Max(1, def.slots.Count)];
             f.style = go.AddComponent<Styleable>();
             f.style.displayName = def.name;
-            f.model = new GameObject("model").transform;
-            f.model.SetParent(go.transform, false);
+            if (mappedIndex < 0) { f.model = new GameObject("model").transform; f.model.SetParent(go.transform, false); }
             f.Place(a, rot);
             var lt = house.LotAt(a);
             f.lot = lt != null ? lt.id : -1;
-            BenchProbe.Hit(WorldSource.Furniture, WorldStep.Generate);
+            if (mappedIndex >= 0) { townRestorer.RestoreFurniture(mappedIndex, f, adjustMappedHeight); BenchProbe.Hit(WorldSource.Furniture, WorldStep.Decode); }
+            else
+            {
+                if (house.LoadingMapped) townRestorer?.NoteGeneration();
+                BenchProbe.Hit(WorldSource.Furniture, WorldStep.Generate);
+                def.build(f, f.style, f.model);
+                Voxelizer.Bake(f.model, Voxelizer.FurnitureVoxel, null, true, null, def.id == "plate" ? null : "furn:" + def.id);
+            }
             BenchProbe.Hit(WorldSource.Furniture, WorldStep.Represent);
-            def.build(f, f.style, f.model);
-            Voxelizer.Bake(f.model, Voxelizer.FurnitureVoxel, null, true, null, def.id == "plate" ? null : "furn:" + def.id);
             if (f.lamp != null) foreach (var r in f.model.GetComponentsInChildren<Renderer>(true)) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             if (asGhost) { f.isGhost = true; f.SetColliders(false); }
             else { Register(f); MediaFX.Attach(f); WaterFX.Attach(f); if (def.id == "plate") SettlePlate(f); }
@@ -681,7 +688,7 @@ namespace FoxLife
             var lt = house.LotAt(f.anchor);
             f.lot = lt != null ? lt.id : -1;
             if (!f.def.walkable) foreach (var c in f.Footprint()) house.grids[f.level].SetOcc(c, f);
-            if (f.def.stair) house.Rebuild(lt);
+            if (f.def.stair && !house.LoadingMapped) house.Rebuild(lt);
             f.gameObject.SetActive(!FurnitureHidden(f));
             if (IsBridge(f.def)) RefreshGridAround(f);
             Net.FurnRegistered(f);
@@ -707,17 +714,18 @@ namespace FoxLife
         }
 
         /// <summary>Можно ли поставить. lotId — на каком участке (-1 — на том, где угол предмета).</summary>
-        public bool CanPlace(FurnitureDef def, Vector2Int a, int rot, Furniture ignore, int level = 0, int lotId = -1)
+        public bool CanPlace(FurnitureDef def, Vector2Int a, int rot, Furniture ignore, int level = 0, int lotId = -1, bool allowOutsideLot = false)
         {
             var g = house.grids[level];
             if (def.stair && level + 1 >= House.Levels) return false;
             var lot = lotId >= 0 ? house.LotById(lotId) : house.LotAt(a);
-            if (lot == null && !townBuilder) return false;
+            bool townPlacement = townBuilder || allowOutsideLot;
+            if (lot == null && !townPlacement) return false;
             var cells = new List<Vector2Int>(Furniture.FootprintAt(def, a, rot));
             foreach (var c in cells)
             {
                 if (!g.InBounds(c) || (lot != null && !lot.rect.Contains(c))) return false;
-                if (townBuilder && lot == null && house.LotAt(c) != null) return false;
+                if (townPlacement && lot == null && house.LotAt(c) != null) return false;
                 if (level == 0 && !house.HasFloor(0, c) && !IsBridge(def)) return false; // не в воду и не на склон (мосты — можно)
                 if (level > 0 && !house.HasFloor(level, c)) return false; // наверху — только на полу комнат
                 if (!def.walkable)

@@ -1,4 +1,4 @@
-"""Открытие опубликованного поколения для инструментов картографии."""
+﻿"""Открытие опубликованного поколения для инструментов картографии."""
 
 import hashlib
 import json
@@ -57,11 +57,13 @@ def resolve_world(root):
             raise ValueError(f"{manifest}: SHA-256 не совпадает с указателем")
         document = json.loads(data)
         version = document.get("version")
-        if version not in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16):
+        if version not in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17):
             raise ValueError(f"{manifest}: несовместимая версия карты")
         layers = {**LAYER_FILES, "geometry": GEOMETRY_FILE} if version >= 5 else LAYER_FILES
         if version >= 16:
             layers = {**layers, "foliage": FOLIAGE_FILE}
+        if version >= 17:
+            layers = {**layers, "townGeometry": "town_geometry.bin"}
         for key, name in layers.items():
             path = directory / name
             digest = hashlib.sha256()

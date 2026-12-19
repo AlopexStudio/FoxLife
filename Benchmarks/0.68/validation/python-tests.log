@@ -1,0 +1,17 @@
+test_adjacent_different_parts_hide_internal_faces (test_bench_reference.ReferenceTests.test_adjacent_different_parts_hide_internal_faces) ... ok
+test_ao_and_input_validation (test_bench_reference.ReferenceTests.test_ao_and_input_validation) ... ok
+test_single_voxel (test_bench_reference.ReferenceTests.test_single_voxel) ... ok
+test_bad_vertex_and_index (test_foliage_geometry.DecoderTests.test_bad_vertex_and_index) ... ok
+test_complete_file_and_wrong_source (test_foliage_geometry.DecoderTests.test_complete_file_and_wrong_source) ... ok
+test_deflate_boundaries (test_foliage_geometry.DecoderTests.test_deflate_boundaries) ... ok
+test_empty_mesh_and_bad_digest (test_foliage_geometry.DecoderTests.test_empty_mesh_and_bad_digest) ... ok
+test_far_shape (test_foliage_geometry.DecoderTests.test_far_shape) ... ok
+test_corrupt_header_and_trailing_bytes (test_town_geometry.TownGeometryTests.test_corrupt_header_and_trailing_bytes) ... ok
+test_invalid_references (test_town_geometry.TownGeometryTests.test_invalid_references) ... ok
+test_roundtrip (test_town_geometry.TownGeometryTests.test_roundtrip) ... ok
+test_wrong_furniture_and_transform (test_town_geometry.TownGeometryTests.test_wrong_furniture_and_transform) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.005s
+
+OK

@@ -1,0 +1,12 @@
+{
+  "nodes": 9294,
+  "meshes": 1598,
+  "grids": 1587,
+  "rooms": 27,
+  "roomCells": 1596,
+  "edges": 721,
+  "roofs": 20,
+  "doors": 11,
+  "furniture": 343,
+  "slots": 348
+}

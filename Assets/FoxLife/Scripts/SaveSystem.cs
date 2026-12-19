@@ -543,9 +543,12 @@ namespace FoxLife
                 Landmarks.UpdateValleyPaths(lived);
             }
             g.townName = string.IsNullOrEmpty(s.townName) ? "Лисья Долина" : s.townName;
-            yield return g.ResetWorldAsync(false, defaultLayout: !mappedTown);
+            bool useTownGeometry = WorldFile.TownData != null && !WorldFile.TownBakeMode;
+            var terrainChanges = useTownGeometry ? TownScene.TerrainChanges(s) : null;
+            var mappedLots = useTownGeometry ? TownScene.SelectMappedLots(s, terrainChanges) : null;
+            yield return g.ResetWorldAsync(false, defaultLayout: !mappedTown && (!useTownGeometry || s.version < 10), mappedTown: useTownGeometry);
             bool ok = true;
-            var it = Apply(g, s, mappedTown);
+            var it = Apply(g, s, mappedTown, useTownGeometry, mappedLots, terrainChanges);
             while (true)
             {
                 bool more;
@@ -559,7 +562,7 @@ namespace FoxLife
             done(ok);
         }
 
-        static System.Collections.IEnumerator Apply(Game g, SaveGame s, bool mappedTown)
+        static System.Collections.IEnumerator Apply(Game g, SaveGame s, bool mappedTown, bool useTownGeometry, bool[] mappedLots, List<Vector2> terrainChanges)
         {
             g.loadingText = "Раскладываем вещи по местам…";
             g.removedProps.Clear();
@@ -580,6 +583,15 @@ namespace FoxLife
             // до версии 7 мир был одним участком: рельеф, цветы и деревья города берём новые
             bool oldWorld = s.version < 10;
             House.PlayerLotId = oldWorld ? 0 : Mathf.Clamp(s.playerLot, 0, Town.Lots.Length - 1); // до версии 8 города (или этого города) не было: берём только лисий дом
+            if (useTownGeometry && (mappedLots == null || System.Array.IndexOf(mappedLots, false) >= 0 || terrainChanges.Count > 0))
+            {
+                var source = WorldFile.TownSource;
+                var shift = new Vector2Int(Mathf.RoundToInt((source.worldMinX - Town.MinX) / VoxelTerrain.S),
+                    Mathf.RoundToInt((source.worldMinZ - Town.MinZ) / VoxelTerrain.S));
+                g.house.terrain.LoadOffsets(source.terrain, shift);
+                g.townRestorer.PrepareSupports(g.house.terrain);
+                if (oldWorld) g.house.terrain.LoadOffsets(null);
+            }
             if (!oldWorld)
             {
                 var t = g.house.terrain;
@@ -599,13 +611,21 @@ namespace FoxLife
                 }
                 g.house.UpdateGrid();
             }
-            if (s.edges != null && s.edges.Count > 0)
+            if (s.edges != null && (s.edges.Count > 0 || mappedLots != null))
             {
                 var layout = new List<(int, int, int, bool, EdgeKind)>();
                 foreach (var e in s.edges)
                     if (!oldWorld || g.house.EdgeLot(e.x, e.z, e.v) == 0) layout.Add((e.level, e.x, e.z, e.v, (EdgeKind)e.kind));
-                yield return g.house.SetLayoutAsync(layout);
+                yield return g.house.SetLayoutAsync(layout, mappedLots);
             }
+            if (mappedLots != null)
+            {
+                bool mapYard = TownScene.MatchesYard(s);
+                g.townRestorer.BindHouse(g.house, mappedLots, mapYard);
+                if (!mapYard) g.house.BuildUnmappedYard();
+                yield return g.house.RebuildUnmappedTownLots(mappedLots);
+            }
+            else if (useTownGeometry) g.house.BuildUnmappedYard();
             if (s.rooms != null)
                 foreach (var sr in s.rooms)
                 {
@@ -618,7 +638,8 @@ namespace FoxLife
                     room.roofDir = sr.roofDir;
                     room.roofPitch = sr.roofPitch > 0 ? sr.roofPitch : 0.62f;
                 }
-            foreach (var lot in g.house.lots) g.house.RebuildRoofs(lot);
+            foreach (var lot in g.house.lots)
+                if (mappedLots == null || !mappedLots[lot.id]) g.house.RebuildRoofs(lot);
             var surfaces = g.house.Surfaces();
             ApplySurfaceStyles(surfaces, s.surfaces);
 
@@ -632,20 +653,26 @@ namespace FoxLife
                 if (def == null) continue;
                 var a = new Vector2Int(sf.x, sf.z);
                 if (oldWorld && !g.house.PlayerLot.rect.Contains(a)) continue;
-                if (!g.CanPlace(def, a, sf.rot, null, sf.level))
+                if (!g.CanPlace(def, a, sf.rot, null, sf.level, allowOutsideLot: true))
                 {
                     if (mappedTown) throw new InvalidDataException($"Предмет карты {sf.id} нельзя поставить в {a}, этаж {sf.level}.");
                     Debug.LogWarning($"FoxLife: при загрузке не встал {sf.id} в {a} эт.{sf.level}");
                     continue;
                 }
-                var f = g.SpawnFurniture(def, a, sf.rot, false, sf.level);
-                if (Mathf.Abs(sf.yaw) > 0.01f) { f.fineYaw = sf.yaw; f.Place(f.anchor, f.rot); }
+                int mappedIndex = useTownGeometry ? (mappedTown ? nf - 1 : g.townRestorer.MatchFurniture(sf)) : -1;
+                var lot = g.house.LotAt(a);
+                bool adjustHeight = lot != null && (mappedLots == null || !mappedLots[lot.id]) ||
+                    TownScene.TerrainChangedNear(terrainChanges, a, Furniture.Size(def, sf.rot));
+                var f = g.SpawnFurniture(def, a, sf.rot, false, sf.level, mappedIndex, adjustHeight);
+                f.fineYaw = sf.yaw;
+                if (mappedIndex < 0 && Mathf.Abs(sf.yaw) > 0.01f) f.Place(f.anchor, f.rot);
                 ApplyAllStyles(f, sf.styles);
                 f.boughtAt = sf.bought;
                 f.lightLevel = sf.light; f.lightColor = sf.lightColor;
                 if (Net.IsClient && sf.nid != 0) f.nid = sf.nid;
             }
 
+            if (mappedLots != null) g.house.FinishMappedLayout(mappedLots);
             g.loadingText = "Будим лисичек…";
             yield return null;
             var byName = new Dictionary<string, Fox>();

@@ -13,9 +13,10 @@ REJECT = (
     "missing-pointer", "bad-pointer", "missing-generation",
     "missing-geometry", "truncated-geometry", "corrupt-geometry", "corrupt-geometry-stream",
     "bad-geometry-reference", "house-recipe",
+    "missing-town-geometry", "truncated-town-geometry", "bad-town-geometry-signature", "bad-town-edges",
 )
 PUBLICATION = (
-    "first", "success", "interrupt-height", "interrupt-ground", "interrupt-world", "interrupt-geometry",
+    "first", "success", "interrupt-height", "interrupt-ground", "interrupt-world", "interrupt-geometry", "interrupt-town_geometry",
     "after-validation", "switch-blocked", "corrupt-candidate", "retry", "abrupt-exit",
 )
 

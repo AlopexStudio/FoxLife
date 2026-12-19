@@ -16,7 +16,7 @@ namespace FoxLife
         [Serializable]
         public class Checksums
         {
-            public string height, zone, ground, plants, build, town, town_items, geometry, foliage;
+            public string height, zone, ground, plants, build, town, town_items, geometry, foliage, townGeometry;
         }
 
         sealed class Map
@@ -27,8 +27,11 @@ namespace FoxLife
             public byte[][] ground;
             public IslandFoliage.Plant[][] plants;
             public string townJson;
+            public SaveGame town;
             public Geometry geometry;
             public FoliageGeometry.Data foliage;
+            public TownScene.Data townScene;
+            public Voxelizer.BakedGrid[] townGrids;
         }
 
         static string ManifestHash(string dir) => Sha256(File.ReadAllBytes(Path.Combine(dir, "world.json")));
@@ -40,7 +43,7 @@ namespace FoxLife
             {
                 height = Hash("height.bin"), zone = Hash("zone.bin"), ground = Hash("ground.bin"),
                 plants = Hash("plants.bin"), build = Hash("build.bin"), town = Hash("town.foxtown"),
-                town_items = Hash("town_items.json"), geometry = Hash(GeometryFile), foliage = Hash(FoliageFile)
+                town_items = Hash("town_items.json"), geometry = Hash(GeometryFile), foliage = Hash(FoliageFile), townGeometry = Hash(TownScene.FileName)
             };
         }
 
@@ -107,9 +110,15 @@ namespace FoxLife
                     }
                 }
 
+                if (d.version >= 17) m.townScene = ReadTownScene(Read(TownScene.FileName, h.townGeometry), out m.townGrids);
                 m.townJson = DecodeText(Read("town.foxtown", h.town));
-                var town = ValidateTown(m.townJson, d);
+                var town = ValidateTown(m.townJson, d); m.town = town;
                 ValidateTownItems(DecodeText(Read("town_items.json", h.town_items)), town);
+                if (m.townScene != null)
+                {
+                    file = TownScene.FileName;
+                    TownScene.ValidateSource(m.townScene, town);
+                }
                 if (BenchProbe.Enabled)
                 {
                     if (m.foliage != null)

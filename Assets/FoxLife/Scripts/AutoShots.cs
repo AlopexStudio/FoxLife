@@ -516,6 +516,100 @@ namespace FoxLife
             yield return new WaitForSeconds(0.3f);
             while (g.loading) yield return null;
             yield return CheckBakedFoliage(g);
+            var town = g.townRestorer;
+            Expect("baked.town-no-recipes", town != null && town.GeneratedDuringRestore == 0,
+                "Исходные дома и мебель загружены без процедурных рецептов.");
+            Expect("baked.town-furniture", town != null && town.RestoredFurniture == g.furniture.Count && g.furniture.Count > 0,
+                $"Из карты восстановлено {town?.RestoredFurniture} предметов из {g.furniture.Count}.");
+            var upstairs = g.furniture.FindAll(f => f.level > 0);
+            Expect("baked.town-upper-slots", upstairs.Count > 0 && upstairs.TrueForAll(f => f.Slots.Count == f.def.slots.Count),
+                $"Предметов на верхнем этаже: {upstairs.Count}.");
+            bool CanUseTownFurniture(int level)
+            {
+                if (g.foxes.Count == 0) return false;
+                var fox = g.foxes[0];
+                var original = fox.transform.position;
+                try
+                {
+                    foreach (var f in g.furniture)
+                    {
+                        if (f.level != level || f.def.actions.Count == 0) continue;
+                        foreach (var slot in f.Slots)
+                            foreach (var stand in slot.stands)
+                            {
+                                var cell = f.LocalToCell(stand);
+                                var grid = g.house.grids[level];
+                                if (!grid.IsFree(cell)) continue;
+                                fox.transform.position = GridMap.Center(cell) + Vector3.up * grid.HeightAt(cell);
+                                if (fox.Level == level && f.FindSlot(fox, g.house, out int index, out var target, out var path) &&
+                                    index >= 0 && path != null && target == cell)
+                                    return true;
+                            }
+                    }
+                    return false;
+                }
+                finally { fox.transform.position = original; }
+            }
+            Expect("baked.town-interactions", CanUseTownFurniture(0) && CanUseTownFurniture(1),
+                "Лисичка находит доступные слоты мебели на первом и втором этажах.");
+            Furniture townFirst = null, townSecond = null;
+            foreach (var f in g.furniture) { if (townFirst == null) townFirst = f; else if (f.def == townFirst.def) { townSecond = f; break; } }
+            Expect("baked.town-materials", townSecond != null && townFirst.style.parts[0].mat != townSecond.style.parts[0].mat,
+                "У экземпляров мебели отдельные материалы.");
+            bool townMaterials = town != null;
+            if (townMaterials)
+                for (int i = 0; i < g.furniture.Count; i++)
+                {
+                    var binding = WorldFile.TownData.furniture[i];
+                    var parts = WorldFile.TownData.styles[binding.style].parts;
+                    for (int p = 0; p < parts.Length; p++)
+                    {
+                        var mat = g.furniture[i].style.parts[p].mat;
+                        if (mat.HasProperty("_Voxel") && (Mathf.Abs(mat.GetFloat("_Voxel") - parts[p].voxel) > 0.00001f ||
+                            Mathf.Abs(mat.GetFloat("_UseAO") - parts[p].ao) > 0.00001f)) townMaterials = false;
+                    }
+                }
+            Expect("baked.town-voxel-materials", townMaterials, "Параметры вокселей и затенения восстановлены по частям.");
+            var originalTown = JsonUtility.FromJson<SaveGame>(WorldFile.TownJson);
+            bool sameLayout = TownScene.MatchesLayout(originalTown);
+            if (originalTown.edges.Count > 0) originalTown.edges.RemoveAt(0);
+            Expect("baked.town-layout-match", sameLayout && !TownScene.MatchesLayout(originalTown),
+                "Для сохранений распознаётся исходная планировка и изменение стены.");
+            var savedTown = JsonUtility.FromJson<SaveGame>(SaveSystem.ToJson(g, false));
+            Expect("baked.town-saved-layout", TownScene.MatchesLayout(savedTown), "Сохранение исходной планировки распознаётся.");
+            {
+                var changedLots = JsonUtility.FromJson<SaveGame>(WorldFile.TownJson);
+                int moved = changedLots.lots.FindIndex(1, l => !l.removed);
+                if (moved >= 0)
+                {
+                    changedLots.lots[moved].x += 1000;
+                    var selection = TownScene.SelectMappedLots(changedLots);
+                    Expect("baked.town-lot-edit", selection != null && !selection[moved] &&
+                        System.Array.FindAll(selection, x => x).Length > 0,
+                        "Перенос участка сохраняет геометрию остальных домов.");
+                }
+                else Expect("baked.town-lot-edit", false, "Не найден участок для проверки.");
+            }
+            if (savedTown.furniture.Count > 0 && savedTown.furniture[0].styles.Count > 0)
+            {
+                savedTown.furniture[0].styles[0].gloss = 0.42f;
+                int street = g.furniture.FindIndex(f => f.def.id == "bench" && f.level == 0);
+                var streetBinding = street >= 0 ? WorldFile.TownData.furniture[street] : null;
+                Vector3 originalPosition = streetBinding != null ? streetBinding.position : Vector3.zero;
+                Vector3 shiftedPosition = originalPosition + Vector3.up * 0.375f;
+                if (streetBinding != null) streetBinding.position = shiftedPosition;
+                bool loadedTown = false;
+                yield return SaveSystem.LoadAsync(g, ok => loadedTown = ok, json: JsonUtility.ToJson(savedTown));
+                bool streetHeight = loadedTown && streetBinding != null && street < g.furniture.Count &&
+                    Vector3.Distance(g.furniture[street].transform.position, shiftedPosition) < 0.001f;
+                if (streetBinding != null) streetBinding.position = originalPosition;
+                if (streetHeight) g.furniture[street].transform.position = originalPosition;
+                Expect("baked.town-street-transform", streetHeight, "Городской предмет сохраняет высоту из карты.");
+                Expect("baked.town-save-reload", loadedTown && g.townRestorer != null &&
+                    g.townRestorer.RestoredFurniture == WorldFile.TownData.furniture.Count &&
+                    Mathf.Abs(g.furniture[0].style.Get(0).gloss - 0.42f) < 0.001f,
+                    "Сохранённая перекраска и исходные меши восстановлены.");
+            }
             int editableMapRecipeCallsAfterLoad = Landmarks.EditableMapRecipeCalls;
             int staticMapRecipeCallsAfterLoad = Landmarks.StaticMapRecipePlaybackCalls;
             Expect("baked.editable-props-no-recipes", editableMapRecipeCallsAfterLoad == 0,
@@ -1683,6 +1777,81 @@ namespace FoxLife
                     yield return new WaitForSeconds(3f);
                     yield return Shot("99_title_" + g.titlePlace);
                 }
+            }
+            // Изменение одного дома сохраняет геометрию карты на остальных участках.
+            {
+                var edited = JsonUtility.FromJson<SaveGame>(WorldFile.TownJson);
+                var edge = edited.edges.Find(e => e.kind == (int)EdgeKind.Window);
+                if (edge != null)
+                {
+                    edge.kind = (int)EdgeKind.Wall;
+                    var selectedLots = TownScene.SelectMappedLots(edited);
+                    int retained = selectedLots == null ? 0 : System.Array.FindAll(selectedLots, x => x).Length;
+                    int lotId = TownScene.SourceEdgeOwner(edge.x, edge.z, edge.v);
+                    var lot = lotId >= 0 ? edited.lots[lotId] : null;
+                    int item = lot == null ? -1 : edited.furniture.FindIndex(f =>
+                        f.x >= lot.x && f.z >= lot.z && f.x < lot.x + lot.w && f.z < lot.z + lot.h);
+                    var binding = item >= 0 ? WorldFile.TownData.furniture[item] : null;
+                    Vector3 original = binding != null ? binding.position : Vector3.zero;
+                    Vector3 shifted = original + Vector3.up * 0.375f;
+                    if (binding != null) binding.position = shifted;
+                    bool loaded = false;
+                    yield return SaveSystem.LoadAsync(g, ok => loaded = ok, json: JsonUtility.ToJson(edited));
+                    bool keptHeight = loaded && binding != null && item < g.furniture.Count &&
+                        Vector3.Distance(g.furniture[item].transform.position, shifted) < 0.001f;
+                    if (binding != null) binding.position = original;
+                    Expect("baked.town-edited-support", keptHeight, "Смещение мебели сохраняется после правки стены.");
+                    Expect("baked.town-partial-edit", loaded && retained > 0 && retained < edited.lots.Count &&
+                        g.townRestorer != null && g.townRestorer.GeneratedDuringRestore > 0 &&
+                        g.townRestorer.RestoredFurniture == edited.furniture.Count &&
+                        g.house.GetEdge(edge.level, edge.x, edge.z, edge.v) == EdgeKind.Wall,
+                        $"После правки стены сохранена геометрия карты на {retained} участках.");
+                }
+                else Expect("baked.town-partial-edit", false, "В исходном городе не найдено окно.");
+            }
+            {
+                var outside = JsonUtility.FromJson<SaveGame>(WorldFile.TownJson);
+                int item = outside.furniture.FindIndex(f => f.id == "bench" && f.level == 0);
+                var def = item >= 0 ? Catalog.Get(outside.furniture[item].id) : null;
+                var cell = new Vector2Int();
+                bool found = false;
+                if (def != null)
+                    for (int x = Town.VMinX; x < Town.VMinX + Town.VW && !found; x += 2)
+                        for (int z = Town.VMinZ; z < Town.VMinZ + Town.VH && !found; z += 2)
+                        {
+                            var candidate = new Vector2Int(x, z);
+                            if (g.house.LotAt(candidate) == null && g.CanPlace(def, candidate, outside.furniture[item].rot, null, allowOutsideLot: true))
+                            { cell = candidate; found = true; }
+                        }
+                bool restored = false;
+                if (found)
+                {
+                    var src = WorldFile.TownSource.furniture[item];
+                    var saved = outside.furniture[item];
+                    var binding = WorldFile.TownData.furniture[item];
+                    int oldX = src.x, oldZ = src.z;
+                    Vector3 oldPosition = binding.position;
+                    src.x = saved.x = cell.x; src.z = saved.z = cell.y;
+                    var size = Furniture.Size(def, saved.rot);
+                    Vector3 position = new Vector3(cell.x + size.x / 2f, g.house.FurnitureY(def, cell, saved.rot, 0) + 0.375f, cell.y + size.y / 2f);
+                    binding.position = position;
+                    bool loaded = false;
+                    yield return SaveSystem.LoadAsync(g, ok => loaded = ok, json: JsonUtility.ToJson(outside));
+                    restored = loaded && item < g.furniture.Count && g.furniture[item].lot < 0 &&
+                        Vector3.Distance(g.furniture[item].transform.position, position) < 0.001f;
+                    src.x = oldX; src.z = oldZ; binding.position = oldPosition;
+                }
+                Expect("baked.town-outside-save", restored, "Предмет за пределами участков сохраняет положение при загрузке.");
+            }
+            {
+                var legacy = JsonUtility.FromJson<SaveGame>(WorldFile.TownJson);
+                legacy.version = 9;
+                legacy.camera = null;
+                bool loaded = false;
+                yield return SaveSystem.LoadAsync(g, ok => loaded = ok, json: JsonUtility.ToJson(legacy));
+                Expect("save.legacy-layout", loaded && g.house.PlayerLot.id == 0 &&
+                    g.furniture.Count > 0 && g.foxes.Count > 0,
+                    "Сохранение прежней версии с одним домашним участком загружается.");
             }
             g.started = false; // чтобы выход не перезаписал тестовый файл
             foreach (var e in g.log) log.WriteLine($"LOG {e.time} {e.text}");

@@ -1,4 +1,4 @@
-"""Создать воспроизводимые файлы проверки на основе карты аудита №001."""
+﻿"""Создать воспроизводимые файлы проверки на основе карты аудита №001."""
 
 import argparse
 import hashlib
@@ -56,6 +56,8 @@ def write_maps(root, files, legacy):
     document = json.loads(files["world.json"].decode("utf-8-sig"))
     if document["version"] >= 16:
         layers["foliage"] = FOLIAGE_FILE
+    if document["version"] >= 17:
+        layers["townGeometry"] = "town_geometry.bin"
 
     def manifest(members, document):
         document["sha256"] = {
@@ -77,14 +79,22 @@ def write_maps(root, files, legacy):
         compressor = zlib.compressobj(wbits=-15)
         return compressor.compress(data) + compressor.flush()
 
-    if document["version"] not in (7, 8, 9, 10, 11, 12, 13, 14, 15, 16):
-        raise ValueError("Для фикстур требуется опубликованная карта формата 7–16.")
+    if document["version"] not in (7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17):
+        raise ValueError("Для фикстур требуется опубликованная карта формата 7–17.")
     complete = manifest(files.copy(), document)
     no_trees = json.loads(files["town.foxtown"].decode("utf-8-sig"))
     no_trees.update(trees=[], flowers=[])
     empty = manifest({**complete, "town.foxtown": as_json(no_trees)},
                      {**document, "valleyStreets": [], "valleyTrees": [],
                       "valleyFlowers": [], "valleyDecor": []})
+    def broken_town_edges(data):
+        magic, length, packed = struct.unpack_from("<3i", data)
+        scene = json.loads(zlib.decompress(data[12:12 + packed], -15))
+        scene["edges"].pop()
+        raw = as_json(scene)
+        compressed = deflate(raw)
+        return struct.pack("<3i", magic, len(raw), len(compressed)) + compressed + data[12 + packed:]
+
     cases = {
         "complete": (f"Полный комплект с запечёнными постройками и манифестом формата {document['version']}", complete),
         "missing-manifest": ("Отсутствует world.json", {k: v for k, v in complete.items() if k != "world.json"}),
@@ -156,6 +166,15 @@ def write_maps(root, files, legacy):
             "changed-plants": ("Изменено положение растения без обновления сеток",
                                change_file("plants.bin", move_first_plant, update_checksum=True)),
         })
+    if document["version"] >= 17:
+        cases["missing-town-geometry"] = ("Отсутствует геометрия домов",
+            {k: v for k, v in complete.items() if k != "town_geometry.bin"})
+        cases["truncated-town-geometry"] = ("Обрезана геометрия домов",
+            change_file("town_geometry.bin", lambda b: b[:32], update_checksum=False))
+        cases["bad-town-geometry-signature"] = ("Неверная сигнатура геометрии домов",
+            change_file("town_geometry.bin", lambda b: b"BAD!" + b[4:], update_checksum=True))
+        cases["bad-town-edges"] = ("Пропущено ребро при корректных контрольных суммах",
+                                   change_file("town_geometry.bin", broken_town_edges, update_checksum=True))
     for case, (_, members) in cases.items():
         folder = root / case
         generation = hashlib.sha256(members.get("world.json", complete["world.json"])).hexdigest()
@@ -299,6 +318,8 @@ def generate(output, world):
     files = {name: (directory / name).read_bytes() for name in (*WORLD_FILES, GEOMETRY_FILE)}
     if json.loads(files["world.json"])["version"] >= 16:
         files[FOLIAGE_FILE] = (directory / FOLIAGE_FILE).read_bytes()
+    if json.loads(files["world.json"])["version"] >= 17:
+        files["town_geometry.bin"] = (directory / "town_geometry.bin").read_bytes()
     legacy_source = subprocess.check_output(
         ["git", "show", "bef1de1:Assets/StreamingAssets/World/active.txt"], cwd=ROOT
     ).decode("ascii").strip()

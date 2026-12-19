@@ -69,19 +69,28 @@ namespace FoxLife
                 Town.ResetLots();
                 yield return ResetWorldAsync(true);
             }
-            else yield return LoadMappedTown();
+            else
+            {
+                yield return LoadMappedTown();
+                if (WorldFile.TownBakeMode && MapError == null)
+                {
+                    try { Debug.Log("FoxLife: поколение долины " + WorldFile.PublishTownScene(this)); Application.Quit(); }
+                    catch (System.Exception e) { Debug.LogError("FoxLife: ошибка запекания долины " + e); Application.Quit(1); }
+                }
+            }
         }
 
         /// <summary>Пересоздать мир по частям (между частями крутится экран загрузки).</summary>
-        public IEnumerator ResetWorldAsync(bool defaults, bool defaultLayout = true)
+        public IEnumerator ResetWorldAsync(bool defaults, bool defaultLayout = true, bool mappedTown = false)
         {
             if (defaults) WorldFile.RequireBake();
             ClearWorld();
+            if (mappedTown) townRestorer = new TownScene.Restorer(WorldFile.TownData, WorldFile.TownGrids);
             House.PlayerLotId = 0;
             loadingProgress = 0.05f;
             loadingText = "Рисуем долину, горы и лес…";
             house = new GameObject("House").AddComponent<House>();
-            var hb = house.BuildAsync(defaultLayout);
+            var hb = house.BuildAsync(defaultLayout, mappedTown);
             while (hb.MoveNext()) yield return null;
             loadingProgress = 0.65f;
             loadingText = defaults ? "Заселяем городок…" : "Раскладываем вещи по местам…";
@@ -128,6 +137,8 @@ namespace FoxLife
             Log($"Добро пожаловать в город «{townName}»!");
             EnterTown();
         }
+
+        internal TownScene.Restorer townRestorer;
 
         IEnumerator LoadMappedTown()
         {

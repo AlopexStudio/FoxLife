@@ -1,5 +1,50 @@
 ﻿# Проверки FoxLife
 
+
+## Дома долины 0.68
+
+```powershell
+python -B -m unittest discover -s Tools -p 'test_*.py' -v
+python -B Tools/town_geometry.py Assets/StreamingAssets/World --compare D:/FoxLife-tests/source-16
+```
+
+Корень до миграции содержит `active.txt` и каталог соответствующего поколения. Проверка сравнивает
+байты всех прежних слоёв, связи стен и комнат, индексы частей, трансформации и слоты.
+Формат `town_geometry.bin` содержит сжатое описание и индексные воксельные сетки существующего кодека.
+
+Для переноса карты 16 соберите временный Windows-плеер с параметром
+`-fox-town-migration-build` при вызове `FoxLifeSetup.BuildWindows`. Затем запустите его с
+`-towngeom-bake <корень карты>`. Публикация проверяет поколение и атомарно переключает указатель.
+Повторите запекание из того же исходного поколения в отдельный корень и сравните SHA-256.
+Обычная сборка требует карту формата 17. После сборки выполните полный `-foxshots`,
+проверки сети `-foxnethost` и `-foxnetjoin` и три прогона `-foxbench-unlimited`.
+Команды сетевого теста приведены ниже в разделе проверки сети.
+
+## Время до титульного кадра
+
+Скрипт запускает AutoShots и ждёт подтверждения титульного кадра. После подтверждения
+он закрывает созданный им процесс. Время включает ожидания сценария и запись кадра.
+
+```powershell
+./Tools/measure_title_load.ps1 -PlayerPath Build/FoxLife/FoxLife.exe -OutputRoot D:/FoxLife-tests/title-load -Revision 0.68 -Runs 3
+./Tools/run_foxbench.ps1 -OutputRoot D:/FoxLife-tests/bench-load -Revision 0.68 -Runs 3 -Unlimited
+```
+
+## Проверка сети
+
+Запустите два экземпляра плеера с отдельными пустыми папками. Гостя запускайте после строки
+`СЕТЬ хост: открыта True` в журнале хоста. Оба процесса используют тестовые сохранения.
+
+```powershell
+$exe = (Resolve-Path 'Build/FoxLife/FoxLife.exe').Path
+$hostTest = Start-Process $exe -ArgumentList '-screen-width 1600 -screen-height 900 -screen-fullscreen 0 -foxnethost D:/FoxLife-tests/net-host' -PassThru
+# После открытия хоста
+$guestTest = Start-Process $exe -ArgumentList '-screen-width 1600 -screen-height 900 -screen-fullscreen 0 -foxnetjoin D:/FoxLife-tests/net-join' -PassThru
+$hostTest, $guestTest | Wait-Process
+```
+
+В журналах проверьте вход гостя, синхронизацию мебели, чат и переподключение.
+
 ## Растительность 0.67
 
 Сохраните исходное поколение карты 15 с файлом `active.txt` в отдельную папку. Проверки сравнивают
